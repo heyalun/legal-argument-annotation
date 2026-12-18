@@ -1,0 +1,35 @@
+{
+  "eventId": "evt_01JGF8Q2Z6K3V9M2T7R4X5B8CD",
+  "occurredAt": "2026-12-18T08:30:00Z",
+  "domain": "annotation",
+  "actor": {
+    "actorType": "USER",
+    "userId": "u_prop_adj_01",
+    "roleCodes": ["PROPOSITION_ADJUDICATOR"]
+  },
+  "action": "FREEZE",
+  "category": "FREEZE",
+  "object": {
+    "type": "WORK_ITEM",
+    "id": "w_2026_001"
+  },
+  "before": {
+    "state": "PENDING_PROPOSITION_ADJUDICATION",
+    "stateRevision": 16,
+    "activePRev": null
+  },
+  "after": {
+    "state": "PENDING_RELATION_ANNOTATION",
+    "stateRevision": 17,
+    "activePRev": "P-03"
+  },
+  "revision": 17,
+  "reason": "命题轮全部提交齐备，差异与疑难项已处理，完整性校验通过，二次确认已完成",
+  "correlationId": "corr_7f3a0c2e",
+  "taskId": "t_2026_001",
+  "workId": "w_2026_001",
+  "pRev": "P-03",
+  "guideRevisionId": "gRev-v1.2",
+  "documentRevisionId": "dRev-0001",
+  "idempotencyKey": "freeze-w_2026_001-P-03"
+}

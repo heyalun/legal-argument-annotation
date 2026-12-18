@@ -1,0 +1,98 @@
+{
+  "contract": "platform",
+  "contractVersion": "v1",
+  "owner": "甲（何亚伦）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "SRS v4.0 FR-F2-10",
+    "SRS v4.0 IF-SW-03",
+    "设计 V5.0 §6.4",
+    "设计 V5.0 §6.5",
+    "设计 V5.0 §6.6",
+    "设计 V5.0 §6.7",
+    "设计 V5.0 §2.9.2"
+  ],
+  "base": {
+    "prefix": "/api/v1",
+    "domains": {
+      "annotation": "/api/v1/annotation",
+      "teaching": "/api/v1/teaching"
+    },
+    "payload": "JSON（UTF-8）；上传用 multipart/form-data；下载流支持 Range",
+    "fieldNaming": "JSON 字段名与基线编码一致（IF-SW-03）；本契约新增的机器码集中在 roles.json / states.json / gates.json / errors.json，不得另造",
+    "time": "服务端以 UTC 保存事件时间（ISO-8601，Z 结尾），按校内时区（UTC+8）向浏览器显示",
+    "interval": "字符坐标为 UTF-16 代码单元、0 起始、半开区间 [start16, end16)，不得截断代理对"
+  },
+  "headers": [
+    {
+      "name": "Idempotency-Key",
+      "requiredOn": "全部变更请求（POST / PUT / PATCH / DELETE）",
+      "scope": "按 主体 + 动作 + 目标对象 判定；规范化业务载荷生成 requestHash 摘要",
+      "rules": [
+        "同一主体、动作、目标、键且摘要一致：返回此前成功回执（同一对象 ID 与修订号），业务记录、版本、审计与修订号各只写一次（FR-F2-10、设计 §6.7.2）",
+        "同键但摘要不同：409 KEY_REUSED，不执行、不写入",
+        "缺失（变更请求）：400 IDEMPOTENCY_KEY_REQUIRED",
+        "用户修改端点或基准后必须发新键，避免把新编辑认成旧提交",
+        "连接断开或收到 503 WRITE_UNAVAILABLE 后用原键重试"
+      ],
+      "sources": ["设计 §6.4", "设计 §6.7.2", "FR-F2-10"]
+    },
+    {
+      "name": "If-Match",
+      "requiredOn": "编辑（草稿写入）与门禁命令（freeze、finalize、reopen-requests 等）",
+      "rules": [
+        "写命令提供当前 ETag（或当前草稿/条件修订号）；成功返回新的 ETag / 修订号",
+        "过期：412 REV_CONFLICT，客户端只展示有权读取的对照信息，保留本地输入",
+        "缺失：428 PRECONDITION_REQUIRED",
+        "已被定稿或已提交的快照不能再用草稿方式覆盖（设计 §4.7.2）"
+      ],
+      "sources": ["设计 §6.4", "设计 §6.6.1", "设计 §4.7.2"]
+    },
+    {
+      "name": "X-Correlation-Id",
+      "requiredOn": "响应头（所有响应，含错误）",
+      "rules": [
+        "调用链关联号，由服务端生成或沿用上游值；只用于定位，不参与幂等判定（既有成功回执内容保持一致，设计 §6.6.1）",
+        "错误响应体的 error.correlationId 与之相同"
+      ],
+      "sources": ["设计 §2.9.2", "设计 §6.7.2"]
+    },
+    {
+      "name": "ETag",
+      "requiredOn": "响应头（草稿读取与写入成功）",
+      "rules": [
+        "标识可写草稿的并发修订，不与快照版本号（pRev / rRev / finalId）共用",
+        "写操作成功后返回新 ETag；下一条写命令的 If-Match 必须使用它"
+      ],
+      "sources": ["设计 §6.6.1"]
+    }
+  ],
+  "responseConventions": [
+    "命令响应返回：对象 ID、修订号（revision/ETag）、correlationId 及 availableActions（可执行动作）。",
+    "GET 结果含服务器计算的 availableActions，用于显示按钮与解释门禁；前端不得以本地角色名自行判断授权（设计 §6.7.1）。",
+    "列表与读接口同样按版本和权限读取；被拒绝的读请求按 404 NOT_VISIBLE 处理，不泄露对象存在性（FR-F14-05）。",
+    "异步操作（导出、批量解析、比对）返回任务状态地址；失败附结构化问题（设计 §6.7.3）。",
+    "错误响应体见 errors.json 的 envelope；一个响应只有一个唯一错误码。"
+  ],
+  "pathsInScope": [
+    {"domain": "annotation", "method": "POST", "path": "/tasks", "note": "新建任务（草稿）；发布见 /tasks/{id}/publish"},
+    {"domain": "annotation", "method": "POST", "path": "/guides/import", "note": "导入指南（multipart）"},
+    {"domain": "annotation", "method": "POST", "path": "/documents/import", "note": "导入文书（multipart）"},
+    {"domain": "annotation", "method": "POST", "path": "/tasks/{id}/publish", "note": "发布任务，生成工作项与状态"},
+    {"domain": "annotation", "method": "PUT", "path": "/works/{w}/drafts/{d}", "note": "保存个人草稿（需 If-Match，返回新 ETag）"},
+    {"domain": "annotation", "method": "POST", "path": "/works/{w}/submissions", "note": "提交个人草稿修订（生成回执）"},
+    {"domain": "annotation", "method": "POST", "path": "/works/{w}/{action}", "note": "门禁/裁定命令：action ∈ freeze | finalize | reopen-requests（需 If-Match + Idempotency-Key）"},
+    {"domain": "annotation", "method": "POST", "path": "/works/{w}/drafts/{d}/relations", "note": "新增关系（带 pRev、kind、members；见 relation-render 契约）"},
+    {"domain": "annotation", "method": "GET", "path": "/works/{w}/graph?rev=…", "note": "按结构版本读图"},
+    {"domain": "annotation", "method": "POST", "path": "/exports", "note": "按快照发起导出作业（受定稿门禁 G2；须三版本号）"},
+    {"domain": "annotation", "method": "GET", "path": "/exports/{job}/files/{part}", "note": "下载导出分卷（复验范围与资格）"},
+    {"domain": "annotation", "method": "GET", "path": "/audit-events", "note": "按操作人、时间区间、对象、操作类型筛选审计日志并导出；不提供修改/删除"},
+    {"domain": "teaching", "method": "*", "path": "/…", "note": "教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"}
+  ],
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。",
+  "readOnlyResources": [
+    {"nameZh": "审计日志", "methods": ["GET"], "forbidden": ["PUT", "PATCH", "DELETE"], "forbiddenResponse": {"httpStatus": 405, "errorCode": "METHOD_NOT_ALLOWED"}, "sources": ["FR-F16-03", "IF-SW-05"]},
+    {"nameZh": "版本记录（状态迁移、冻结、定稿快照）", "methods": ["GET"], "forbidden": ["PUT", "PATCH", "DELETE"], "forbiddenResponse": {"httpStatus": 405, "errorCode": "METHOD_NOT_ALLOWED"}, "sources": ["CR-04", "IF-SW-05"]}
+  ]
+}

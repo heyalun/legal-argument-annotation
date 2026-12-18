@@ -1,0 +1,140 @@
+{
+  "contract": "platform",
+  "contractVersion": "v1",
+  "owner": "甲（何亚伦）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。",
+  "cases": [
+    {
+      "id": "NC-01",
+      "kind": "NEGATIVE",
+      "title": "未冻结进入关系标注",
+      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "activePRev": null, "actorRoles": ["RELATION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "命题集尚未冻结，关系标注未开放", "persisted": false},
+      "sources": ["FR-F15-04", "SR-F15-02", "FR-F14-05"]
+    },
+    {
+      "id": "NC-02",
+      "kind": "NEGATIVE",
+      "title": "冻结后修改命题（含命题裁定者本人）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
+      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_prop_final", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本", "persisted": false},
+      "sources": ["FR-F15-05", "FR-F5-10", "CR-03", "GR-3"]
+    },
+    {
+      "id": "NC-03",
+      "kind": "NEGATIVE",
+      "title": "未定稿导出",
+      "given": {"state": "PENDING_RELATION_ADJUDICATION", "rRev": null, "actorRoles": ["RELATION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/exports", "headers": ["Idempotency-Key"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "关系轮尚未定稿，暂不可导出", "persisted": false},
+      "sources": ["FR-F15-06", "SR-F15-04", "CR-07"]
+    },
+    {
+      "id": "NC-04",
+      "kind": "NEGATIVE",
+      "title": "非导出角色在已定稿后调用导出",
+      "given": {"state": "FINALIZED", "actorRoles": ["PROPOSITION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/exports", "headers": ["Idempotency-Key"]},
+      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "sources": ["FR-F14-07"]
+    },
+    {
+      "id": "NC-05",
+      "kind": "NEGATIVE",
+      "title": "访问未分配给自己的文书（不泄露存在性）",
+      "given": {"actorRoles": ["PROPOSITION_ANNOTATOR"], "assignedToActor": false},
+      "when": {"method": "GET", "path": "/works/w_other_009"},
+      "expect": {"httpStatus": 404, "errorCode": "NOT_VISIBLE", "persisted": false, "mustNotLeakExistence": true},
+      "sources": ["FR-F14-04", "FR-F14-05", "SR-F14-03"]
+    },
+    {
+      "id": "NC-06",
+      "kind": "NEGATIVE",
+      "title": "学生访问其他班级的练习",
+      "given": {"actorRoles": ["STUDENT"], "sameClass": false},
+      "when": {"method": "GET", "path": "/releases/l_other_class_02"},
+      "expect": {"httpStatus": 404, "errorCode": "NOT_VISIBLE", "persisted": false, "mustNotLeakExistence": true},
+      "sources": ["FR-F14-04", "SR-F14-06", "FR-F14-05"]
+    },
+    {
+      "id": "NC-07",
+      "kind": "NEGATIVE",
+      "title": "跳步：待切割状态直接请求冻结命题",
+      "given": {"state": "PENDING_CUT", "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
+      "sources": ["FR-F15-02", "FR-F15-09"]
+    },
+    {
+      "id": "NC-08",
+      "kind": "NEGATIVE",
+      "title": "草稿写入携带过期 ETag",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "etagStale": true},
+      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_rel_01", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 412, "errorCode": "REV_CONFLICT", "persisted": false},
+      "sources": ["设计表 6-5", "设计 §6.6.1"]
+    },
+    {
+      "id": "NC-09",
+      "kind": "NEGATIVE",
+      "title": "同一幂等键提交不同载荷",
+      "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": false},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "KEY_REUSED", "persisted": false},
+      "basis": "HTTP 409 为契约约定（设计 §6.7.2 只给 KEY_REUSED 码）",
+      "sources": ["设计 §6.7.2"]
+    },
+    {
+      "id": "NC-10",
+      "kind": "NEGATIVE",
+      "title": "标注员尝试执行命题裁定",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "sources": ["FR-F14-03", "UC V1.1 §2.2"]
+    },
+    {
+      "id": "NC-11",
+      "kind": "NEGATIVE",
+      "title": "编辑或门禁命令缺少 If-Match",
+      "given": {"actorRoles": ["RELATION_ANNOTATOR"]},
+      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_rel_01", "headers": ["Idempotency-Key"]},
+      "expect": {"httpStatus": 428, "errorCode": "PRECONDITION_REQUIRED", "persisted": false},
+      "basis": "契约约定（设计 §6.4 只要求携带，未列缺失状态码）",
+      "sources": ["设计 §6.4"]
+    },
+    {
+      "id": "NC-12",
+      "kind": "NEGATIVE",
+      "title": "变更请求缺少 Idempotency-Key",
+      "given": {"actorRoles": ["RELATION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations", "headers": ["If-Match"]},
+      "expect": {"httpStatus": 400, "errorCode": "IDEMPOTENCY_KEY_REQUIRED", "persisted": false},
+      "basis": "契约约定（设计 §6.4 只要求携带，未列缺失状态码）",
+      "sources": ["设计 §6.4"]
+    },
+    {
+      "id": "NC-13",
+      "kind": "NEGATIVE",
+      "title": "对审计日志发起删除或修改",
+      "given": {"actorRoles": ["TASK_CREATOR"]},
+      "when": {"method": "DELETE", "path": "/audit-events/evt_01JGF8Q2Z6K3V9M2T7R4X5B8CD"},
+      "expect": {"httpStatus": 405, "errorCode": "METHOD_NOT_ALLOWED", "persisted": false},
+      "basis": "契约约定（FR-F16-03、IF-SW-05 要求不提供修改/删除入口）",
+      "sources": ["FR-F16-03", "IF-SW-05"]
+    },
+    {
+      "id": "NC-14",
+      "kind": "REPLAY",
+      "title": "同一幂等键与相同载荷重放",
+      "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": true, "actorStillAuthorized": true},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": "原成功状态（重放）", "sameObjectId": true, "sameRevision": true, "newBusinessRecord": false, "newAuditEvent": false},
+      "sources": ["FR-F2-10", "设计 §6.7.2", "设计 §2.9.2"]
+    }
+  ]
+}

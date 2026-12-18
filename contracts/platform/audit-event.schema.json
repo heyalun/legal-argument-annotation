@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://legal-argument.internal/contracts/platform/audit-event.schema.json",
+  "title": "Platform AuditEvent（审计事件）",
+  "description": "所有写操作留痕事件。四项必备要素：操作人（actor）、操作时间（occurredAt）、操作对象（object）、变更前后值（before/after）。只追加（append-only），不提供修改/删除。其中五类强制审计：EXPORT、FREEZE、UNFREEZE、FINALIZE、PERSONNEL_CHANGE（人员变更）。来源：FR-F16-01/02/03/04、设计 §2.9.2、设计 §6.1.2、IF-SW-05。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "domain",
+    "actor",
+    "action",
+    "category",
+    "object",
+    "before",
+    "after",
+    "revision"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "全局唯一事件 ID（只追加，不复用）。"
+    },
+    "occurredAt": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "description": "发生时刻，UTC，ISO-8601，Z 结尾；显示按校内时区（UTC+8）。"
+    },
+    "domain": {
+      "type": "string",
+      "enum": ["annotation", "teaching"],
+      "description": "业务域：正式标注库 annotation / 教学库 teaching；两库各自持有审计。"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actorType", "userId"],
+      "properties": {
+        "actorType": {
+          "type": "string",
+          "enum": ["USER", "SYSTEM"]
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "roleCodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "TASK_CREATOR",
+              "PROPOSITION_ANNOTATOR",
+              "PROPOSITION_ADJUDICATOR",
+              "RELATION_ANNOTATOR",
+              "RELATION_ADJUDICATOR",
+              "TEACHER",
+              "STUDENT"
+            ]
+          },
+          "description": "触发者在该域的实际角色（可多值）；SYSTEM 可为空。"
+        }
+      },
+      "description": "操作人（触发者）。"
+    },
+    "action": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,40}$",
+      "description": "触发操作，大写蛇形，如 CREATE、UPDATE、SUBMIT、FREEZE、UNFREEZE、FINALIZE、EXPORT、ROLE_CHANGE、GRANT、REVOKE、PUBLISH。"
+    },
+    "category": {
+      "type": "string",
+      "enum": ["EXPORT", "FREEZE", "UNFREEZE", "FINALIZE", "PERSONNEL_CHANGE", "OTHER"],
+      "description": "审计类别。前五类为强制审计类别（FR-F16-02），必须单独可查；其余写操作为 OTHER。"
+    },
+    "object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "TASK",
+            "WORK_ITEM",
+            "ROLE_ASSIGNMENT",
+            "GRANT",
+            "GUIDE_REVISION",
+            "DOCUMENT_REVISION",
+            "DRAFT",
+            "SUBMISSION",
+            "PROPOSITION_REVISION",
+            "RELATION_REVISION",
+            "FINAL_SNAPSHOT",
+            "EXPORT_JOB",
+            "CONTENT",
+            "STANDARD",
+            "RELEASE",
+            "ASSIGNMENT",
+            "ATTEMPT",
+            "EVALUATION",
+            "USER"
+          ],
+          "description": "对象类型；教学库对象类型可随教学域契约扩展，但不得改已有取值。"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "description": "操作对象。"
+    },
+    "before": {
+      "type": ["object", "array", "string", "number", "boolean", "null"],
+      "description": "变更前值快照；新建类操作为 null。不放置明文口令等敏感值。"
+    },
+    "after": {
+      "type": ["object", "array", "string", "number", "boolean", "null"],
+      "description": "变更后值快照；撤销/删除不适用（系统不提供物理删除）。"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "提交修订（工作项/对象修订号，单调递增）；用于按业务版本回溯。"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "可选的业务理由（裁定依据、门禁拒绝原因等）。"
+    },
+    "correlationId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "taskId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "workId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "对应的 Idempotency-Key（幂等重放不新增审计事件）。"
+    },
+    "pRev": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "rRev": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "guideRevisionId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "documentRevisionId": {
+      "type": "string",
+      "maxLength": 64
+    }
+  }
+}

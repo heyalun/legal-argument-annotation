@@ -1,0 +1,236 @@
+{
+  "contract": "platform",
+  "contractVersion": "v1",
+  "owner": "甲（何亚伦）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "SRS v4.0 FR-F14-03",
+    "SRS v4.0 FR-F14-04",
+    "SRS v4.0 FR-F14-05",
+    "SRS v4.0 FR-F14-06",
+    "SRS v4.0 FR-F14-07",
+    "SRS v4.0 FR-F14-10",
+    "SRS v4.0 FR-F15-04",
+    "SRS v4.0 FR-F15-06",
+    "UC V1.1 §2.2 操作权限矩阵",
+    "UC V1.1 BR01",
+    "设计 V5.0 §6.3"
+  ],
+  "valueLegend": {
+    "ALLOW": "角色具备该操作权限；仍须同时满足分配/有效授予、对象归属、状态门禁与版本条件，否则按 DENY 或门禁错误处理",
+    "DENY": "角色不具备该操作权限；接口返回 403 SCOPE_DENIED（对象对调用者不可见时按 404 NOT_VISIBLE）"
+  },
+  "evaluation": "本矩阵只表达「角色权限」一层，不代表最终放行。最终判定 = 角色权限 ∩ 任务/轮次分配或有效授予 ∩ 对象归属 ∩ 状态门禁 ∩ 版本条件，判定顺序见 gates.json decisionOrder。",
+  "annotationOperations": [
+    {
+      "code": "CREATE_TASK",
+      "nameZh": "创建任务",
+      "allowedRoles": ["TASK_CREATOR"],
+      "constraints": ["须有有效新建权（UC V1.1 §2.2）；创建成功即取得该任务的配置权；裁定职责仍须按案例与阶段分配"],
+      "sources": ["FR-F14-03", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "IMPORT_GUIDE",
+      "nameZh": "导入指南",
+      "allowedRoles": ["TASK_CREATOR"],
+      "constraints": ["本任务配置者；绑定可配置，任务开始时固定（BR02）"],
+      "sources": ["FR-F14-03", "UC V1.1 §2.2", "BR02"]
+    },
+    {
+      "code": "IMPORT_DOCUMENT",
+      "nameZh": "导入文书",
+      "allowedRoles": ["TASK_CREATOR"],
+      "constraints": ["本任务配置者；任务内维护文书清单及生效版本"],
+      "sources": ["FR-F14-03", "FR-F2-02", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "CONFIGURE_ASSIGNMENT",
+      "nameZh": "配置分配",
+      "allowedRoles": ["TASK_CREATOR"],
+      "constraints": [
+        "本任务配置者；含逐案分配、指定命题轮/关系轮裁定者、设置阈值与推进方式、开始/发布",
+        "命题轮标注员不少于 2 人、裁定者 1 人；关系轮人员可后补但冻结前必须齐备",
+        "发布后阶段一配置锁定；进行中的轮次只能增加应提交席位，不能移除已提交人员"
+      ],
+      "sources": ["FR-F14-03", "FR-F2-05", "FR-F2-06", "FR-F2-07", "FR-F2-09", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "CUT",
+      "nameZh": "切割",
+      "allowedRoles": ["PROPOSITION_ANNOTATOR"],
+      "constraints": ["本案命题轮标注者；仅本人切割版；同轮互不可见（CR-05）；切割争议基准由命题裁定者确认（FR-F3-10）"],
+      "sources": ["FR-F14-03", "FR-F3-06", "设计表 3-1", "UC V1.1 §2.3"]
+    },
+    {
+      "code": "ANNOTATE_PROPOSITION",
+      "nameZh": "命题标注",
+      "allowedRoles": ["PROPOSITION_ANNOTATOR"],
+      "constraints": ["本案命题轮标注者；仅本人版本；命题阶段开放且本人未提交；冻结后只读（L1）"],
+      "sources": ["FR-F14-03", "FR-F4-10", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "ADJUDICATE_PROPOSITION",
+      "nameZh": "命题裁定",
+      "allowedRoles": ["PROPOSITION_ADJUDICATOR"],
+      "constraints": [
+        "本案命题轮裁定者；首份可靠提交后方可查看与起草，全部提交后方可确认冻结",
+        "兼任标注员时须回避本人提交的认定（FR-F2-08、设计 §3.7.2）"
+      ],
+      "sources": ["FR-F14-03", "FR-F5-05", "FR-F2-08", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "ANNOTATE_RELATION",
+      "nameZh": "关系标注",
+      "allowedRoles": ["RELATION_ANNOTATOR"],
+      "constraints": ["本案关系轮标注者；pRev 已冻结（G1）；仅本人版本；同基准、同轮互不可见（CR-05）"],
+      "sources": ["FR-F14-03", "FR-F6-12", "FR-F15-04", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "ADJUDICATE_RELATION",
+      "nameZh": "关系裁定",
+      "allowedRoles": ["RELATION_ADJUDICATOR"],
+      "constraints": [
+        "本案关系轮裁定者；pRev 已冻结；定稿须全员提交并完成一致性、原文与图示复核（T08）",
+        "兼任标注员时须回避本人提交的认定（设计 §3.7.2）"
+      ],
+      "sources": ["FR-F14-03", "FR-F7-07", "FR-F7-10", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "VIEW_GRAPH",
+      "nameZh": "查看图示",
+      "allowedRoles": ["TASK_CREATOR", "PROPOSITION_ANNOTATOR", "PROPOSITION_ADJUDICATOR", "RELATION_ANNOTATOR", "RELATION_ADJUDICATOR"],
+      "constraints": [
+        "须有任务配置或案例参与等目标访问依据（UC V1.1 §2.2）",
+        "同轮标注员互不可见彼此结果直至进入裁定（CR-05）；只读角色查看时编辑控件置灰并给出原因（FR-F14-06）"
+      ],
+      "sources": ["FR-F14-03", "FR-F14-06", "FR-F14-07", "UC V1.1 §2.2"]
+    },
+    {
+      "code": "EXPORT",
+      "nameZh": "导出",
+      "allowedRoles": ["TASK_CREATOR", "PROPOSITION_ADJUDICATOR", "RELATION_ADJUDICATOR"],
+      "constraints": [
+        "仅任务创建者、命题裁定者、关系裁定者三个角色（FR-F14-07），其他角色只能查看图示",
+        "须已定稿（G2，FR-F15-06）",
+        "导出数据须携带指南版本、命题轮版本、关系轮版本三个标识，缺一不得导出（CR-07）",
+        "导出留痕且不改变任务状态（BR13）"
+      ],
+      "sources": ["FR-F14-07", "FR-F15-06", "CR-07", "BR13"]
+    }
+  ],
+  "rolePermissionMatrix": {
+    "TASK_CREATOR": {
+      "CREATE_TASK": "ALLOW",
+      "IMPORT_GUIDE": "ALLOW",
+      "IMPORT_DOCUMENT": "ALLOW",
+      "CONFIGURE_ASSIGNMENT": "ALLOW",
+      "CUT": "DENY",
+      "ANNOTATE_PROPOSITION": "DENY",
+      "ADJUDICATE_PROPOSITION": "DENY",
+      "ANNOTATE_RELATION": "DENY",
+      "ADJUDICATE_RELATION": "DENY",
+      "VIEW_GRAPH": "ALLOW",
+      "EXPORT": "ALLOW"
+    },
+    "PROPOSITION_ANNOTATOR": {
+      "CREATE_TASK": "DENY",
+      "IMPORT_GUIDE": "DENY",
+      "IMPORT_DOCUMENT": "DENY",
+      "CONFIGURE_ASSIGNMENT": "DENY",
+      "CUT": "ALLOW",
+      "ANNOTATE_PROPOSITION": "ALLOW",
+      "ADJUDICATE_PROPOSITION": "DENY",
+      "ANNOTATE_RELATION": "DENY",
+      "ADJUDICATE_RELATION": "DENY",
+      "VIEW_GRAPH": "ALLOW",
+      "EXPORT": "DENY"
+    },
+    "PROPOSITION_ADJUDICATOR": {
+      "CREATE_TASK": "DENY",
+      "IMPORT_GUIDE": "DENY",
+      "IMPORT_DOCUMENT": "DENY",
+      "CONFIGURE_ASSIGNMENT": "DENY",
+      "CUT": "DENY",
+      "ANNOTATE_PROPOSITION": "DENY",
+      "ADJUDICATE_PROPOSITION": "ALLOW",
+      "ANNOTATE_RELATION": "DENY",
+      "ADJUDICATE_RELATION": "DENY",
+      "VIEW_GRAPH": "ALLOW",
+      "EXPORT": "ALLOW"
+    },
+    "RELATION_ANNOTATOR": {
+      "CREATE_TASK": "DENY",
+      "IMPORT_GUIDE": "DENY",
+      "IMPORT_DOCUMENT": "DENY",
+      "CONFIGURE_ASSIGNMENT": "DENY",
+      "CUT": "DENY",
+      "ANNOTATE_PROPOSITION": "DENY",
+      "ADJUDICATE_PROPOSITION": "DENY",
+      "ANNOTATE_RELATION": "ALLOW",
+      "ADJUDICATE_RELATION": "DENY",
+      "VIEW_GRAPH": "ALLOW",
+      "EXPORT": "DENY"
+    },
+    "RELATION_ADJUDICATOR": {
+      "CREATE_TASK": "DENY",
+      "IMPORT_GUIDE": "DENY",
+      "IMPORT_DOCUMENT": "DENY",
+      "CONFIGURE_ASSIGNMENT": "DENY",
+      "CUT": "DENY",
+      "ANNOTATE_PROPOSITION": "DENY",
+      "ADJUDICATE_PROPOSITION": "DENY",
+      "ANNOTATE_RELATION": "DENY",
+      "ADJUDICATE_RELATION": "ALLOW",
+      "VIEW_GRAPH": "ALLOW",
+      "EXPORT": "ALLOW"
+    }
+  },
+  "derivationNote": "SRS FR-F14-03 只规定标注侧五类角色的写权限按 11 项操作逐项判定，并未给出可直接机读的逐格表（其来源「UC 文档 2.3 表 1」在用例 V1.1 中已改为按资格描述的权限矩阵）。上表按 FR-F14-03 的 11 项操作清单、FR-F14-07（导出限三类角色）、FR-F15-04/06（门禁）与用例 V1.1 §2.2 落格：ALLOW 格均可回溯到来源；DENY 表示该角色不具备该操作。签收时请各 owner 逐格确认，有异议改本文件。",
+  "visibilityRules": [
+    {
+      "id": "V-01",
+      "text": "标注员只能访问分配给自己的文书；学生只能访问所在班级的练习；学生之间互不可见彼此作答。",
+      "sources": ["FR-F14-04"]
+    },
+    {
+      "id": "V-02",
+      "text": "未授权的入口不出现（而非点击后报错）；对确实无法隐藏的越权访问，返回提示不得泄露对象是否存在（统一 404 NOT_VISIBLE）。",
+      "sources": ["FR-F14-05"]
+    },
+    {
+      "id": "V-03",
+      "text": "同轮次标注员互不可见彼此结果，直至进入裁定；裁定者首份可靠提交后可读取并起草，全部提交后方可见完整提交集合。",
+      "sources": ["CR-05", "FR-F3-06", "FR-F4-10", "FR-F6-12", "设计 V5.0 §3.5.3"]
+    },
+    {
+      "id": "V-04",
+      "text": "只读角色（如命题标注员查看已冻结的关系集）可查看内容但禁止任何编辑，控件置灰并给出原因提示。",
+      "sources": ["FR-F14-06"]
+    },
+    {
+      "id": "V-05",
+      "text": "撤销授权后，新读请求与已生成的下载链接均须重新检查资格；被撤权者立即失去该资源的读写资格，旧提交与审计继续可追。",
+      "sources": ["设计 V5.0 §3.5.3", "设计 V5.0 §3.7.2", "设计 V5.0 §6.3"]
+    },
+    {
+      "id": "V-06",
+      "text": "列表与详情返回服务器计算的 availableActions（当前角色当前状态可执行动作）；查询授权上下文不得由前端传入的角色名决定。",
+      "sources": ["设计 V5.0 §6.7.1"]
+    }
+  ],
+  "teaching": {
+    "status": "v1 仅给角色级范围；T/Q/S/L/D/A/B/V/F 对象级权限矩阵（教学支持权限表）由教学域契约补齐，见 P-02",
+    "roles": {
+      "TEACHER": {
+        "summary": "在有效授予范围内行事：新建内容/发布、配置题组与题目、维护知识点、准备与确认标准、配置与开放发布、审查作答、形成与发布评价、查看学情、安排后续练习；授予路径决定具体能力（UC V1.1 §2.2 教学支持权限）。",
+        "sources": ["UC V1.1 §2.2 教学支持权限", "FR-F14-01"]
+      },
+      "STUDENT": {
+        "summary": "仅限本人：对本人布置在开放时段内独立作答并一次提交、查看本人所在 L 已公开的标准与解析、读取本人已发布反馈；不得访问他班练习或他人作答。",
+        "sources": ["FR-F14-04", "UC V1.1 §2.2 教学支持权限", "UC V1.1 §2.3"]
+      }
+    }
+  },
+  "openQuestions": ["P-01", "P-02"]
+}

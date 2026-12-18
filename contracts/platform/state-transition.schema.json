@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://legal-argument.internal/contracts/platform/state-transition.schema.json",
+  "title": "Platform StateTransitionRecord（状态变更版本记录）",
+  "description": "工作项每次状态变更写入的不可编辑版本记录。要素：变更前后状态、触发人、时间、触发原因；并记录迁移动作与状态修订号。来源：FR-F15-11、CR-04、设计 §6.1.2、IF-SW-05。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "transitionId",
+    "occurredAt",
+    "workId",
+    "action",
+    "fromState",
+    "toState",
+    "actor",
+    "triggerReason",
+    "stateRevision"
+  ],
+  "properties": {
+    "transitionId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "occurredAt": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "description": "变更时刻，UTC，ISO-8601。"
+    },
+    "workId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "PUBLISH_TASK",
+        "START_CUT_VERIFY",
+        "CUT_VERIFY_PASS",
+        "CUT_VERIFY_FAIL",
+        "ALL_PROPOSITION_SUBMISSIONS_IN",
+        "FREEZE_PROPOSITION",
+        "ALL_RELATION_SUBMISSIONS_IN",
+        "FINALIZE_RELATION",
+        "APPROVE_ROLLBACK_BEFORE_FINALIZE"
+      ],
+      "description": "迁移动作，对应 states.json transitions[].action。"
+    },
+    "fromState": {
+      "type": ["string", "null"],
+      "enum": [
+        null,
+        "PENDING_CUT",
+        "CUT_VERIFYING",
+        "CUT_ALIGNING",
+        "PENDING_ELEMENT_ANNOTATION",
+        "PENDING_PROPOSITION_ADJUDICATION",
+        "PENDING_RELATION_ANNOTATION",
+        "PENDING_RELATION_ADJUDICATION",
+        "FINALIZED"
+      ],
+      "description": "变更前主状态；PUBLISH_TASK（工作项首次生成）为 null。"
+    },
+    "toState": {
+      "type": "string",
+      "enum": [
+        "PENDING_CUT",
+        "CUT_VERIFYING",
+        "CUT_ALIGNING",
+        "PENDING_ELEMENT_ANNOTATION",
+        "PENDING_PROPOSITION_ADJUDICATION",
+        "PENDING_RELATION_ANNOTATION",
+        "PENDING_RELATION_ADJUDICATION",
+        "FINALIZED"
+      ],
+      "description": "变更后主状态。"
+    },
+    "subFlagsBefore": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["ADJUDICATION_DRAFT", "PENDING_RECHECK", "PENDING_REVIEW", "PROPOSITION_REVISION_FLAG"]
+      },
+      "description": "变更前子标记。"
+    },
+    "subFlagsAfter": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["ADJUDICATION_DRAFT", "PENDING_RECHECK", "PENDING_REVIEW", "PROPOSITION_REVISION_FLAG"]
+      },
+      "description": "变更后子标记（如定稿前回退附加 PROPOSITION_REVISION_FLAG）。"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actorType", "userId"],
+      "properties": {
+        "actorType": {
+          "type": "string",
+          "enum": ["USER", "SYSTEM"]
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "roleCodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "TASK_CREATOR",
+              "PROPOSITION_ANNOTATOR",
+              "PROPOSITION_ADJUDICATOR",
+              "RELATION_ANNOTATOR",
+              "RELATION_ADJUDICATOR",
+              "TEACHER",
+              "STUDENT"
+            ]
+          }
+        }
+      },
+      "description": "触发人。"
+    },
+    "triggerReason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "触发原因（条件满足、人工确认、裁定冻结/定稿等）。"
+    },
+    "stateRevision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "工作项状态修订号（每次迁移 +1，与 WorkItem 状态修订一致）。"
+    },
+    "pRev": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "本次迁移产生或关联的 pRev（如 FREEZE_PROPOSITION）。"
+    },
+    "rRev": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "本次迁移产生或关联的 rRev（如 FINALIZE_RELATION）。"
+    },
+    "finalId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "correlationId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "maxLength": 128
+    }
+  }
+}

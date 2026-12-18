@@ -1,0 +1,156 @@
+{
+  "contract": "platform",
+  "contractVersion": "v1",
+  "owner": "甲（何亚伦）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "SRS v4.0 FR-F14-05",
+    "SRS v4.0 FR-F14-06",
+    "SRS v4.0 FR-F14-10",
+    "SRS v4.0 FR-F15-02",
+    "SRS v4.0 FR-F15-04",
+    "SRS v4.0 FR-F15-05",
+    "SRS v4.0 FR-F15-06",
+    "SRS v4.0 FR-F15-08",
+    "SRS v4.0 FR-F15-09",
+    "SRS v4.0 FR-F15-12",
+    "SRS v4.0 CR-03",
+    "SRS v4.0 CR-07",
+    "SRS v4.0 QR-06",
+    "SRS v4.0 SR-F15-02",
+    "SRS v4.0 SR-F15-04",
+    "SRS v4.0 FR-F5-10",
+    "SRS v4.0 FR-F7-11",
+    "设计 V5.0 §3.2",
+    "设计 V5.0 §3.7",
+    "设计 V5.0 表 6-5",
+    "设计 V5.0 §6.6.2",
+    "设计 V5.0 §6.7.1"
+  ],
+  "decisionOrder": [
+    {
+      "step": 1,
+      "code": "AUTHENTICATION",
+      "rule": "未认证或会话失效 → 401 UNAUTHENTICATED（契约约定，设计表 6-5 未列 401）",
+      "errorCode": "UNAUTHENTICATED"
+    },
+    {
+      "step": 2,
+      "code": "VISIBILITY_AND_SCOPE",
+      "rule": "对目标无读取权限 → 404 NOT_VISIBLE，不泄露对象是否存在（FR-F14-05，设计表 6-5）；可读但当前操作的角色/分配/授予不足 → 403 SCOPE_DENIED",
+      "errorCode": "NOT_VISIBLE | SCOPE_DENIED"
+    },
+    {
+      "step": 3,
+      "code": "STATE_GATE",
+      "rule": "工作项/发布对象状态不满足门禁，或命中只读锁，或跳步 → 409 STAGE_CLOSED（未冻结进关系轮、未定稿导出、冻结后写命题、定稿后写关系，同用此码）",
+      "errorCode": "STAGE_CLOSED"
+    },
+    {
+      "step": 4,
+      "code": "VERSION",
+      "rule": "If-Match/ETag 过期 → 412 REV_CONFLICT；请求基准 pRev 与当前活跃 pRev 不同 → 409 BASE_CHANGED",
+      "errorCode": "REV_CONFLICT | BASE_CHANGED"
+    },
+    {
+      "step": 5,
+      "code": "PAYLOAD",
+      "rule": "操作数、字段或结构不合法 → 422 INVALID_OPERAND；文件格式不支持 → 422 FORMAT_UNSUPPORTED；文件超限 → 413 FILE_TOO_LARGE",
+      "errorCode": "INVALID_OPERAND | FORMAT_UNSUPPORTED | FILE_TOO_LARGE"
+    },
+    {
+      "step": 6,
+      "code": "IDEMPOTENCY",
+      "rule": "同一主体、动作、对象与幂等键此前已成功提交：摘要一致 → 直接返回原回执，不重复执行、不重复写审计；摘要不同 → 409 KEY_REUSED。成功回执的查询先于写权限判定（设计 §6.7.2）",
+      "errorCode": "KEY_REUSED"
+    }
+  ],
+  "decisionOrderNote": "任一步失败即拒绝，不继续后续步骤（fail closed）。FR-F14-10 规定门禁优先于角色权限：即使角色具备写权限，状态不满足时功能仍不可用；本顺序的 2→3 表示先鉴权、再门禁，但两者任一不满足都拒绝。本顺序为契约约定，四域签收。",
+  "gates": [
+    {
+      "id": "G1",
+      "code": "PROPOSITION_NOT_FROZEN",
+      "nameZh": "冻结门禁",
+      "blocks": "关系标注（关系轮入口与全部关系写接口）",
+      "condition": "工作项没有有效 pRev（命题集尚未冻结）",
+      "appliesTo": "所有角色，含命题裁定者与关系裁定者",
+      "effect": "关系轮入口不出现；直接访问 URL 或调用接口一律拒绝",
+      "httpStatus": 409,
+      "errorCode": "STAGE_CLOSED",
+      "message": "命题集尚未冻结，关系标注未开放",
+      "sources": ["FR-F15-04", "SR-F15-02", "FR-F14-05", "UC V1.1 §2.3"]
+    },
+    {
+      "id": "G2",
+      "code": "RELATION_NOT_FINALIZED",
+      "nameZh": "定稿门禁",
+      "blocks": "正式导出（导出入口与导出接口）",
+      "condition": "工作项未定稿（未写入 rRev 与 FinalSnapshot）",
+      "appliesTo": "所有角色",
+      "effect": "导出入口不出现；直接调用导出接口一律拒绝",
+      "httpStatus": 409,
+      "errorCode": "STAGE_CLOSED",
+      "message": "关系轮尚未定稿，暂不可导出",
+      "sources": ["FR-F15-06", "SR-F15-04", "CR-07", "UC V1.1 §2.3"]
+    }
+  ],
+  "readonlyLocks": [
+    {
+      "id": "L1",
+      "scope": "命题集（序号、边界、类型）",
+      "lockedFrom": "T06 冻结成功生成 pRev",
+      "appliesTo": "所有角色，包括命题裁定者本人",
+      "unlockedBy": "仅 U1（解冻生成新 pRev）或随 U2 定稿后进入新的只读区间",
+      "effect": "界面编辑控件置灰并给出原因；写接口返回 409 STAGE_CLOSED",
+      "errorCode": "STAGE_CLOSED",
+      "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本",
+      "dbEnforcement": "数据库层拒绝更新与删除（约束/触发器；QR-06、IF-SW-05、设计 §6.6.2），不得只靠应用层判断",
+      "sources": ["FR-F15-05", "FR-F5-10", "FR-F4-11", "CR-03", "GR-3", "FR-F5-08"]
+    },
+    {
+      "id": "L2",
+      "scope": "关系集（定稿关系及其操作数、表达式）",
+      "lockedFrom": "T08 定稿成功写入 rRev 与 FinalSnapshot",
+      "appliesTo": "所有角色",
+      "unlockedBy": "无（定稿后不接受直接编辑或回退；修订走新建任务或结果再导入，FR-F7-11）",
+      "effect": "界面编辑控件置灰；写接口返回 409 STAGE_CLOSED",
+      "errorCode": "STAGE_CLOSED",
+      "message": "关系已定稿，不可直接编辑；如需修订请新建任务或再导入",
+      "dbEnforcement": "同 L1（数据库层拒绝更新与删除）",
+      "sources": ["FR-F7-11", "CR-03", "GR-3", "QR-06"]
+    }
+  ],
+  "unlockPaths": [
+    {
+      "id": "U1",
+      "nameZh": "解冻命题（定稿前回退）",
+      "who": "关系裁定者提交回退申请 → 任务创建者审批 → 命题裁定者建立新稿（设计表 3-1、FR-F7-12）；SRS FR-F15-12 概括为「由裁定者解冻命题（生成新版本）」，口径差异登记为 P-04",
+      "precondition": "工作项处于关系轮且未定稿；执行前复核申请、审批、版本与权限（设计 §3.7.3）",
+      "effect": "旧 pRev 保留为历史；清空活动关系基准指针、停写原关系草稿；主状态回到待命题裁定并附 PROPOSITION_REVISION_FLAG；重新冻结时生成新的 pRev，已建关系按差异迁移、无法迁移者作废并标记待复核",
+      "httpStatusForNormalWrite": 409,
+      "sources": ["FR-F15-12", "FR-F5-11", "FR-F7-12", "设计表 3-1", "设计 V5.0 §3.7.3"]
+    },
+    {
+      "id": "U2",
+      "nameZh": "定稿关系",
+      "who": "关系裁定者（T08 全部条件满足）",
+      "effect": "写入 rRev 与 FinalSnapshot，此后关系集只读；已定稿不接受回退",
+      "sources": ["FR-F15-12", "FR-F7-11", "设计表 3-5"]
+    }
+  ],
+  "noBypass": [
+    "门禁按状态判定，不按角色判定（FR-F15-08）；门禁判定优先于角色权限（FR-F14-10）。",
+    "解除门禁只有 U1、U2 两条合法路径，不存在管理员绕过门禁的通道（FR-F15-12）。",
+    "缓存旧菜单或复制旧请求不能绕过状态与版本检查（设计 §3.6.2、§3.7.1）。",
+    "被拒绝的请求不得产生任何持久化副作用（关系/命题/版本/回执均不写入）。"
+  ],
+  "rejectMessageRule": {
+    "httpStatus": 409,
+    "errorCode": "STAGE_CLOSED",
+    "mustContain": ["当前状态（state 中文名）", "缺失的前置条件", "可执行的下一步"],
+    "example": "当前状态：待切割；缺少前置条件：命题轮全部提交并完成命题裁定冻结；下一步：完成切割校验后进入要素标注。",
+    "sources": ["FR-F15-09", "IF-UI-05"]
+  },
+  "openQuestions": ["P-04", "P-05"]
+}

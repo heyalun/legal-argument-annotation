@@ -1,0 +1,169 @@
+{
+  "contract": "platform",
+  "contractVersion": "v1",
+  "owner": "甲（何亚伦）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "SRS v4.0 IF-UI-05",
+    "SRS v4.0 QR-12",
+    "设计 V5.0 表 6-5",
+    "设计 V5.0 §6.7.2",
+    "设计 V5.0 §6.7.3",
+    "设计 V5.0 §2.9.2"
+  ],
+  "envelope": {
+    "status": "契约约定（设计文档未给 JSON 外壳，四域签收）",
+    "contentType": "application/json; charset=utf-8",
+    "shape": {
+      "error": {
+        "code": "string，唯一错误码（本文件 codes[].code）",
+        "message": "string，中文可读文案；同一原因在不同位置使用同一句文案（IF-UI-05）",
+        "correlationId": "string，与响应头 X-Correlation-Id 一致，供报障与日志定位",
+        "details": "array，可为空；定位信息（字段、对象 ID、关系操作数路径、缺失的前置条件等）"
+      }
+    },
+    "detailItemShape": {
+      "field": "string，可选，出错的字段/路径",
+      "objectId": "string，可选，关联对象稳定 ID",
+      "reason": "string，可读原因",
+      "expected": "string，可选，期望值或下一步"
+    }
+  },
+  "codes": [
+    {
+      "httpStatus": 400,
+      "code": "IDEMPOTENCY_KEY_REQUIRED",
+      "nameZh": "缺少幂等键",
+      "meaning": "变更请求未携带 Idempotency-Key 请求头",
+      "recovery": "补齐 Idempotency-Key 后重发；同一个业务请求重试沿用同一个键",
+      "basis": "契约约定（设计 §6.4 要求变更请求携 Idempotency-Key，未列缺失时的状态码）"
+    },
+    {
+      "httpStatus": 401,
+      "code": "UNAUTHENTICATED",
+      "nameZh": "未认证",
+      "meaning": "未登录、会话失效或凭据无效",
+      "recovery": "重新登录后重试",
+      "basis": "契约约定（设计表 6-5 未列 401）"
+    },
+    {
+      "httpStatus": 403,
+      "code": "SCOPE_DENIED",
+      "nameZh": "无操作权限",
+      "meaning": "目标可读，但当前操作所需的角色、轮次分配或有效授予不满足",
+      "recovery": "切换到有权任务，或申请对应授予/分配后重试",
+      "basis": "设计表 6-5"
+    },
+    {
+      "httpStatus": 404,
+      "code": "NOT_VISIBLE",
+      "nameZh": "不可见",
+      "meaning": "对目标没有读取权限；统一隐藏对象是否真实存在（不得区分「不存在」与「无权」）",
+      "recovery": "切换有权任务或请求授权；不提示对象是否存在",
+      "basis": "设计表 6-5；FR-F14-05"
+    },
+    {
+      "httpStatus": 405,
+      "code": "METHOD_NOT_ALLOWED",
+      "nameZh": "方法不允许",
+      "meaning": "对只读资源（审计日志、版本记录、已冻结快照）发起修改或删除",
+      "recovery": "审计日志与版本记录只可追加、不可改删；需要更正请走新的业务动作并留痕",
+      "basis": "契约约定（FR-F16-03、IF-SW-05 要求不提供修改/删除入口）"
+    },
+    {
+      "httpStatus": 409,
+      "code": "STAGE_CLOSED",
+      "nameZh": "阶段或门禁关闭",
+      "meaning": "工作项/发布对象当前状态不满足门禁，或命中只读锁，或试图跳步：未冻结进关系轮、未定稿导出、冻结后写命题、定稿后写关系",
+      "recovery": "按 details 中的当前状态、缺失前置条件与下一步操作处理；冻结只读须由裁定者解冻生成新版本",
+      "basis": "设计表 6-5；FR-F15-04/05/06/09"
+    },
+    {
+      "httpStatus": 409,
+      "code": "BASE_CHANGED",
+      "nameZh": "基准已更换",
+      "meaning": "请求引用的 pRev 已不是当前活跃 pRev（例如解冻并重新冻结）",
+      "recovery": "重新读取当前版本与权限范围内的对照信息，核对后在新基准上重做",
+      "basis": "设计表 6-5"
+    },
+    {
+      "httpStatus": 409,
+      "code": "KEY_REUSED",
+      "nameZh": "幂等键复用",
+      "meaning": "同一主体、动作、对象下相同的 Idempotency-Key 携带了不同的业务载荷摘要",
+      "recovery": "修改内容或基准后使用新的幂等键；不要用旧键提交新编辑",
+      "basis": "设计 §6.7.2（出现 KEY_REUSED）；HTTP 状态取 409 为契约约定"
+    },
+    {
+      "httpStatus": 412,
+      "code": "REV_CONFLICT",
+      "nameZh": "修订冲突",
+      "meaning": "If-Match/ETag 已过期：草稿或门禁条件版本在读取后被其他请求修改",
+      "recovery": "保留本地输入，重载并核对有权查看的对照信息后重试",
+      "basis": "设计表 6-5；设计 §6.6.1"
+    },
+    {
+      "httpStatus": 413,
+      "code": "FILE_TOO_LARGE",
+      "nameZh": "文件超限",
+      "meaning": "上传文件超过上限（指南 20 MB，设计 §3.1.1；其余上限见各域契约）",
+      "recovery": "压缩或拆分文件后重试",
+      "basis": "设计表 6-5"
+    },
+    {
+      "httpStatus": 422,
+      "code": "INVALID_OPERAND",
+      "nameZh": "操作数不合法",
+      "meaning": "字段、操作数、关系端点、成员角色、嵌套引用或结构不合法",
+      "recovery": "按 details 定位到具体字段、操作数或引用路径并修改后重试",
+      "basis": "设计表 6-5；设计 §4.7.1"
+    },
+    {
+      "httpStatus": 422,
+      "code": "FORMAT_UNSUPPORTED",
+      "nameZh": "格式不支持",
+      "meaning": "上传或导入的文件格式不在支持范围（指南 PDF/DOCX/MD；文书文本层 PDF/DOCX/TXT；导出以各域契约为准）",
+      "recovery": "转换为受支持格式后重试",
+      "basis": "设计表 6-5；设计 §3.1.1"
+    },
+    {
+      "httpStatus": 428,
+      "code": "PRECONDITION_REQUIRED",
+      "nameZh": "缺少前置条件头",
+      "meaning": "编辑或门禁命令未携带 If-Match（及其对应的草稿/条件版本标识）",
+      "recovery": "先读取当前 ETag/修订号，携带 If-Match 后重试",
+      "basis": "契约约定（设计 §6.4 要求编辑和门禁命令加 If-Match，未列缺失时的状态码）"
+    },
+    {
+      "httpStatus": 500,
+      "code": "INTERNAL_ERROR",
+      "nameZh": "内部错误",
+      "meaning": "未预期的服务端异常；详情不向客户端泄露内部实现",
+      "recovery": "凭 correlationId 报障；先确认业务是否已提交再决定是否重试",
+      "basis": "契约约定（QR-12 可预期错误之外的兜底）"
+    },
+    {
+      "httpStatus": 503,
+      "code": "WRITE_UNAVAILABLE",
+      "nameZh": "写入暂不可用",
+      "meaning": "本侧业务库故障或维护中，写入暂不可用；另一业务域不受影响",
+      "recovery": "保留草稿，用同一幂等键重试；变更载荷须使用新键",
+      "basis": "设计表 6-5；设计 §2.7.1"
+    }
+  ],
+  "clientCodes": [
+    {
+      "code": "CONNECTION_LOST",
+      "nameZh": "连接中断（客户端本地码，不来自服务端响应）",
+      "meaning": "请求已发出但未收到响应，结果不确定，可能已执行成功",
+      "recovery": "显示「正在确认」，以原幂等键重试；服务器返回已提交回执时读回新版本；只有确认未提交且仍可编辑才重新执行",
+      "basis": "设计表 6-5；设计 §6.7.2"
+    }
+  ],
+  "rules": [
+    "每个可预期错误（格式不支持、超限、越权、门禁未满足、网络中断）有唯一错误码与可读解释（QR-12）。",
+    "同一原因在不同位置使用同一句文案；拒绝消息须说明被拒绝的动作、原因与下一步（IF-UI-05）。",
+    "错误分确定拒绝（版本冲突、端点非法等）与结果不确定（连接中断、写入暂不可用）；结果不确定一律先以原键重试或查询回执（设计 §6.7.2）。"
+  ]
+}

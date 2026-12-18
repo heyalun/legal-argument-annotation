@@ -1,0 +1,20 @@
+{
+  "transitionId": "tr_01JGF8Q2Z9A1B2C3D4E5F6G7H8",
+  "occurredAt": "2026-12-18T08:30:00Z",
+  "workId": "w_2026_001",
+  "action": "FREEZE_PROPOSITION",
+  "fromState": "PENDING_PROPOSITION_ADJUDICATION",
+  "toState": "PENDING_RELATION_ANNOTATION",
+  "subFlagsBefore": ["ADJUDICATION_DRAFT"],
+  "subFlagsAfter": [],
+  "actor": {
+    "actorType": "USER",
+    "userId": "u_prop_adj_01",
+    "roleCodes": ["PROPOSITION_ADJUDICATOR"]
+  },
+  "triggerReason": "命题轮全部提交，裁定确认冻结；生成 pRev=P-03",
+  "stateRevision": 17,
+  "pRev": "P-03",
+  "correlationId": "corr_7f3a0c2e",
+  "idempotencyKey": "freeze-w_2026_001-P-03"
+}

@@ -1,0 +1,13 @@
+{
+  "workId": "w_2026_001",
+  "taskId": "t_2026_001",
+  "docId": "case_2026_001",
+  "dRev": "dRev-0001",
+  "gRev": "gRev-v1.2",
+  "state": "PENDING_RELATION_ANNOTATION",
+  "subFlags": [],
+  "stateRevision": 17,
+  "activePRev": "P-03",
+  "finalId": null,
+  "availableActions": ["ANNOTATE_RELATION", "VIEW_GRAPH"]
+}
