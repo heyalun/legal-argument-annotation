@@ -1,0 +1,128 @@
+{
+  "contract": "input",
+  "contractVersion": "v1",
+  "owner": "乙（徐凡）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "指南 v1.2 修订版 §2.3、§3 总体标注进路（步骤一）、§7.1",
+    "SRS v4.0 FR-F3-01~FR-F3-06、FR-F4-08",
+    "SRS v4.0 GR-5、GR-8、CR-05、CR-10、IF-SW-02",
+    "设计 V5.0 §3.4、表 6-2 CutRevision",
+    "UC V1.1 §2.1、UC02、UC05、BR03、BR04"
+  ],
+  "precedence": "指南 v1.2 §2.3 的切割口径（句号 + 分号初切、句内逗号分子句）优先于 SRS FR-F3-01 的旧表述「按句号预切」（GR-1、contracts/README.md 指南同步清单；差异登记为 I-01）。",
+  "layers": [
+    {
+      "code": "U",
+      "nameZh": "初始单元（初始切割）",
+      "what": "固定裁判理由原文上按初切规则生成的无标签单元；只有边界、逐字文本与单元号。",
+      "when": "确认固定原文时生成（UC02 步骤 3）；全任务每份文书仅一份初始切割。",
+      "fields": {
+        "uNo": "整数，按原文顺序从 1 连续编号",
+        "start16": "整数，UTF-16 代码单元，0 起始，闭",
+        "end16": "整数，UTF-16 代码单元，开（[start16, end16)）",
+        "text": "逐字原文片段（与 dRev 同轴；不存改写文本）",
+        "crossParagraph": "布尔，是否跨越两个段落（默认 false）"
+      },
+      "mutable": false,
+      "sources": ["UC V1.1 §2.1", "UC V1.1 UC02 步骤 3", "FR-F3-01"]
+    },
+    {
+      "code": "CUT_VERSION",
+      "nameZh": "切割版本（CutRevision，cRev）",
+      "what": "以「标注员 + 文书」为粒度保存的个人切割版，或经裁定确定的统一切割版。",
+      "purposeEnum": {
+        "PERSONAL": "命题标注员个人切割版（同轮互不可见，直至进入裁定）",
+        "UNIFIED": "裁定者确定的统一切割版（要素标注与后续轮次的唯一基准）"
+      },
+      "fields": {
+        "cRev": "切割版本标识",
+        "workId": "工作项 ID",
+        "dRev": "所绑定的文书版本",
+        "gRev": "所绑定的指南版本",
+        "ownerId": "个人版为提交标注员 userId；统一版为命题裁定者 userId",
+        "purpose": "PERSONAL | UNIFIED",
+        "units": "数组，按原文顺序；每项 {ordinal, start16, end16, crossParagraph, reason?}",
+        "unitCount": "整数",
+        "avgLength": "数值（当前要素数量与平均要素长度实时显示，FR-F3-04）",
+        "rowVersion": "草稿修订号（ETag / If-Match 基础）",
+        "submittedAt": "UTC ISO-8601；个人版提交后只读",
+        "sourceCRev": "统一版记录其来源个人版 ID 列表与裁定依据（可空）"
+      },
+      "constraints": [
+        "units 连续覆盖裁判理由全文（相邻单元首尾相接，无空洞、无重叠）",
+        "每个单元 [start16, end16) 长度 > 0，不得越出 dRev 范围，不得截断 UTF-16 代理对",
+        "合并后的要素只占一个序号（FR-F3-02）",
+        "个人版仅本人可见；同轮其他标注员不可见，裁定者首份提交后可读（FR-F3-06、CR-05、设计 §3.5.3）",
+        "提交后的个人版不可改，补交/重切生成新的切割版本并保留历史（设计 §3.7.2）"
+      ],
+      "sources": ["设计 表 6-2 CutRevision", "FR-F3-02", "FR-F3-06", "UC V1.1 UC05"]
+    }
+  ],
+  "cutRules": [
+    {
+      "id": "R-CUT-01",
+      "text": "第一次切割（初切）统一以句号 + 分号为单位；句号或分号内部以逗号为单位逐个考查子句：连续子句属同一性质、且相互间无明显支持或反对关系时，作为一个要素占据一个序号；否则拆开、各自占据一个序号。",
+      "sources": ["指南 §2.3", "contracts/README.md 指南同步清单"]
+    },
+    {
+      "id": "R-CUT-02",
+      "text": "双引号内的内容以双引号本身为基本单位，引号内部不再按句号/分号切分。",
+      "sources": ["指南 §2.3", "FR-F3-03"]
+    },
+    {
+      "id": "R-CUT-03",
+      "text": "过渡语词（如「理由如下：」「因此，」「综上来看，」等）与其后的第一个要素切在一起，不单独成要素。",
+      "sources": ["指南 §2.3", "FR-F3-03"]
+    },
+    {
+      "id": "R-CUT-04",
+      "text": "非论证成分（非命题要素）一般以句号为基本单位切割；判决依据（JG）、态度声明（AS）为例外（例外细则未在指南中写明，见待确认 I-02）。",
+      "sources": ["指南 §2.3"]
+    },
+    {
+      "id": "R-CUT-05",
+      "text": "多个子句共同才表达完一个命题时作为一个要素，不得强行拆分（FR-F3-03）。",
+      "sources": ["FR-F3-03", "指南 §2.3"]
+    },
+    {
+      "id": "R-CUT-06",
+      "text": "支持对任一要素拆分、合并或调整边界；合并后的要素只占一个序号；操作不影响原文的字符索引。",
+      "sources": ["FR-F3-02"]
+    },
+    {
+      "id": "R-CUT-07",
+      "text": "允许要素跨越两个段落，但须标注为「跨段要素」并计入差异项，供裁定者关注。",
+      "sources": ["FR-F3-05", "Q6"]
+    },
+    {
+      "id": "R-CUT-08",
+      "text": "超过 200 字或少于 8 字的要素：提示异常并说明原因，不阻断提交，但要求填写保留理由（reason）。",
+      "sources": ["FR-F3-04", "Q5"]
+    },
+    {
+      "id": "R-CUT-09",
+      "text": "要素序号按原文出现顺序自动分配并在合并、删除、拆分后自动重排，保证连续且与原文顺序一致；稳定 ID（U/P）不随显示序号变化。",
+      "sources": ["FR-F4-08", "GR-8", "BR03"]
+    },
+    {
+      "id": "R-CUT-10",
+      "text": "原文不改写：保留标点、引号形式与全半角状态，不自动规范化；切割只在原文坐标系上取区间。",
+      "sources": ["CR-10", "IF-SW-02"]
+    },
+    {
+      "id": "R-CUT-11",
+      "text": "统一切割版由命题裁定者按四项原则确定：① 一致遵循；② 不一致的择一确定；③ 遗漏的补充切割；④ 明显违背指南的纠正（双人一致性超过 80% 后执行，见 cut-consistency.json）。",
+      "sources": ["指南 §3 步骤一", "SR-F15-01 语义对应"]
+    }
+  ],
+  "reasonCodes": [
+    {"code": "TOO_LONG", "nameZh": "超 200 字", "when": "单元 UTF-16 长度 > 200"},
+    {"code": "TOO_SHORT", "nameZh": "少于 8 字", "when": "单元 UTF-16 长度 < 8"},
+    {"code": "CROSS_PARAGRAPH", "nameZh": "跨段要素", "when": "单元跨越两个段落"},
+    {"code": "BOUNDARY_ADJUSTED", "nameZh": "人工调整边界", "when": "相对初始单元或上一版调整了边界"},
+    {"code": "ADJUDICATOR_CHOICE", "nameZh": "裁定者择一/补充/纠正", "when": "统一版采用四项原则中 ②③④ 形成"}
+  ],
+  "samples": ["samples/initial-units.sample.json", "samples/cut-version.sample.json"]
+}

@@ -1,0 +1,18 @@
+{
+  "cRev": "cRev-2026-001-a1",
+  "workId": "w_2026_001",
+  "dRev": "dRev-0001",
+  "gRev": "gRev-v1.2",
+  "ownerId": "u_prop_ann_01",
+  "purpose": "PERSONAL",
+  "rowVersion": 3,
+  "submittedAt": null,
+  "unitCount": 3,
+  "avgLength": 11.33,
+  "units": [
+    {"ordinal": 1, "start16": 0, "end16": 8, "crossParagraph": false, "reason": "BOUNDARY_ADJUSTED"},
+    {"ordinal": 2, "start16": 8, "end16": 15, "crossParagraph": false, "reason": "BOUNDARY_ADJUSTED"},
+    {"ordinal": 3, "start16": 15, "end16": 34, "crossParagraph": false}
+  ],
+  "note": "演示个人切割版：标注员按「句内逗号分子句、两子句各自表达独立命题」把第一句拆为两要素（相对初始 U 单元 1 调整边界），原文字符索引不变。"
+}

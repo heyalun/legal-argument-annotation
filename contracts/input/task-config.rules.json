@@ -1,0 +1,50 @@
+{
+  "contract": "input",
+  "contractVersion": "v1",
+  "owner": "乙（徐凡）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "sources": [
+    "SRS v4.0 FR-F2-01~FR-F2-10、SR-F2-01~SR-F2-07",
+    "设计 V5.0 §3.1.1",
+    "UC V1.1 UC03、UC04、BR01、BR02、BR04",
+    "contracts/platform/states.json T01",
+    "contracts/input/cut-consistency.json"
+  ],
+  "defaults": {
+    "enabledLabelCodes": ["IS", "AS", "SS", "JG", "JD", "Non-O", "SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O"],
+    "diffThreshold": 0.10,
+    "cutToleranceChars": 2,
+    "advanceMode": "MANUAL",
+    "relationAnnotatorCountDefault": 2,
+    "maxDocumentsPerTask": 50
+  },
+  "permissions": {
+    "createTask": "须有有效新建权（角色上限见 contracts/platform/permissions.json：TASK_CREATOR）；创建成功仅自动取得本任务配置权，不自动取得标注或裁定权（UC03 前置条件）",
+    "configureTask": "本任务配置者（任务创建者或有效授予者，UC04）"
+  },
+  "rules": [
+    {"id": "R-TASK-01", "text": "未发布任务保存为草稿；草稿不通知任何人（FR-F2-01）。", "sources": ["FR-F2-01"]},
+    {"id": "R-TASK-02", "text": "从文书库多选文书（1~50 份），任务内维护文书清单及生效版本；每份文书绑定其生效 dRev（FR-F2-02、PR-07）。", "sources": ["FR-F2-02", "PR-07"]},
+    {"id": "R-TASK-03", "text": "以已绑定指南版本展示类型树，允许勾选不使用的子类；被取消勾选的子类在标注时不可选，但不得从体系删除（FR-F2-03）；只能引用 label-dictionary.json 的 15 个编码。", "sources": ["FR-F2-03"]},
+    {"id": "R-TASK-04", "text": "取消必备子类（如 SM-C）须给出「取消后该类型要素将无处可标」提示并二次确认；未带 cancelRequiredSubclassAcknowledged=true 的配置拒绝保存（FR-F2-04）。", "sources": ["FR-F2-04"]},
+    {"id": "R-TASK-05", "text": "差异阈值默认 0.10，允许区间 [0.05, 0.30]；容差默认 2 代码单元；超区间拒绝保存（422 INVALID_OPERAND）。", "sources": ["FR-F2-05", "Q7"]},
+    {"id": "R-TASK-06", "text": "推进方式取 AUTO（自动推进）或 MANUAL（人工确认后推进），默认 MANUAL。", "sources": ["FR-F2-05", "FR-F15-07"]},
+    {"id": "R-TASK-07", "text": "命题轮：标注员发布时须不少于 2 人、裁定者 1 人；少于 2 人允许保存草稿但阻止发布（FR-F2-06）。", "sources": ["FR-F2-06", "SR-F2-04"]},
+    {"id": "R-TASK-08", "text": "关系轮：标注员与裁定者与命题轮相互独立，可完全不同或部分重叠；人员未定时允许先发布命题轮，但命题冻结前必须补齐（标注员不少于 2 人且 1 名裁定者），否则阻断冻结（FR-F2-07、SR-F2-05、T06）。", "sources": ["FR-F2-07", "SR-F2-05"]},
+    {"id": "R-TASK-09", "text": "同一人被指定为同一轮标注员与裁定者：提示职责冲突并要求分离；创建者坚持时须记录兼任标记（coAssignmentAcknowledged=true），并在裁定页提示需回避本人标注（FR-F2-08）。", "sources": ["FR-F2-08"]},
+    {"id": "R-TASK-10", "text": "发布前以时间轴预览两轮先后顺序与门禁位置；发布校验通过后生成工作项并置待切割（platform T01），向被分配者推送通知。", "sources": ["FR-F2-09", "SR-F2-06", "platform T01"]},
+    {"id": "R-TASK-11", "text": "发布后冻结阶段一配置项：轮次开始前允许改人员；轮次已开始只能增加人员，不能移除已提交标注的人员；已开始任务不随指南新版自动升级（BR02）。", "sources": ["FR-F2-09", "SR-F2-07", "BR02"]},
+    {"id": "R-TASK-12", "text": "发布操作幂等：同一幂等键重放返回同一结果，不产生重复任务记录与重复通知。", "sources": ["FR-F2-10"]},
+    {"id": "R-TASK-13", "text": "发布要求：至少选入 1 份文书；每案每轮具备有效标注员与 1 名裁定者；指南已绑定；阈值与推进方式合法；缺任一项阻止发布并列出缺项（UC03 步骤 4–5）。", "sources": ["UC V1.1 UC03", "平台 T01"]}
+  ],
+  "errorMapping": [
+    {"when": "阈值超出 5%~30% 或容差越界", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"when": "未二次确认即取消 SM-C", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"when": "启用编码不在 15 个合法编码内", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"when": "发布时命题轮标注员 < 2 或裁定者 != 1", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"when": "冻结时关系轮人员未补齐", "httpStatus": 409, "errorCode": "STAGE_CLOSED"},
+    {"when": "非本任务配置者配置任务", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
+    {"when": "已开始任务换绑指南版本", "httpStatus": 409, "errorCode": "STAGE_CLOSED"}
+  ]
+}

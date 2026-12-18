@@ -1,0 +1,13 @@
+{
+  "dRev": "dRev-0001",
+  "gRev": "gRev-v1.2",
+  "range": {"start16": 0, "end16": 34},
+  "scopeNote": "样例取指南 v1.2 文书一裁判理由前两句（原文坐标本地化为 [0,34)）；实际文档以 dRev 内裁判理由区间为坐标系。",
+  "text": "依法成立的合同，自成立时生效。当事人应当按照约定全面履行自己的义务。",
+  "units": [
+    {"uNo": 1, "start16": 0, "end16": 15, "text": "依法成立的合同，自成立时生效。", "crossParagraph": false},
+    {"uNo": 2, "start16": 15, "end16": 34, "text": "当事人应当按照约定全面履行自己的义务。", "crossParagraph": false}
+  ],
+  "generatedBy": "initial-cut-rule-v1（句号 + 分号初切，双引号内不切）",
+  "note": "初始单元只有边界、逐字文本与单元号，不含标签、命题或关系（UC V1.1 §2.1、UC02 步骤 3）。"
+}

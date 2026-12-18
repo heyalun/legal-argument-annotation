@@ -1,0 +1,148 @@
+{
+  "contract": "input",
+  "contractVersion": "v1",
+  "owner": "乙（徐凡）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "note": "输入域负向用例（机读）。平台 errors.json 暂无通用资源冲突码，v1 一律以 422 INVALID_OPERAND + details.reason 表达领域校验失败（见 README 待确认 I-05）。路径按 /api/v1/annotation 前缀。",
+  "cases": [
+    {
+      "id": "NC-IN-01",
+      "title": "指南文件格式不支持",
+      "given": {"actorRoles": ["TASK_CREATOR"], "fileExtension": ".txt", "target": "指南导入（仅支持 PDF / DOCX / MD）"},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED", "persisted": false},
+      "sources": ["FR-F1-01", "SR-F1-01"]
+    },
+    {
+      "id": "NC-IN-02",
+      "title": "指南文件超过 20MB",
+      "given": {"actorRoles": ["TASK_CREATOR"], "sizeBytes": 20971521},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 413, "errorCode": "FILE_TOO_LARGE", "persisted": false},
+      "sources": ["FR-F1-01"]
+    },
+    {
+      "id": "NC-IN-03",
+      "title": "指南含不存在编码 GM-C",
+      "given": {"actorRoles": ["TASK_CREATOR"], "guideContainsCode": "GM-C"},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "detailsMustLocate": "具体字段或代码 GM-C", "persisted": false},
+      "sources": ["UC V1.1 UC01 分支 2a", "contracts/input/label-dictionary.json deprecatedOrInvalidCodes"]
+    },
+    {
+      "id": "NC-IN-04",
+      "title": "指南把「合同及合同解释」归入一般规范判断（编码冲突 / 语义冲突）",
+      "given": {"actorRoles": ["TASK_CREATOR"], "conflict": "SM-C 归入 GM 类"},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "reportMustShow": "应为 SM-C 而非 GM 类；只推荐不自动改写指南内容", "bindingBlocked": true, "persisted": false},
+      "basis": "FR-F1-05/06：编码冲突可确认继续，语义冲突必须阻断绑定；本用例按阻断处理",
+      "sources": ["FR-F1-05", "FR-F1-06", "SR-F1-04"]
+    },
+    {
+      "id": "NC-IN-05",
+      "title": "关系类型或图示符号章节缺一",
+      "given": {"actorRoles": ["TASK_CREATOR"], "sections": "仅有要素类型体系与关系类型，缺图示符号"},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "bindingBlocked": true, "persisted": false},
+      "sources": ["FR-F1-07", "SR-F1-01"]
+    },
+    {
+      "id": "NC-IN-06",
+      "title": "指南版本号无法识别且未补录",
+      "given": {"actorRoles": ["TASK_CREATOR"], "versionNumber": null},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "bindingBlocked": true, "persisted": false},
+      "sources": ["FR-F1-04", "SR-F1-03"]
+    },
+    {
+      "id": "NC-IN-07",
+      "title": "重复版本号且文件指纹不同（拒绝同号覆盖）",
+      "given": {"actorRoles": ["TASK_CREATOR"], "existingRevision": "gRev-v1.2", "fingerprintSame": false},
+      "when": {"method": "POST", "path": "/guides/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "mustOffer": ["覆盖", "另存为新版本（默认）"], "persisted": false},
+      "basis": "设计未给通用冲突码，v1 复用 INVALID_OPERAND + details.reason",
+      "sources": ["SR-F1-03", "UC V1.1 UC01 分支 3a"]
+    },
+    {
+      "id": "NC-IN-08",
+      "title": "文书文件格式不支持",
+      "given": {"actorRoles": ["TASK_CREATOR"], "fileType": "图片或加密 PDF（无文本层）"},
+      "when": {"method": "POST", "path": "/documents/import"},
+      "expect": {"httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED", "persisted": false},
+      "sources": ["FR-F1-09", "IF-SW-02"]
+    },
+    {
+      "id": "NC-IN-09",
+      "title": "批量导入文书超过 50 份",
+      "given": {"actorRoles": ["TASK_CREATOR"], "fileCount": 51},
+      "when": {"method": "POST", "path": "/documents/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["SR-F1-06", "PR-07"]
+    },
+    {
+      "id": "NC-IN-10",
+      "title": "裁判理由为空或范围无效",
+      "given": {"actorRoles": ["TASK_CREATOR"], "reasoningRange": "empty"},
+      "when": {"method": "POST", "path": "/documents/import"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "candidateKept": true, "persisted": false},
+      "sources": ["UC V1.1 UC02 分支 2a", "FR-F1-09"]
+    },
+    {
+      "id": "NC-IN-11",
+      "title": "已开始任务换绑指南版本",
+      "given": {"actorRoles": ["TASK_CREATOR"], "taskStatus": "PUBLISHED", "newGuideRevisionId": "gRev-v1.3"},
+      "when": {"method": "POST", "path": "/tasks/t_2026_001/guide"},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "persisted": false},
+      "sources": ["BR02", "FR-F1-08"]
+    },
+    {
+      "id": "NC-IN-12",
+      "title": "命题轮标注员不足 2 人时发布任务",
+      "given": {"actorRoles": ["TASK_CREATOR"], "rounds": {"proposition": {"annotatorIds": ["u_a"], "adjudicatorId": "u_j"}}},
+      "when": {"method": "POST", "path": "/tasks/t_2026_001/publish"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "mustReport": "缺失条件（命题轮标注员少于 2 人）", "persisted": false},
+      "sources": ["FR-F2-06", "UC V1.1 UC03 步骤 4–5"]
+    },
+    {
+      "id": "NC-IN-13",
+      "title": "同轮兼任未记录兼任标记",
+      "given": {"actorRoles": ["TASK_CREATOR"], "sameUserAnnotatorAndAdjudicator": true, "coAssignmentAcknowledged": false},
+      "when": {"method": "POST", "path": "/tasks/t_2026_001/publish"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["FR-F2-08"]
+    },
+    {
+      "id": "NC-IN-14",
+      "title": "合同内容标为 GM-L",
+      "given": {"actorRoles": ["PROPOSITION_ANNOTATOR"], "text": "合同条款内容", "chosenCode": "GM-L"},
+      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_prop_01"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "detailsMustLocate": "字段 typeCode，应改 SM-C", "persisted": false},
+      "sources": ["FR-F4-04", "label-dictionary.json LR-04"]
+    },
+    {
+      "id": "NC-IN-15",
+      "title": "非命题要素作为关系端点",
+      "given": {"actorRoles": ["RELATION_ANNOTATOR"], "endpointCode": "IS"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["FR-F4-05", "FR-F6-03", "CR-06"]
+    },
+    {
+      "id": "NC-IN-16",
+      "title": "切割差异阈值超出允许区间",
+      "given": {"actorRoles": ["TASK_CREATOR"], "diffThreshold": 0.5},
+      "when": {"method": "POST", "path": "/tasks"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["FR-F2-05", "Q7"]
+    },
+    {
+      "id": "NC-IN-17",
+      "title": "无新建权/非本任务配置者创建或配置任务",
+      "given": {"actorRoles": ["PROPOSITION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/tasks"},
+      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "sources": ["UC V1.1 UC03 前置条件", "contracts/platform/permissions.json"]
+    }
+  ]
+}

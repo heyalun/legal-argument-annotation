@@ -1,0 +1,225 @@
+{
+  "contract": "input",
+  "contractVersion": "v1",
+  "owner": "乙（徐凡）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-18",
+  "scope": "唯一标签字典：要素类型（非命题 6 类 + 命题 2 基础 + 2 特例/子类 7 个）的编码、中文名、定义、标志性表述、示例与使用规则。全系统只此一份；实现从已绑定指南解析得到运行时类型树，本文件是内置基线（用于比对与提示，CR-01），不是可硬编码的清单（QR-05）。",
+  "sources": [
+    "指南 v1.2 修订版 §2.3、§4.1、§4.2.2–4.2.5、§5.1、§7",
+    "SRS v4.0 附录 A",
+    "SRS v4.0 FR-F1-02、FR-F1-05、FR-F1-06、FR-F2-03、FR-F2-04、FR-F4-01、FR-F4-02、FR-F4-04、FR-F4-05、FR-F4-08",
+    "SRS v4.0 CR-01、CR-06、GR-6、GR-7、QR-05",
+    "SRS v4.0 FR-F6-03",
+    "UC V1.1 UC01、UC05、§2.4、BR03",
+    "contracts/README.md D-02"
+  ],
+  "codeNote": "编码为现有基线的原始编码（SF/GF/SM/SM-C/GM-L/GM-I/GM-U/GM-M/GM-O 与 IS/AS/SS/JG/JD/Non-O），本契约只补机器可读结构，不改编码、不新增编码。不存在 GM-C；旧称 Non 已由 Non-O 取代（D-02）。",
+  "kinds": {
+    "NON_PROPOSITION": "非命题要素（非论证成分）。不参与任何关系，不得作为关系端点（FR-F4-05、CR-06、GR-6、FR-F6-03）。",
+    "PROPOSITION": "命题要素。可以判断真假的陈述；可作为关系端点。命题角色（前提/子结论/结论）不作为独立标注项，由关系结构推导（CR-06、GR-7）。"
+  },
+  "labels": [
+    {
+      "code": "IS",
+      "nameZh": "争议焦点",
+      "kind": "NON_PROPOSITION",
+      "definition": "用来刻画法院对案件争议的概括表达，并非一方的主张或意见。",
+      "indicators": ["本案争议焦点为，", "本案的争议焦点是：", "关于……，"],
+      "examples": ["本案的争议焦点为：威某方是否侵害了吉某方的案涉技术秘密，以及如构成侵权如何确定其民事责任。"],
+      "usageNotes": ["同一争议焦点只标一次 IS；复述部分应标为 Non-O 或不单独成要素；全文无 IS 时在裁定页提示确认（FR-F4-06）。"],
+      "sources": ["指南 §4.1 表", "SRS FR-F4-06"]
+    },
+    {
+      "code": "AS",
+      "nameZh": "态度声明",
+      "kind": "NON_PROPOSITION",
+      "definition": "法院对相关主张态度的表达。",
+      "indicators": ["本院不予采纳。", "本院予以认可。", "本院不予支持。"],
+      "examples": ["本院不予采纳。"],
+      "usageNotes": ["非论证成分一般按句号切割，态度声明为例外（见 cut-structure.json R-CUT-04 与待确认 I-02）。"],
+      "sources": ["指南 §4.1 表", "指南 §2.3"]
+    },
+    {
+      "code": "SS",
+      "nameZh": "总结性陈述",
+      "kind": "NON_PROPOSITION",
+      "definition": "法院最后对整体说理的总结。",
+      "indicators": ["综上，", "综上所述，"],
+      "examples": ["综上所述，谢某的再审申请不符合《中华人民共和国行政诉讼法》第九十一条规定的情形。"],
+      "usageNotes": [],
+      "sources": ["指南 §4.1 表"]
+    },
+    {
+      "code": "JG",
+      "nameZh": "判决依据",
+      "kind": "NON_PROPOSITION",
+      "definition": "在总结性陈述后法院作出判决的依据。",
+      "indicators": ["依据……", "依照……"],
+      "examples": ["依照《最高人民法院关于适用〈中华人民共和国行政诉讼法〉的解释》第一百一十六条第二款规定，"],
+      "usageNotes": ["非论证成分一般按句号切割，判决依据为例外（见 cut-structure.json R-CUT-04 与待确认 I-02）。"],
+      "sources": ["指南 §4.1 表", "指南 §2.3"]
+    },
+    {
+      "code": "JD",
+      "nameZh": "判决结果",
+      "kind": "NON_PROPOSITION",
+      "definition": "法院最终做出的裁判决定。",
+      "indicators": ["判决如下：", "裁定如下：", "判处……"],
+      "examples": ["裁定如下：驳回谢某的再审申请。"],
+      "usageNotes": [],
+      "sources": ["指南 §4.1 表"]
+    },
+    {
+      "code": "Non-O",
+      "nameZh": "其它非论证成分",
+      "kind": "NON_PROPOSITION",
+      "definition": "不能归类到前述非论证成分的类型。",
+      "indicators": ["法院认为：", "本判决为终审判决。"],
+      "examples": ["一、二审案件受理费100元，由被上诉人临县公安局某派出所负担。"],
+      "usageNotes": ["旧称 Non 已废止，统一用 Non-O。"],
+      "sources": ["指南 §4.1 表", "contracts/README.md D-02"]
+    },
+    {
+      "code": "SF",
+      "nameZh": "个别事实判断",
+      "kind": "PROPOSITION",
+      "definition": "关于案件中个别对象的事实判断，是规范适用的前提条件；其正确性依赖于具体的个案事实。",
+      "dimension": {"particularity": "个别", "domain": "事实"},
+      "indicators": [],
+      "examples": ["自然资源部将该查处申请中涉及地方职责问题转送至广东省自然资源厅依法分级分类处理，并短信告知谢某信件转办情况和去向。"],
+      "usageNotes": [],
+      "sources": ["指南 §4.2.2 表 4"]
+    },
+    {
+      "code": "GF",
+      "nameZh": "一般事实判断",
+      "kind": "PROPOSITION",
+      "definition": "为规范适用提供经验或背景支撑（不含法律领域），具有类案的可重复适用性（即一般性），例如社会常识、经验法则、行业知识、科学规律等。",
+      "dimension": {"particularity": "一般", "domain": "事实"},
+      "indicators": [],
+      "examples": ["网络直播平台是以互联网为必要媒介、以主播为核心资源的企业，在平台运营中通常需要在带宽、主播上投入较多的前期成本，"],
+      "usageNotes": [],
+      "sources": ["指南 §4.2.2 表 4"]
+    },
+    {
+      "code": "SM",
+      "nameZh": "个别规范判断",
+      "kind": "PROPOSITION",
+      "definition": "普通个别规范判断：相关主体（包括但不限于法院）做出的具有法律意义的评价判断（实体法上的构成要件/法效果判断、程序法上的程序判断与证据性判断、违法/合法/有责/无责判断）。其正确性依赖于对一般规范判断的理解和解释，特别是法律术语。",
+      "dimension": {"particularity": "个别", "domain": "规范"},
+      "indicators": ["构成违约", "缺乏事实与法律依据", "并无明显不当"],
+      "examples": ["综上，某信用公司对黄某欢个人信息的处理行为未违反法律规定，不构成对黄某欢个人信息权益的侵害。"],
+      "usageNotes": ["“应”“应当”等道义概念是规范判断的典型标志（指南 §7.2 注 2）。", "合同及合同解释归 SM-C，不归普通 SM。"],
+      "sources": ["指南 §4.2.4 表 6", "指南 §7.2 注"]
+    },
+    {
+      "code": "SM-C",
+      "nameZh": "合同及合同解释",
+      "kind": "PROPOSITION",
+      "parent": "SM",
+      "definition": "来源于合同条款或对合同条款的规范性解释的特殊个别规范判断。",
+      "dimension": {"particularity": "个别", "domain": "规范"},
+      "indicators": ["双方在合同中约定", "根据合同约定", "该条款应理解为"],
+      "examples": ["同时，《电子公交卡服务协议》明确告知用户，如不愿继续使用该服务，可以在电子公交卡服务页面申请退卡或者停止使用服务。"],
+      "usageNotes": [
+        "检测到合同内容或合同解释时强制指向 SM-C：允许选 SM-C，禁止标为 GM 及其子类（FR-F4-04、FR-F1-06）。",
+        "旧编码 GM-C 不存在；指南若把“合同及合同解释”归入一般规范判断，记为编码冲突并推荐 SM-C（只推荐不改写指南原文，SR-F1-04、FR-F1-06）。"
+      ],
+      "sources": ["指南 §4.2.4 表 6", "SRS FR-F4-04", "SRS FR-F1-06"]
+    },
+    {
+      "code": "GM-L",
+      "nameZh": "法律条文",
+      "kind": "PROPOSITION",
+      "parent": "GM",
+      "definition": "采用广义的法律概念：凡属于法源的权威性规范性文件（含对权威性规范性文件内容的直接引用或直接转述）。仅限直接引用或完全转述；有变动的、有理解的改动都视为法律解释。",
+      "dimension": {"particularity": "一般", "domain": "规范"},
+      "indicators": ["依照《××法》第×条规定", "根据法律规定", "法律明确规定"],
+      "examples": ["民事诉讼法第二十二条第二款规定：“对法人或者其他组织提起的民事诉讼，由被告住所地人民法院管辖。”"],
+      "usageNotes": ["司法解释是法律条文而非法律解释，必须与法条完全一致；一旦增加其它理解则视为法律解释（GM-I）。"],
+      "sources": ["指南 §4.2.3 表 5"]
+    },
+    {
+      "code": "GM-I",
+      "nameZh": "法律解释",
+      "kind": "PROPOSITION",
+      "parent": "GM",
+      "definition": "对法律条文含义、适用范围或适用条件所作的解释性判断。",
+      "dimension": {"particularity": "一般", "domain": "规范"},
+      "indicators": ["应当理解为", "可以解释为", "该条规定的本意在于"],
+      "examples": ["据此，为生产经营目的制造、使用、许诺销售、销售、进口专利产品的行为，均属于实施专利的行为，"],
+      "usageNotes": [],
+      "sources": ["指南 §4.2.3 表 5"]
+    },
+    {
+      "code": "GM-U",
+      "nameZh": "习惯与行业惯例",
+      "kind": "PROPOSITION",
+      "parent": "GM",
+      "definition": "来源于社会习惯、交易习惯或行业通行规则的规范性判断。",
+      "dimension": {"particularity": "一般", "domain": "规范"},
+      "indicators": ["按照交易习惯", "行业通常做法是", "依照行业惯例"],
+      "examples": ["根据《植物品种鉴定DNA分子标记法 总则》的要求，分子标记检测应遵循先核心位点、后扩展位点、再特异位点的顺序。"],
+      "usageNotes": [],
+      "sources": ["指南 §4.2.3 表 5"]
+    },
+    {
+      "code": "GM-M",
+      "nameZh": "道德与价值观念",
+      "kind": "PROPOSITION",
+      "parent": "GM",
+      "definition": "基于价值判断、公序良俗或基本原则作出的规范性判断。",
+      "dimension": {"particularity": "一般", "domain": "规范"},
+      "indicators": ["违反公序良俗", "有悖公平原则", "违背诚实信用原则"],
+      "examples": ["它（诚实信用原则）要求民事主体在民事活动中恪守诺言，诚实不欺，在不损害他人利益和社会利益的前提下追求自己的利益，从而在当事人之间的利益关系和当事人与社会之间的利益关系中实现平衡，并维持市场道德秩序。"],
+      "usageNotes": [],
+      "sources": ["指南 §4.2.3 表 5"]
+    },
+    {
+      "code": "GM-O",
+      "nameZh": "其他规范判断",
+      "kind": "PROPOSITION",
+      "parent": "GM",
+      "definition": "无法稳定归入上述类型的一般规范判断，各种非法源性质的规范性文件。",
+      "dimension": {"particularity": "一般", "domain": "规范"},
+      "indicators": ["根据相关政策精神", "依照××的管理规定"],
+      "examples": ["中国人民银行等部门《关于进一步防范和处置虚拟货币交易炒作风险的通知》（银发〔2021〕237号）规定，虚拟货币不具有与法定货币等同的法律地位，不具有法偿性，不应且不能作为货币在市场上流通使用；虚拟货币相关业务活动属于非法金融活动。"],
+      "usageNotes": ["只在无法明确归入 GM-L 至 GM-M 时使用（优先匹配原则）。"],
+      "sources": ["指南 §4.2.3 表 5", "指南 §4.2.5"]
+    }
+  ],
+  "deprecatedOrInvalidCodes": [
+    {
+      "code": "GM-C",
+      "status": "INVALID",
+      "replacedBy": "SM-C",
+      "note": "编码不存在；合同及合同解释是 SM-C。指南导入含此码应报错并定位（UC01 分支 2a）。"
+    },
+    {
+      "code": "Non",
+      "status": "DEPRECATED",
+      "replacedBy": "Non-O",
+      "note": "旧版指南与 SRS 附录 A 的旧称，已按指南 v1.2 定为 Non-O（contracts/README.md D-02）。"
+    }
+  ],
+  "labelRules": [
+    {"id": "LR-01", "text": "优先匹配：能明确归入 GM-L 至 GM-M 的，不使用 GM-O。", "sources": ["指南 §4.2.5"]},
+    {"id": "LR-02", "text": "不重复标注：同一规范判断仅选择一个子类型；同一要素在同一轮只允许一个一级标签与一个二级标签，重复赋型由后一次选择替换前一次而非并存。", "sources": ["指南 §4.2.5", "FR-F4-02"]},
+    {"id": "LR-03", "text": "以文本显性表达为准：不根据背景知识或推测补充规范来源。", "sources": ["指南 §4.2.5"]},
+    {"id": "LR-04", "text": "合同及合同解释强制 SM-C：允许选 SM-C，禁止将含合同内容或合同解释的要素标为 GM 及其子类。", "sources": ["FR-F4-04", "FR-F1-06"]},
+    {"id": "LR-05", "text": "两级判定顺序不可颠倒：先判是否命题（“这句话能不能判断真假”），再判具体类型（事实/规范，个别/一般）。", "sources": ["SRS 附录 A", "指南 §4.2.2"]},
+    {"id": "LR-06", "text": "非命题要素不参与任何关系标注，不得作为任何关系端点。", "sources": ["FR-F4-05", "CR-06", "GR-6", "FR-F6-03"]},
+    {"id": "LR-07", "text": "命题角色（前提/子结论/结论）不作为独立标注项，只能由关系结构推导。", "sources": ["CR-06", "GR-7", "指南 §3"]},
+    {"id": "LR-08", "text": "标注只使用任务已启用且已绑定指南版本中的类型；任务可取消勾选子类但在标注时不可选，不能从体系删除；取消必备子类（如 SM-C）须二次确认并提示“取消后该类型要素将无处可标”。", "sources": ["FR-F2-03", "FR-F2-04"]},
+    {"id": "LR-09", "text": "标签体系由指南版本驱动，代码不得硬编码类型清单；新增子类或新增标签须另版本指南（QR-05、FR-F1-08）。", "sources": ["QR-05", "FR-F1-08", "CR-01"]},
+    {"id": "LR-10", "text": "类型选择须实时执行提示性校验（FR-F4-03/F4-07 的提示规则由命题域契约细化）；标注员坚持时可提交并记录越界标记（FR-F4-09）。", "sources": ["FR-F4-03", "FR-F4-07", "FR-F4-09"]}
+  ],
+  "counts": {
+    "nonProposition": 6,
+    "propositionBase": 3,
+    "propositionSubtypeOrSpecial": 6,
+    "total": 15
+  },
+  "countsNote": "命题层 9 个可标编码：基础判断 SF / GF / SM（GM 只有五个子类型，无单独 GM 编码）+ 特例 SM-C + GM 五子类 GM-L / GM-I / GM-U / GM-M / GM-O。"
+}

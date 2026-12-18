@@ -1,0 +1,31 @@
+{
+  "taskId": "t_2026_001",
+  "name": "2026 秋·劳务合同纠纷说理标注（演示）",
+  "description": "演示任务：指南 v1.2 文书一（(2023)苏0106民初18909号）裁判理由部分。",
+  "course": "软件工程（二）",
+  "guideRevisionId": "gRev-v1.2",
+  "documents": [
+    {
+      "docId": "case_2026_001",
+      "dRev": "dRev-0001",
+      "title": "余某、徐某劳务合同纠纷民事一审民事判决书",
+      "caseNo": "(2023)苏0106民初18909号"
+    }
+  ],
+  "enabledLabelCodes": ["IS", "AS", "SS", "JG", "JD", "Non-O", "SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O"],
+  "diffThreshold": 0.1,
+  "cutToleranceChars": 2,
+  "advanceMode": "MANUAL",
+  "rounds": {
+    "proposition": {
+      "annotatorIds": ["u_prop_ann_01", "u_prop_ann_02"],
+      "adjudicatorId": "u_prop_adj_01"
+    },
+    "relation": {
+      "annotatorIds": ["u_rel_ann_01", "u_rel_ann_02"],
+      "adjudicatorId": "u_rel_adj_01"
+    }
+  },
+  "status": "PUBLISHED",
+  "publishedAt": "2026-12-18T09:00:00Z"
+}
