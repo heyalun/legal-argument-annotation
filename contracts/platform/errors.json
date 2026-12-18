@@ -121,6 +121,14 @@
     },
     {
       "httpStatus": 422,
+      "code": "VALIDATION_FAILED",
+      "nameZh": "领域校验未通过",
+      "meaning": "字段本身合法但业务/领域规则校验不通过（例：指南版本号重名且指纹不同、文书案号重复、任务发布缺项、取消必备子类未二次确认、同轮兼任未记录标记）",
+      "recovery": "按 details 中的规则定位与提示修正后重试；需要人工确认的按 details 给出的选项处理",
+      "basis": "契约约定（输入域 I-05 提出、2026-12-18 确认补充；设计表 6-5 未列通用领域校验失败码）"
+    },
+    {
+      "httpStatus": 422,
       "code": "FORMAT_UNSUPPORTED",
       "nameZh": "格式不支持",
       "meaning": "上传或导入的文件格式不在支持范围（指南 PDF/DOCX/MD；文书文本层 PDF/DOCX/TXT；导出以各域契约为准）",
