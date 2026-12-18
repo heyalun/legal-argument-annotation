@@ -1,0 +1,18 @@
+{
+  "reportId": "rep_2026_001_s001",
+  "standardSetId": "set_001",
+  "sRev": "sRev-001",
+  "answerId": "ans_2026_001_01",
+  "algorithmVersion": "consistency-v1",
+  "weights": {"element": 0.6, "relation": 0.4},
+  "dimensions": [
+    {"dimension": "element", "comparable": 8, "consistent": 6, "score": 0.75, "excluded": 0},
+    {"dimension": "relation", "comparable": 4, "consistent": 2, "score": 0.5, "excluded": 0}
+  ],
+  "overallRate": 0.65,
+  "notComparable": [
+    {"dimension": "relation", "reason": "依赖的上游命题未对齐，无法比较签名", "count": 2}
+  ],
+  "generatedAt": "2026-12-19T00:00:00Z",
+  "sampleNote": "数值取自设计 V5.0 §7.5.2 原文样例：(6/8)×0.60 + (2/4)×0.40 = 0.65。"
+}

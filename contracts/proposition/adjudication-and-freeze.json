@@ -1,0 +1,60 @@
+{
+  "contract": "proposition",
+  "contractVersion": "v1",
+  "owner": "丙（修源）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "SRS v4.0 FR-F5-05~FR-F5-12、FR-F7-07~FR-F7-13、FR-F15-12",
+    "设计 V5.0 表 3-1、§3.5.2、§3.7.2、§3.7.3",
+    "UC V1.1 UC17（步骤 4–5）、UC09、BR04、BR07",
+    "contracts/platform/states.json T06/T07/T08、gates.json G1/G2/L1/L2",
+    "contracts/relation-render/（结构校验细则）"
+  ],
+  "failureMapping": "前置条件/门禁不满足（未齐备、人员未补齐、基准变化）→ 409 STAGE_CLOSED / 409 BASE_CHANGED；内容完整性校验不通过 → 422 VALIDATION_FAILED（details 逐项列出问题条目与定位）。",
+  "propositionFreezeChecklist": {
+    "title": "命题冻结前校验清单（UC17 步骤 5；FR-F5-07/08；BR04）",
+    "items": [
+      {"id": "FZ-01", "check": "同一轮次全部有效命题标注员均已提交且为合格草稿（按确认时当前有效分配计算）", "blocking": true, "onFail": {"httpStatus": 409, "errorCode": "STAGE_CLOSED"}, "sources": ["FR-F15-03", "BR04"]},
+      {"id": "FZ-02", "check": "关系轮人员已补齐（标注员不少于 2 人且 1 名裁定者）", "blocking": true, "onFail": {"httpStatus": 409, "errorCode": "STAGE_CLOSED"}, "sources": ["FR-F2-07", "设计 表 3-1"]},
+      {"id": "FZ-03", "check": "要素序号连续、无重复（displayNo 从 1 连续到 n，按原文顺序）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-07", "FR-F4-08"]},
+      {"id": "FZ-04", "check": "不存在未知类型（所有 typeCode 属于绑定指南 gRev 且在本任务 enabledLabelCodes 内）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-07", "FR-F2-03"]},
+      {"id": "FZ-05", "check": "全部切割单元均有归属（统一切割版每个单元至少被一个要素覆盖，且无越出裁判理由范围者）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-07"]},
+      {"id": "FZ-06", "check": "区间合法：start16 < end16、位于 dRev 裁判理由范围内、不截断 UTF-16 代理对", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-07", "UC V1.1 §2.1"]},
+      {"id": "FZ-07", "check": "标签完整且合法：每个要素有唯一合法 typeCode；含合同内容或合同解释者为 SM-C（不得为 GM 及其子类）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-07", "FR-F4-02", "FR-F4-04"]},
+      {"id": "FZ-08", "check": "未匹配要素、三类差异与疑难项均已处理（未决疑难条目不当作已决；未匹配占比 >30% 的提示须已核对）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["BR04", "UC V1.1 UC17 步骤 5", "FR-F5-14"]},
+      {"id": "FZ-09", "check": "裁定理由与指南依据已保存（非空，逐条认定已记录依据条款）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-05", "UC V1.1 UC17 步骤 4–5", "BR04"]},
+      {"id": "FZ-10", "check": "确认请求携带的提交集合摘要与当前有效集合一致（期间未被人补交/追加人员改变）", "blocking": true, "onFail": {"httpStatus": 409, "errorCode": "BASE_CHANGED"}, "sources": ["设计 §3.5.2"]},
+      {"id": "FZ-11", "check": "已完成冻结前二次确认（已告知「冻结后关系轮内命题只读，如需修改须由裁定者解冻并生成新版本」）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F5-08"]},
+      {"id": "FZ-12", "check": "全文无 IS 时在裁定页提示确认（不阻断，但须显式确认「确认无 IS」）", "blocking": false, "ackRequired": true, "sources": ["FR-F4-06"]}
+    ],
+    "onPass": "同一事务写入 pRev（versioning.json）、裁定与阶段记录、版本记录与强制审计（FREEZE）；旧 ACTIVE pRev 转 SUPERSEDED；通知关系标注员；幂等重放返回同一 pRev（UC17 5d）。"
+  },
+  "relationFinalizeChecklist": {
+    "title": "关系定稿前校验清单（FR-F7-08；BR04；设计 表 3-1）",
+    "note": "本清单只列平台/裁定侧必须复核的条件；关系文法、操作数角色、嵌套与图结构合法性由 contracts/relation-render/ 的结构校验负责，定稿前须一并通过。",
+    "items": [
+      {"id": "FN-01", "check": "同一 pRev 上全部有效关系标注员均已提交（零关系须人工确认，亦须完成一致性与图示复核）", "blocking": true, "onFail": {"httpStatus": 409, "errorCode": "STAGE_CLOSED"}, "sources": ["设计 表 3-1", "BR04"]},
+      {"id": "FN-02", "check": "提交集合摘要与当前有效集合一致；pRev 未被更换", "blocking": true, "onFail": {"httpStatus": 409, "errorCode": "BASE_CHANGED"}, "sources": ["设计 §3.5.2"]},
+      {"id": "FN-03", "check": "关系编号连续、无重复", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-08"]},
+      {"id": "FN-04", "check": "每条关系两端均存在（命题端在 pRev 中；内层关系端为已存在的合法关系）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-08"]},
+      {"id": "FN-05", "check": "不存在指向未冻结要素的悬空关系", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-08"]},
+      {"id": "FN-06", "check": "嵌套括号逐层匹配（嵌套表达式可解析）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-08", "FR-F7-04"]},
+      {"id": "FN-07", "check": "无循环引用、无自引用", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-08"]},
+      {"id": "FN-08", "check": "对称关系（J、I）操作数按序号升序规范化；M 保留「个别→一般」角色方向（FR-F7-01 与指南冲突按指南，见 Q-02）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["FR-F7-01", "指南 §5.1.3"]},
+      {"id": "FN-09", "check": "裁定理由、引用依据与图示完整性经人工复核通过", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["设计 表 3-1", "BR04"]},
+      {"id": "FN-10", "check": "定稿前二次确认已完成", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}, "sources": ["SRS F7 特性描述", "平台 T08"]}
+    ],
+    "onPass": "同一事务固定 rRev 与 FinalSnapshot（finalId 固定 workId、pRev、rRev、gRev、dRev 与两轮裁定链），余版本标注为历史版本（FR-F7-09）；写入版本记录与强制审计（FINALIZE）；开放导出（G2 解除）。"
+  },
+  "adjudicationRules": [
+    {"id": "ADJ-01", "text": "裁定者在并排差异视图中对每处差异三选一：认可某位标注员、自行重标；或对专业疑难登记专家裁决。", "sources": ["FR-F5-05", "FR-F5-13", "FR-F7-07"]},
+    {"id": "ADJ-02", "text": "认定记录必备：方式、来源提交 ID（如适用）、裁定者、时间、指南条款；自行重标直接作用于最终版本，不回写个人提交。", "sources": ["FR-F5-05", "FR-F5-06"]},
+    {"id": "ADJ-03", "text": "裁定草稿自动保存（命题与关系两轮）；中途退出可继续；重新比对不丢失已作认定。", "sources": ["FR-F5-12", "FR-F7-13"]},
+    {"id": "ADJ-04", "text": "回避：同轮兼任标注员与裁定者时，系统阻止其最终审定本人提交涉及的争议项，须安排替代裁定者（设计 §3.7.2、FR-F2-08）。", "sources": ["设计 §3.7.2", "FR-F2-08"]},
+    {"id": "ADJ-05", "text": "未匹配要素超过 30% 时提示「上游切割差异过大」，建议先退回 F3 重新对齐再回到裁定。", "sources": ["FR-F5-14"]},
+    {"id": "ADJ-06", "text": "关系轮同构：无法解析的表达式阻断比对；差异 >50 条按类型折叠、默认展开影响度最高 20 条；并排最多 5 份。", "sources": ["FR-F7-04", "FR-F7-05", "FR-F7-06"]},
+    {"id": "ADJ-07", "text": "冻结/定稿后只读（platform 锁 L1/L2），任何角色（含裁定者）不得修改要素序号、边界与类型或定稿关系；修订只能走解冻生成新 pRev 或新建任务/再导入。", "sources": ["FR-F5-10", "FR-F7-11", "FR-F15-12", "platform L1/L2"]}
+  ],
+  "openQuestions": []
+}

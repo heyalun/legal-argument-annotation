@@ -1,0 +1,86 @@
+{
+  "contract": "proposition",
+  "contractVersion": "v1",
+  "owner": "丙（修源）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "设计 V5.0 §7.3 表 7-1、§7.5.1–7.5.3、§7.4.2",
+    "SRS v4.0 FR-F12-04、FR-F12-05、FR-F12-08、FR-F13-10、FR-F13-11、FR-F13-15、QR-10、Q18",
+    "UC V1.1 UC16、UC19、UC25、UC28"
+  ],
+  "scopeNote": "本文件定义「一致率」的统一口径与权重（默认 要素 60% / 关系 40%，可配）。它用于教学比对报告、学情指标与正式侧质量指标（QR-10：命题一致率、关系一致率、教学平均一致率）；与 input/cut-consistency.json 的切割差异率（d/m）是两套口径，不混用、不互换（设计 §7.1 与 §7.5 分别定义）。",
+  "weights": {
+    "default": {"element": 0.60, "relation": 0.40},
+    "configurable": true,
+    "configRules": [
+      "权重由教师配置（FR-F12-04）；配置值必须在报告中显式呈现（报告概览展示权重）。",
+      "两项权重均取 [0, 1]，且 element + relation = 1；不满足则拒绝保存（422 INVALID_OPERAND）。",
+      "未配置时用默认 60% / 40%（Q18）。"
+    ],
+    "sources": ["FR-F12-04", "Q18", "设计 §7.5.2"]
+  },
+  "independentUnits": {
+    "element": {
+      "definition": "命题比对把每个要素放入三种互斥单位之一：① 已配对的一对（标准与作答各一，组成一对）；② 只在标准中出现的一项；③ 只在作答中出现的一项。每对至多给一次一致计数。",
+      "consistentWhen": "已配对且类别一致、边界通过题目规定容差 → 记一致。",
+      "diffLabelButOneDenominator": "类型错、边界失配与缺漏在差异清单中可有不同标签，但同一对仍只计入分母一次。",
+      "sources": ["设计 §7.5.1", "FR-F12-01", "FR-F12-02"]
+    },
+    "relation": {
+      "definition": "关系在已对齐命题上比较签名（类型 + 有序操作数集合）。匹配签名的关系计一致；类型或方向不同的可比关系构成一个差异单位；只有一侧存在的可比关系按各自一项计入。",
+      "uncomparableExcluded": "依赖未对齐命题而无法比较的关系在诊断清单标出，不计入关系分母，也不能显示为正确。",
+      "sources": ["设计 §7.5.1", "FR-F12-03"]
+    }
+  },
+  "formula": {
+    "dimensionScore": "score_d = 一致数_d ÷ 可比较单位数_d（d ∈ {element, relation}）",
+    "overall": "一致率 = Σ(w_d × score_d) ÷ Σ(w_d)，仅对「可比较」的维度求和",
+    "rounding": "报告保留 4 位小数或百分数两位（如 0.6500 / 65.00%），展示时四舍五入；复算以原始分数与分母为准。",
+    "notComparable": "某维度无任何可比较单位（没有关系或全部不可比）→ 该维度标 N/A，不参与分母，其余权重重新归一；两个维度都不可比 → 显示「无可比数据」。",
+    "sources": ["设计 §7.3 表 7-1", "设计 §7.5.2", "FR-F12-04"]
+  },
+  "workedExamples": [
+    {
+      "name": "默认权重（设计 §7.5.2 原文样例）",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 4, "relationConsistent": 2, "weights": {"element": 0.6, "relation": 0.4}},
+      "calc": "(6/8)×0.60 + (2/4)×0.40 = 0.45 + 0.20 = 0.65",
+      "result": "65.00%",
+      "note": "另外两条依赖上游失配的关系只在不可比清单出现，不进分母。",
+      "sources": ["设计 §7.5.2"]
+    },
+    {
+      "name": "关系维度 N/A",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 0, "weights": {"element": 0.6, "relation": 0.4}},
+      "calc": "关系权重记不适用，要素维度占有效权重的全部 → 6/8",
+      "result": "75.00%（关系维度 N/A）",
+      "sources": ["设计 §7.5.2"]
+    },
+    {
+      "name": "配置权重 70/30",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 4, "relationConsistent": 2, "weights": {"element": 0.7, "relation": 0.3}},
+      "calc": "(6/8)×0.70 + (2/4)×0.30 = 0.525 + 0.150 = 0.675",
+      "result": "67.50%",
+      "note": "权重为配置输入；变更输出须显式记录权重。",
+      "sources": ["FR-F12-04"]
+    }
+  ],
+  "aggregation": [
+    {"id": "AGG-01", "text": "「取最高」只在相同适用维度与相同标准集的有效报告之间比较。", "sources": ["设计 §7.5.2"]},
+    {"id": "AGG-02", "text": "班级报告对每位学生先按规定取有效报告，再计算班级指标，避免反复提交的学生权重被多次放大。", "sources": ["设计 §7.5.2"]},
+    {"id": "AGG-03", "text": "表格同时保留：本次发布的布置人数、提交人数、取得报告人数、步骤缺失或不适用数。", "sources": ["设计 §7.5.2", "FR-F13-10"]},
+    {"id": "AGG-04", "text": "按报告版本或题目范围筛选时同步更新分母说明；保留有权导出的明细便于复算。", "sources": ["设计 §7.5.2"]},
+    {"id": "AGG-05", "text": "不同标准集或不同权重产生的数字不得直接汇总成「提升值」；整班统计须在同一现行计量口径下比较。", "sources": ["设计 §7.5.3"]}
+  ],
+  "algorithmInputs": {
+    "note": "每次生成报告保存以下参数与算法标识（algorithmVersion）；跨阶段复算须使用同一参数集；历史报告可回读旧权重（设计 §7.5.3）。",
+    "parameters": ["alignmentScoreThreshold（默认 0.50）", "boundaryToleranceChars（默认 2，按题目/任务配置）", "countingGranularity（element / relation 独立单位）", "weights（element / relation，可配）", "algorithmVersion（算法版本标识）"],
+    "determinism": "相同输入、相同参数、相同算法版本下，重复比对结果完全一致（FR-F12-07）。"
+  },
+  "report": {
+    "parts": ["概览（总一致率、各维度得分、权重、可比较单位数、N/A 维度）", "差异清单（按影响度排序，含类别、原文片段、双方取值）", "逐要素（逐关系）对照表"],
+    "fields": ["reportId", "standardSetId / sRev", "answerId / attemptId", "algorithmVersion", "weights", "dimensions[{dimension, comparable, consistent, score, excluded?}]", "overallRate", "notComparable[]", "generatedAt"],
+    "sources": ["FR-F12-05", "设计 §7.4.2"]
+  },
+  "openQuestions": []
+}

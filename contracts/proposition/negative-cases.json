@@ -1,0 +1,136 @@
+{
+  "contract": "proposition",
+  "contractVersion": "v1",
+  "owner": "丙（修源）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "note": "命题域负向用例与重放/提示用例（机读）。错误码只用 contracts/platform/errors.json：前置条件/门禁 → 409 STAGE_CLOSED；基准变化 → 409 BASE_CHANGED；内容完整性/校验 → 422 VALIDATION_FAILED；参数非法 → 422 INVALID_OPERAND。",
+  "cases": [
+    {
+      "id": "NC-P-01",
+      "kind": "NEGATIVE",
+      "title": "冻结时要素序号不连续",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "elements": "displayNo = 1,2,4"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "FZ-03 序号缺口", "persisted": false},
+      "sources": ["FR-F5-07", "adjudication-and-freeze.json FZ-03"]
+    },
+    {
+      "id": "NC-P-02",
+      "kind": "NEGATIVE",
+      "title": "冻结时存在未知类型",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "typeCode": "GM-C 或不在启用列表内的编码"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "FZ-04 未知类型要素", "persisted": false},
+      "sources": ["FR-F5-07", "adjudication-and-freeze.json FZ-04"]
+    },
+    {
+      "id": "NC-P-03",
+      "kind": "NEGATIVE",
+      "title": "冻结时有切割单元未归属",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "uncoveredCutUnits": 1},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "FZ-05 未归属切割单元区间", "persisted": false},
+      "sources": ["FR-F5-07", "adjudication-and-freeze.json FZ-05"]
+    },
+    {
+      "id": "NC-P-04",
+      "kind": "NEGATIVE",
+      "title": "冻结时裁定理由为空",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "reason": ""},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "FZ-09 裁定理由", "persisted": false},
+      "sources": ["FR-F5-05", "adjudication-and-freeze.json FZ-09", "BR04"]
+    },
+    {
+      "id": "NC-P-05",
+      "kind": "NEGATIVE",
+      "title": "标注员未全部提交时请求冻结",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "submitted": 1, "required": 2},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "下一步"], "persisted": false},
+      "sources": ["FR-F15-03", "FR-F5-07", "adjudication-and-freeze.json FZ-01"]
+    },
+    {
+      "id": "NC-P-06",
+      "kind": "NEGATIVE",
+      "title": "冻结后命题裁定者修改 pRev 要素边界或类型",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
+      "when": {"method": "PUT", "path": "/works/w_2026_001/pRevs/P-03"},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本", "persisted": false},
+      "sources": ["FR-F5-10", "FR-F4-11", "platform L1"]
+    },
+    {
+      "id": "NC-P-07",
+      "kind": "REPLAY",
+      "title": "重复冻结请求（同一幂等键）",
+      "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": true},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": "原成功状态（重放）", "sameObjectId": true, "samePREv": true, "newPREvCreated": false, "newAuditEvent": false},
+      "sources": ["UC V1.1 UC17 分支 5d", "FR-F2-10", "platform api-conventions Idempotency-Key"]
+    },
+    {
+      "id": "NC-P-08",
+      "kind": "NEGATIVE",
+      "title": "冻结请求未携带二次确认",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "confirmed": false},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "persisted": false},
+      "sources": ["FR-F5-08", "adjudication-and-freeze.json FZ-11"]
+    },
+    {
+      "id": "NC-P-09",
+      "kind": "NEGATIVE",
+      "title": "冻结请求携带的提交集合摘要已过期（期间有补交）",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "submissionDigestStale": true},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 409, "errorCode": "BASE_CHANGED", "persisted": false},
+      "sources": ["设计 V5.0 §3.5.2", "adjudication-and-freeze.json FZ-10"]
+    },
+    {
+      "id": "NC-P-10",
+      "kind": "NEGATIVE",
+      "title": "关系提交引用的 pRev 已被新版本替换",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-04", "requestedPRev": "P-03", "actorRoles": ["RELATION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 409, "errorCode": "BASE_CHANGED", "persisted": false},
+      "sources": ["设计 V5.0 表 6-5", "设计 V5.0 §3.5.2", "platform errors.json"]
+    },
+    {
+      "id": "NC-P-11",
+      "kind": "NEGATIVE",
+      "title": "存在无法解析的关系表达式时触发比对",
+      "given": {"state": "PENDING_RELATION_ADJUDICATION", "actorRoles": ["RELATION_ADJUDICATOR"], "unparsableExpressions": 1},
+      "when": {"method": "POST", "path": "/works/w_2026_001/relation-compare"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "comparisonBlocked": true, "mustReport": "解析失败项定位，要求标注员修正后重新提交", "persisted": false},
+      "sources": ["FR-F7-04"]
+    },
+    {
+      "id": "NC-P-12",
+      "kind": "WARNING",
+      "title": "未匹配要素超过 30%（提示上游切割差异过大）",
+      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "unmatchedRate": 0.42},
+      "when": {"method": "POST", "path": "/works/w_2026_001/proposition-compare"},
+      "expect": {"httpStatus": 200, "warningCode": "UPSTREAM_CUT_TOO_LARGE", "message": "上游切割差异过大，建议先退回 F3 重新对齐再回到裁定", "blocked": false},
+      "sources": ["FR-F5-14", "difference-rules.json parameters.unmatchedAlertRate"]
+    },
+    {
+      "id": "NC-P-13",
+      "kind": "NEGATIVE",
+      "title": "兼任标注员的裁定者试图最终审定本人提交的争议项",
+      "given": {"actorRoles": ["PROPOSITION_ADJUDICATOR", "PROPOSITION_ANNOTATOR"], "coAssigned": true, "noAlternateAdjudicator": true},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze"},
+      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "sources": ["设计 V5.0 §3.7.2", "FR-F2-08", "adjudication-and-freeze.json ADJ-04"]
+    },
+    {
+      "id": "NC-P-14",
+      "kind": "NEGATIVE",
+      "title": "一致率权重配置两项之和不等于 1",
+      "given": {"actorRoles": ["TEACHER"], "weights": {"element": 0.8, "relation": 0.5}},
+      "when": {"method": "PUT", "path": "/teaching/consistency-weights"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["consistency.json weights.configRules"]
+    }
+  ]
+}

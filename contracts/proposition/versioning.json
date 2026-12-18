@@ -1,0 +1,96 @@
+{
+  "contract": "proposition",
+  "contractVersion": "v1",
+  "owner": "丙（修源）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "设计 V5.0 表 6-2（ElementRevision / Element / Submission / Decision / FinalSnapshot）、§3.5、§3.7.3、§6.6.1、§7.3、§7.4.3",
+    "SRS v4.0 FR-F5-09、FR-F5-10、FR-F5-11、FR-F7-09、FR-F7-10、FR-F7-11、CR-04、GR-4",
+    "UC V1.1 UC12、UC17（步骤 5–6）、UC09、BR03、BR04"
+  ],
+  "versionIdentifiers": {
+    "note": "字段名与含义取自设计 §6.6.1 与表 6-2；序列化格式以本契约 Q-01 待确认为准，不在此锁死。",
+    "gRev": "指南版本（GuideRevision），冻结时随 pRev 固定引用",
+    "dRev": "文书版本（DocumentRevision），冻结时随 pRev 固定引用",
+    "cRev": "统一切割版（CutRevision，purpose=UNIFIED），pRev 所基于的切割基准",
+    "pRev": "冻结统一命题集（pRev）唯一标识——'冻结命题版本'；同一工作项同一时刻至多一个 ACTIVE",
+    "submissionId": "个人命题提交快照标识（UC12），冻结时记入 pRev 的来源清单",
+    "decisionId": "命题轮裁定记录标识（Decision）",
+    "rRev": "关系版本/定稿关系版本（relation-render 域定义）",
+    "finalId": "定稿聚合标识（FinalSnapshot，relation-render 域定义）；同时固定 pRev、rRev、gRev、dRev 与两轮裁定链",
+    "draftId / ETag": "可写草稿与其并发修订标识（platform api-conventions）"
+  },
+  "pRevRecord": {
+    "description": "一次成功冻结（platform states.json T06）所产生的唯一活跃命题集记录；写入后不可变。",
+    "fields": {
+      "pRev": "string，冻结命题版本号",
+      "workId": "string，工作项 ID",
+      "taskId": "string",
+      "dRev": "string，所基于的文书版本",
+      "gRev": "string，所基于的指南版本",
+      "cRev": "string，所基于的统一切割版",
+      "sequence": "integer ≥ 1，同一工作项的冻结序号，单调递增（解冻后重新冻结 +1）",
+      "status": "ACTIVE | SUPERSEDED",
+      "frozenAt": "UTC ISO-8601",
+      "adjudicatorId": "string，命题裁定者 userId",
+      "participantIds": "array<string>，参与本轮命题的有效标注员 userId",
+      "sourceSubmissionIds": "array<string>，被纳入裁定的个人提交快照 ID（含未被采纳的）",
+      "decisionId": "string，本次冻结所确认的裁定记录",
+      "reason": "string，已保存的裁定理由（必填）",
+      "guideClauses": "array<string>，认定所依据的指南条款（如 '指南 §4.2.2 表 4'）",
+      "elements": "array<Element>，统一命题集要素，按 displayNo 升序，见 proposition-structure.json",
+      "labelCounts": "object<string,int>，各 typeCode 计数（统计用）",
+      "unmatchedRate": "number，未匹配要素占比（冻结时留档，FR-F5-14）",
+      "schemaVersion": "string，序列化版本"
+    },
+    "immutability": "生成后数据库层拒绝 UPDATE/DELETE（platform QR-06、IF-SW-05）；冻结后任何角色（含裁定者）不得修改序号、边界与类型（FR-F5-10）。",
+    "uniqueness": "同一 workId 同时至多一条 status=ACTIVE 的 pRev；新冻结成功时旧 ACTIVE 转 SUPERSEDED。"
+  },
+  "lifecycle": [
+    {
+      "step": "FREEZE",
+      "from": null,
+      "to": "ACTIVE",
+      "trigger": "platform T06 确认命题裁定（冻结）成功",
+      "details": "写入 pRev（sequence=1）；旧 pRev（如有）转 SUPERSEDED；命题集对全部角色只读；依赖该 pRev 的关系轮才开放（platform 门禁 G1）。",
+      "sources": ["FR-F5-09", "FR-F5-10", "platform states.json T06"]
+    },
+    {
+      "step": "SUPERSEDE",
+      "from": "ACTIVE",
+      "to": "SUPERSEDED",
+      "trigger": "platform T09 定稿前回退获批执行 / 解冻；或新的冻结成功（T06 再次执行）",
+      "details": "旧 pRev 保留为历史（可读、可用于解释旧关系与已导出文件）；清空活动关系基准指针；重新冻结时生成新 pRev（sequence+1），关系按本文件 migrationRules 迁移。",
+      "sources": ["FR-F5-11", "FR-F7-12", "设计 §3.7.3", "platform states.json T09"]
+    }
+  ],
+  "migrationRules": [
+    {
+      "id": "MIG-01",
+      "text": "迁移依据：按稳定 ID、区间与类型映射，再按关系依赖拓扑检查（自内向外处理子关系）。",
+      "sources": ["设计 §7.3、§7.4.3"]
+    },
+    {
+      "id": "MIG-02",
+      "text": "完全可映射者：继承并保留来源（旧 pRev、旧关系 ID）；引用旧 pRev 的旧提交与已定稿版本继续绑定旧基准，不参与新一版正式裁定。",
+      "sources": ["设计 §7.3、§7.4.3"]
+    },
+    {
+      "id": "MIG-03",
+      "text": "受影响者：依赖的命题标签变化（即使语法仍合法）或内层进入待复核，标记 PENDING_REVIEW（待复核）；须人工复核后在新 pRev 上重新提交。",
+      "sources": ["设计 §7.3、§7.4.3", "FR-F5-11"]
+    },
+    {
+      "id": "MIG-04",
+      "text": "无法引用者：无法确定唯一目标的旧关系作废，列出旧表达式与受影响范围。",
+      "sources": ["设计 §7.3、§7.4.3", "FR-F5-11"]
+    },
+    {
+      "id": "MIG-05",
+      "text": "迁移只产生候选结构与待复核记录；正式个人关系提交仍须在新 pRev 上重新确认。",
+      "sources": ["设计 §3.7.3"]
+    }
+  ],
+  "openQuestions": ["Q-01"]
+}

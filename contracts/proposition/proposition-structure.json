@@ -1,0 +1,115 @@
+{
+  "contract": "proposition",
+  "contractVersion": "v1",
+  "owner": "丙（修源）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "设计 V5.0 表 6-2（ElementRevision / Element / Submission）、§3.4、§3.5.1",
+    "SRS v4.0 FR-F4-02、FR-F4-06、FR-F4-08、FR-F4-09、FR-F4-10、FR-F4-11、FR-F3-06",
+    "SRS v4.0 GR-5、GR-6、GR-7、GR-8、CR-05、CR-06",
+    "UC V1.1 UC05、UC12、§2.1、BR03",
+    "contracts/input/label-dictionary.json、cut-structure.json"
+  ],
+  "scopeNote": "本文件定义命题（要素）记录的结构与命题层数据契约；标签编码的闭集、定义与使用规则只引用 contracts/input/label-dictionary.json（唯一字典），本文件不复制编码表，避免两处漂移。",
+  "layers": [
+    {
+      "code": "PROPOSITION_DRAFT",
+      "nameZh": "个人命题草稿（ElementRevision, draft）",
+      "what": "标注员在个人版本上的可写草稿，绑定 workId + dRev + gRev + owner（标注员）+ 轮次；保存修改但不提交。",
+      "key": "draftId（含 ETag 并发修订）",
+      "fields": {
+        "revId": "个人草图版标识（ElementRevision 的 pOrDraftRev）",
+        "workId": "string",
+        "dRev": "string",
+        "gRev": "string",
+        "ownerId": "string，标注员 userId",
+        "round": "PROPOSITION",
+        "rowVersion": "integer，草稿修订号（ETag/If-Match 基础）",
+        "elements": "array<Element>"
+      },
+      "mutable": true,
+      "sources": ["设计 表 6-2", "FR-F4-10", "FR-F3-06"]
+    },
+    {
+      "code": "SUBMISSION",
+      "nameZh": "个人命题提交快照（Submission）",
+      "what": "标注员确认提交后的不可变个人命题版本（含个人切割修正与标签）；供比对与裁定引用。",
+      "key": "submissionId",
+      "fields": {
+        "submissionId": "string",
+        "workId": "string",
+        "round": "PROPOSITION",
+        "ownerId": "string，标注员 userId",
+        "submittedAt": "UTC ISO-8601",
+        "dRev": "string",
+        "gRev": "string",
+        "basedOnDraftRev": "string，提交时草稿修订标识",
+        "elements": "array<Element>（快照，永不再改）"
+      },
+      "constraints": [
+        "快照一经写入不可改；补交产生新 submissionId，旧提交保留可读（设计 §3.7.2、UC12）",
+        "同轮标注员互不可见彼此结果，直至进入裁定（CR-05、FR-F4-10）；裁定者首份可靠提交后可读（平台 R-ROLE-06）"
+      ],
+      "sources": ["设计 表 6-2、§3.5.1、§3.7.2", "UC V1.1 UC12"]
+    },
+    {
+      "code": "P_REV_ELEMENT",
+      "nameZh": "pRev 中的命题要素（冻结统一命题集内快照）",
+      "what": "裁定确认后写入 pRev 的要素：稳定 ID、边界、显示序号、类型、引用哈希；此后只读。",
+      "fields": "同 Element（见下），并受 platform 只读锁 L1 保护",
+      "mutable": false,
+      "sources": ["设计 表 6-2", "FR-F5-10", "platform/L1"]
+    }
+  ],
+  "element": {
+    "fields": {
+      "elementId": {
+        "type": "string",
+        "meaning": "稳定 ID（命题 P）。同一对象在后续修订中延续；拆分、合并及换身份建立新 ID 与来源映射；稳定 ID 不随显示序号变化。",
+        "rules": ["BR03", "设计 §3.4"]
+      },
+      "displayNo": {
+        "type": "integer",
+        "meaning": "显示序号：按原文出现顺序自动分配，合并、删除、拆分后自动重排，保证连续且与原文顺序一致；同一版本内唯一。",
+        "rules": ["FR-F4-08", "GR-8", "UQ(版, displayNo)"]
+      },
+      "start16": {"type": "integer", "meaning": "UTF-16 代码单元，0 起始，闭；不得越出 dRev 裁判理由范围，不得截断代理对。"},
+      "end16": {"type": "integer", "meaning": "UTF-16 代码单元，开；[start16, end16) 且 start16 < end16。"},
+      "typeCode": {
+        "type": "string",
+        "meaning": "标签编码，必须是 contracts/input/label-dictionary.json 的 15 个编码之一且在任务 enabledLabelCodes 内；非命题 6 类为 IS / AS / SS / JG / JD / Non-O；命题为 SF / GF / SM / SM-C / GM-L / GM-I / GM-U / GM-M / GM-O。",
+        "rules": ["FR-F4-01", "FR-F4-02", "FR-F4-04", "FR-F2-03", "LF-* 见 label-dictionary.json"]
+      },
+      "quoteHash": {"type": "string", "meaning": "原文片段哈希（按 dRev 同轴原文），用于校验命题区间与原文一致。"},
+      "reason": {"type": "string", "meaning": "保留理由：超长/过短要素（FR-F3-04）、越界标注（FR-F4-09）、人工坚持与提示相反的类型选择等。"},
+      "flags": {
+        "type": "array<string>",
+        "enum": ["OUT_OF_BOUNDARY_LABEL", "UNLABELED_PENDING", "BOUNDARY_TOO_LONG", "BOUNDARY_TOO_SHORT", "CROSS_PARAGRAPH"],
+        "meaning": "越界标注标记（裁定页可见，FR-F4-09）、待补标签（草稿可存、不可提交，UC05）等。"
+      },
+      "sourceRefs": {
+        "type": "object",
+        "meaning": "来源映射：{fromElementIds?: [], fromSubmissionIds?: []}；拆分/合并/换身份时记录旧稳定 ID 与来源提交（设计 §3.4）。"
+      }
+    },
+    "requiredOnSubmit": ["elementId", "displayNo", "start16", "end16", "typeCode", "quoteHash"],
+    "requiredOnDraft": ["elementId", "displayNo", "start16", "end16"]
+  },
+  "rules": [
+    {"id": "R-PROP-01", "text": "每个要素只有一级与二级两个判断维度（非命题/命题 与具体类型），同一要素同一轮只允许一个一级标签与一个二级标签；重复赋型由后一次选择替换前一次，不并存。", "sources": ["FR-F4-01", "FR-F4-02"]},
+    {"id": "R-PROP-02", "text": "标注只使用绑定指南版本并已通过任务启用的类型；未启用或未知类型不可选。", "sources": ["FR-F2-03", "FR-F4-01"]},
+    {"id": "R-PROP-03", "text": "要素序号按原文出现顺序自动分配并在合并、删除、拆分后重排；稳定 ID 不变。", "sources": ["FR-F4-08", "GR-8", "BR03"]},
+    {"id": "R-PROP-04", "text": "命题角色（前提/子结论/结论）不作为标签或独立标注项，只能由关系结构推导。", "sources": ["CR-06", "GR-7", "UC V1.1 §2.4"]},
+    {"id": "R-PROP-05", "text": "非命题要素（IS/AS/SS/JG/JD/Non-O）不参与任何关系，不得作为关系端点。", "sources": ["FR-F4-05", "CR-06", "GR-6"]},
+    {"id": "R-PROP-06", "text": "IS 唯一性校验：同一争议焦点只标一次 IS；复述部分标为 Non-O 或不单独成要素；全文无 IS 时在裁定页提示确认。", "sources": ["FR-F4-06"]},
+    {"id": "R-PROP-07", "text": "类型提示性校验：明显误标给提示（含文本含明确法律依据却选 GM-O 等，FR-F4-03）；合同内容强制 SM-C（FR-F4-04）；标注员坚持相反选择时可提交但记录越界标记，裁定页可见（FR-F4-09）；提示不自动改写。", "sources": ["FR-F4-03", "FR-F4-04", "FR-F4-07", "FR-F4-09"]},
+    {"id": "R-PROP-08", "text": "个人版本独立：以「标注员 + 文书」为粒度保存；同轮互不可见；保留历史提交但只以最后一次为准。", "sources": ["FR-F4-10", "FR-F3-06", "CR-05"]},
+    {"id": "R-PROP-09", "text": "命题轮标注期间拒绝任何关系写入；命题集冻结后拒绝任何要素级修改（序号、边界、类型），提示需解冻并生成新版本。", "sources": ["FR-F4-11", "FR-F5-10", "platform L1"]},
+    {"id": "R-PROP-10", "text": "待补标签可保存草稿，但不得提交（UC12 阻止）；提交要求至少一个 P 且全部已建 P 标签齐全、边界/引用合法、有人工确认。", "sources": ["UC V1.1 UC05 步骤 3、UC12 步骤 1"]},
+    {"id": "R-PROP-11", "text": "拆分、合并或换身份产生新稳定 ID，并在 sourceRefs 中保留旧 ID 与来源；合并后的要素只占一个序号；操作不改变原文字符索引。", "sources": ["设计 §3.4", "FR-F3-02"]},
+    {"id": "R-PROP-12", "text": "裁定重标直接作用于命题轮最终版本，不回写任何标注员的个人版本；个人提交在裁定前后内容保持一致。", "sources": ["FR-F5-06", "设计 §3.6.1"]},
+    {"id": "R-PROP-13", "text": "命题文本不另存改写文本：要素以 [start16, end16) 引用原文坐标系，原文不改写（标点/引号/全半角不变）。", "sources": ["CR-10", "IF-SW-02", "UC V1.1 §2.1"]}
+  ],
+  "openQuestions": []
+}

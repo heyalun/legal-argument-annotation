@@ -1,0 +1,43 @@
+{
+  "sampleNote": "pRev 记录样例（演示）；quoteHash 为占位值，实际为原文片段的 SHA-256 十六进制；坐标已按样例文本本地化为 [0,34)。",
+  "pRev": "P-03",
+  "workId": "w_2026_001",
+  "taskId": "t_2026_001",
+  "dRev": "dRev-0001",
+  "gRev": "gRev-v1.2",
+  "cRev": "cRev-unified-01",
+  "sequence": 1,
+  "status": "ACTIVE",
+  "frozenAt": "2026-12-18T08:30:00Z",
+  "adjudicatorId": "u_prop_adj_01",
+  "participantIds": ["u_prop_ann_01", "u_prop_ann_02"],
+  "sourceSubmissionIds": ["sub_2026_001_a1", "sub_2026_001_b1"],
+  "decisionId": "dec_2026_001_01",
+  "reason": "两位命题标注员均按时提交，标签与边界一致；采纳统一切割版，二次确认完成。",
+  "guideClauses": ["指南 §4.2.3 表 5", "指南 §7.1–§7.2"],
+  "elements": [
+    {
+      "elementId": "p_0001",
+      "displayNo": 1,
+      "start16": 0,
+      "end16": 15,
+      "typeCode": "GM-L",
+      "quoteHash": "sha256:EXAMPLE_PLACEHOLDER_0001",
+      "flags": [],
+      "sourceRefs": {"fromSubmissionIds": ["sub_2026_001_a1", "sub_2026_001_b1"]}
+    },
+    {
+      "elementId": "p_0002",
+      "displayNo": 2,
+      "start16": 15,
+      "end16": 34,
+      "typeCode": "GM-L",
+      "quoteHash": "sha256:EXAMPLE_PLACEHOLDER_0002",
+      "flags": [],
+      "sourceRefs": {"fromSubmissionIds": ["sub_2026_001_a1", "sub_2026_001_b1"]}
+    }
+  ],
+  "labelCounts": {"GM-L": 2},
+  "unmatchedRate": 0.0,
+  "schemaVersion": "1.0"
+}
