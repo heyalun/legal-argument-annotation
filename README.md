@@ -4,9 +4,8 @@
 
 ## 远程仓库
 
-- 地址：<https://github.com/heyalun/legal-argument-annotation.git>（私有库；四人加为 Collaborator 后走 HTTPS + PAT，不配 SSH）
-- 主分支：`main`；克隆：`git clone https://github.com/heyalun/legal-argument-annotation.git`
-- 已有本地仓库的，补一条远程即可：`git remote add origin https://github.com/heyalun/legal-argument-annotation.git`
+- 地址：<https://github.com/heyalun/legal-argument-annotation.git>（**公开库**，默认分支 `main`；可直接 clone，要推送需被加为 Collaborator，走 HTTPS + PAT，不配 SSH，用 NO_REPLY 邮箱提交）
+- 克隆：`git clone https://github.com/heyalun/legal-argument-annotation.git`；已有本地仓库的补一条远程即可：`git remote add origin https://github.com/heyalun/legal-argument-annotation.git`
 - 本机 git 走 HTTPS 若报 `CRYPT_E_NO_REVOCATION_CHECK`，改用 openssl 后端并指系统根证书 PEM；提交邮箱统一用 noreply 地址，PAT 不要写进 `.git/config` 或提交。
 
 ## 基线文档（以仓库根目录这四份为准）
