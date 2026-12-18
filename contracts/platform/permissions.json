@@ -232,5 +232,8 @@
       }
     }
   },
-  "openQuestions": ["P-01", "P-02"]
+  "openQuestions": ["P-02"],
+  "resolvedQuestions": [
+    {"id": "P-01", "decision": "按暂定处理：管理员/受信任管理人员不设为第 8 个业务角色，按运维/系统权限单列，不入本矩阵（见 roles.json R-ROLE-05）", "date": "2026-12-18"}
+  ]
 }

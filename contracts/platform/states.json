@@ -290,7 +290,7 @@
         "新冻结时生成新的 pRev；关系按差异迁移仅产生候选结构，无法迁移者作废并标记待复核（PENDING_REVIEW）",
         "写入强制审计（UNFREEZE）与版本记录"
       ],
-      "pendingConfirmation": "P-03",
+      "resolution": "P-03 已确认（2026-12-18）：主状态 = PENDING_PROPOSITION_ADJUDICATION（待命题裁定）+ 子标记 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW。",
       "sources": ["FR-F7-12", "设计表 3-1", "设计 V5.0 §3.7.3", "SR-F15-08", "FR-F5-11", "FR-F15-10"]
     }
   ],
@@ -302,5 +302,8 @@
     "失败或延迟的一案不阻止同任务其他文书推进（设计 §3.7.1）；推进以事务中当前有效分配计算（设计 §3.1.1）。",
     "已定稿版本只能通过新建任务或结果再导入路径修订，不存在从已定稿回到前面状态的迁移（FR-F7-11，设计 §3.7.3）。"
   ],
-  "openQuestions": ["P-03", "P-05"]
+  "openQuestions": ["P-05"],
+  "resolvedQuestions": [
+    {"id": "P-03", "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW", "date": "2026-12-18"}
+  ]
 }
