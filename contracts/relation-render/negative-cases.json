@@ -1,0 +1,183 @@
+{
+  "contract": "relation-render",
+  "contractVersion": "v1",
+  "owner": "丁（王贵晨）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "note": "关系与渲染/导出域负向用例（机读）。错误码只用 contracts/platform/errors.json。结构类 → 422 INVALID_OPERAND；业务/结构一致性（循环、重复、冲突、删除保护）→ 422 VALIDATION_FAILED；门禁（未定稿、定稿后）→ 409 STAGE_CLOSED。",
+  "cases": [
+    {
+      "id": "NC-R-01",
+      "kind": "NEGATIVE",
+      "title": "关系引用环（自引用或互引）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "cycle": "R1 引用 R2，R2 引用 R1"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "引用路径", "persisted": false},
+      "sources": ["FR-F6-08", "设计 §4.4.1", "relation-grammar.json N-03"]
+    },
+    {
+      "id": "NC-R-02",
+      "kind": "NEGATIVE",
+      "title": "引用尚未存在的内层关系",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "operand": {"kind": "RELATION", "id": "R-99 不存在"}},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "detailsMustLocate": "成员位置", "persisted": false},
+      "sources": ["FR-F6-08", "SRS 附录 B", "relation-grammar.json N-01"]
+    },
+    {
+      "id": "NC-R-03",
+      "kind": "NEGATIVE",
+      "title": "跨归属/跨文书端点或悬空端点",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "endpoint": "另一文书的命题或当前 pRev 之外的命题"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "detailsMustLocate": "具体操作数", "persisted": false},
+      "sources": ["设计 §4.7.1", "UC V1.1 §2.4", "relation-grammar.json operand.constraints"]
+    },
+    {
+      "id": "NC-R-04",
+      "kind": "NEGATIVE",
+      "title": "J 组合成员少于两个",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "kind": "J", "members": ["P-01"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["指南 §5.1.2", "设计 表 4-3", "FR-F6-08"]
+    },
+    {
+      "id": "NC-R-05",
+      "kind": "NEGATIVE",
+      "title": "J 或 I 的成员重复",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "kind": "I", "members": ["P-01", "P-01"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["FR-F6-08", "relation-grammar.json N-04"]
+    },
+    {
+      "id": "NC-R-06",
+      "kind": "NEGATIVE",
+      "title": "M 匹配角色颠倒（一般→个别）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "kind": "M", "SOURCE": "GM-L（一般）", "TARGET": "SF（个别）"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["指南 §5.1.3", "设计 §4.6.2", "设计 §10.2 附注"]
+    },
+    {
+      "id": "NC-R-07",
+      "kind": "NEGATIVE",
+      "title": "S 的目标为关系（非命题）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "kind": "S", "SOURCE": "P-01", "TARGET": "R-02（J 关系）"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "persisted": false},
+      "sources": ["设计 表 4-3", "relation-grammar.json relationTypes.S"]
+    },
+    {
+      "id": "NC-R-08",
+      "kind": "NEGATIVE",
+      "title": "同一对端点重复建立同类型关系",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "existing": "S(P-01, P-02)"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "persisted": false},
+      "sources": ["FR-F6-03", "relation-grammar.json P-05"]
+    },
+    {
+      "id": "NC-R-09",
+      "kind": "NEGATIVE",
+      "title": "同一对端点同时存在 S 与 A 且未作选择或未给理由",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "existing": "S(P-01, P-02)", "attempt": "A(P-01, P-02)", "exceptionReason": null},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "mustReport": "要求二选一或提供面向裁定者的例外理由", "persisted": false},
+      "sources": ["FR-F6-04", "Q9", "relation-grammar.json N-09"]
+    },
+    {
+      "id": "NC-R-10",
+      "kind": "NEGATIVE",
+      "title": "反对关系攻击反对关系（A→A）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "kind": "A", "TARGET": "另一 A 关系"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 422, "errorCode": "INVALID_OPERAND", "mustReport": "A 的目标仅命题或被攻击的 S；A→A 待专业方确认（D05）", "persisted": false},
+      "sources": ["设计 表 4-3、§10.2 附注", "UC V1.1 D05", "relation-grammar.json RR-01"]
+    },
+    {
+      "id": "NC-R-11",
+      "kind": "WARNING",
+      "title": "嵌套层级超过 5 层",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "nestingDepth": 6},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
+      "expect": {"httpStatus": 200, "warningCode": "NESTING_TOO_DEEP", "message": "层级过深，建议拆分", "saved": true},
+      "sources": ["FR-F6-10", "Q11", "relation-grammar.json N-06"]
+    },
+    {
+      "id": "NC-R-12",
+      "kind": "NEGATIVE",
+      "title": "删除被引用的内层关系且未处理外层",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "target": "被外层 S 引用的内层 M"},
+      "when": {"method": "DELETE", "path": "/works/w_2026_001/drafts/d_rel_01/relations/R-02"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "mustReport": "直接与传递依赖列表", "persisted": false},
+      "sources": ["设计 §4.4.1、§4.7.2", "relation-grammar.json N-08"]
+    },
+    {
+      "id": "NC-R-13",
+      "kind": "NEGATIVE",
+      "title": "定稿后新增关系",
+      "given": {"state": "FINALIZED", "actorRoles": ["RELATION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_final/relations"},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "persisted": false},
+      "sources": ["FR-F6-13", "FR-F7-11", "platform L2"]
+    },
+    {
+      "id": "NC-R-14",
+      "kind": "NEGATIVE",
+      "title": "在图示上直接拖拽修改关系",
+      "given": {"actorRoles": ["RELATION_ADJUDICATOR"], "action": "drag relation edge on final graph"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/graph/edges/drag"},
+      "expect": {"httpStatus": 405, "errorCode": "METHOD_NOT_ALLOWED", "message": "图示为只读视图，修改请进入裁定流程", "persisted": false},
+      "basis": "405 为契约约定（FR-F8-08 只要求拒绝并给出提示；平台 405 语义见 errors.json METHOD_NOT_ALLOWED）",
+      "sources": ["FR-F8-08", "BR06"]
+    },
+    {
+      "id": "NC-R-15",
+      "kind": "NEGATIVE",
+      "title": "未定稿生成正式图示",
+      "given": {"state": "PENDING_RELATION_ADJUDICATION", "rRev": null, "actorRoles": ["RELATION_ADJUDICATOR"]},
+      "when": {"method": "GET", "path": "/works/w_2026_001/graph?rev=formal"},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "尚未定稿，暂无法生成正式图示", "onlyPreviewAllowed": true, "persisted": false},
+      "sources": ["FR-F8-01", "SR-F8-02"]
+    },
+    {
+      "id": "NC-R-16",
+      "kind": "NEGATIVE",
+      "title": "导出时三版本号不全（缺 rRev）",
+      "given": {"state": "FINALIZED", "actorRoles": ["TASK_CREATOR"], "versions": {"gRev": "gRev-v1.2", "pRev": "P-03", "rRev": null}},
+      "when": {"method": "POST", "path": "/exports"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "detailsMustLocate": "EX-03 缺少 rRev", "persisted": false},
+      "sources": ["FR-F8-11", "CR-07", "export-spec.json EX-03"]
+    },
+    {
+      "id": "NC-R-17",
+      "kind": "NEGATIVE",
+      "title": "导出时图中存在结构环",
+      "given": {"state": "FINALIZED", "actorRoles": ["TASK_CREATOR"], "cycle": ["p_0001", "p_0002"]},
+      "when": {"method": "POST", "path": "/exports"},
+      "expect": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "message": "结构存在循环，请检查关系方向", "persisted": false},
+      "sources": ["FR-F8-07", "设计 §7.3 表 7-1", "export-spec.json EX-04"]
+    },
+    {
+      "id": "NC-R-18",
+      "kind": "PARTIAL",
+      "title": "整任务导出包含未定稿文书",
+      "given": {"state": "FINALIZED", "actorRoles": ["TASK_CREATOR"], "range": "WHOLE_TASK", "documents": {"finalized": 49, "notFinalized": 1}},
+      "when": {"method": "POST", "path": "/exports"},
+      "expect": {"httpStatus": 200, "partial": true, "message": "1 份未定稿将被跳过", "skippedCount": 1},
+      "sources": ["SR-F8-08", "export-spec.json EX-05"]
+    },
+    {
+      "id": "NC-R-19",
+      "kind": "NEGATIVE",
+      "title": "请求待确认格式 JPG",
+      "given": {"state": "FINALIZED", "actorRoles": ["TASK_CREATOR"], "format": "JPG"},
+      "when": {"method": "POST", "path": "/exports"},
+      "expect": {"httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED", "persisted": false},
+      "basis": "D-04：JPG/XLSX 待确认，确认前不作为基线格式承诺",
+      "sources": ["contracts/README.md D-04", "export-spec.json formats.pending"]
+    }
+  ]
+}

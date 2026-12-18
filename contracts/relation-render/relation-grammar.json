@@ -1,0 +1,163 @@
+{
+  "contract": "relation-render",
+  "contractVersion": "v1",
+  "owner": "丁（王贵晨）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "指南 v1.2 修订版 §5.1–5.3、§6.1–6.3",
+    "SRS v4.0 FR-F6-01~FR-F6-13、附录 B 表 B-1/B-2/B-3、Q9、Q10、Q11",
+    "设计 V5.0 §4.1–4.8（表 4-1~4-4）、§7.2.1、§10.2",
+    "UC V1.1 UC06、UC07、UC09、UC18、§2.4",
+    "contracts/proposition/difference-rules.json（Q-02 口径）"
+  ],
+  "scopeNote": "本文件定义五类关系的文法、操作数角色、嵌套模板与规范化/校验规则。关系比对的三类差异与一致率口径归 contracts/proposition/；结构校验错误定位遵循设计表 4-4 的四步顺序。",
+  "relationTypes": [
+    {
+      "kind": "S",
+      "nameZh": "支持",
+      "arity": "2（二元有序）",
+      "operands": {
+        "SOURCE": {"allowed": ["PROPOSITION", "RELATION:J", "RELATION:M"], "rule": "支持者可为命题、组合 J 或适用的匹配 M（指南 §5.3.3–5.3.4）"},
+        "TARGET": {"allowed": ["PROPOSITION"], "rule": "目标为命题（被支持命题）"}
+      },
+      "directed": true,
+      "direction": "支持者 → 被支持命题",
+      "symbol": "●",
+      "expression": "S(pi, pj)",
+      "rules": [
+        "只标直接支持：P1 支持 P2、P2 支持 P3 时不补标 P1 支持 P3（不补传递关系，指南 §5.1.1(2)）",
+        "独立理由分别记为多条 S，不合成 J；J 表示缺一不可的共同支持（指南 §5.3.3）",
+        "跨句/跨段支持以明显且必要为原则（总分式论证）"
+      ],
+      "sources": ["指南 §5.1.1、§5.2 表 7", "SRS 附录 B 表 B-1", "设计 表 4-3"]
+    },
+    {
+      "kind": "A",
+      "nameZh": "反对",
+      "arity": "2（二元有序）",
+      "operands": {
+        "SOURCE": {"allowed": ["PROPOSITION"], "rule": "反对者为命题"},
+        "TARGET": {"allowed": ["PROPOSITION", "RELATION:S"], "rule": "被反对者为命题或被攻击的 S（A(po, S(pi, pj))）"}
+      },
+      "directed": true,
+      "direction": "反对者 → 被反对者（攻击 S 时指向 S 关系节点）",
+      "symbol": "○",
+      "expression": "A(po, pc)",
+      "rules": [
+        "反对关系须真实表达转折/否定；「不予认可」「缺乏依据」等对主张或判决的评价不得直接划为反对（指南 §5.1.4）",
+        "理论上发生在同类型命题之间；跨类型从严人工判断，需附理由",
+        "A→A 待专业方确认（D05）：v1 不进入正式结构，见 openQuestions RR-01"
+      ],
+      "sources": ["指南 §5.1.4、§5.2 表 7、§5.3.5", "SRS 附录 B 表 B-1", "设计 表 4-3、§10.2 附注"]
+    },
+    {
+      "kind": "J",
+      "nameZh": "组合",
+      "arity": "n ≥ 2（无序）",
+      "operands": {
+        "MEMBER": {"allowed": ["PROPOSITION", "RELATION:M"], "rule": "至少两个互异成员；允许不同命题类型组合；允许 J(M1, M2, …)（指南 §5.3.2）"}
+      },
+      "directed": false,
+      "direction": "无方向",
+      "symbol": "⊕",
+      "expression": "J(p1, p2, …, pn)",
+      "rules": [
+        "每个成员缺一不可、共同支持；任一成员单独不构成支持（指南 §5.1.2(2)）",
+        "成员按显示序号升序规范化后存储",
+        "成员互异（不得重复）"
+      ],
+      "sources": ["指南 §5.1.2、§5.2 表 7、§5.3.2", "SRS 附录 B 表 B-1", "设计 表 4-3"]
+    },
+    {
+      "kind": "M",
+      "nameZh": "匹配",
+      "arity": "2（二元有序）",
+      "operands": {
+        "SOURCE": {"allowed": ["PROPOSITION:SM", "PROPOSITION:SF", "RELATION:J"], "rule": "个别端为个别判断（SM / SF）或适用的个别命题 J 组合"},
+        "TARGET": {"allowed": ["PROPOSITION:GM", "PROPOSITION:GF"], "rule": "一般端为一般判断（GM 任意子类 / GF）"}
+      },
+      "directed": true,
+      "direction": "个别 → 一般",
+      "symbol": "⊕",
+      "expression": "M(ps, pg)",
+      "rules": [
+        "M 严格保留 SOURCE（个别）与 TARGET（一般）角色与方向，规范化不得交换语义；一般→个别按模板拒绝（设计 §10.2 附注、§4.6.2）",
+        "规范化为「部分对称」：不按序号升序重排两端（与 Q-02 一致，仅 J、I 升序）",
+        "出现 M(J(…), pg) 时角色属于外层 M，内层 J 成员各自为个别判断"
+      ],
+      "sources": ["指南 §5.1.3、§5.2 表 7、§5.3.1", "SRS 附录 B 表 B-1", "设计 表 4-3、§4.6.2、§10.2 附注", "proposition Q-02"]
+    },
+    {
+      "kind": "I",
+      "nameZh": "同一",
+      "arity": "n ≥ 2（无序）",
+      "operands": {
+        "MEMBER": {"allowed": ["PROPOSITION"], "rule": "至少两个互异、语义同一的命题（各成员语义等同）"}
+      },
+      "directed": false,
+      "direction": "无方向",
+      "symbol": "/",
+      "expression": "I(p1, p2, …, pn)",
+      "rules": [
+        "只刻画已由人工确认的语义同一；一命题是另一命题的具体化时不算同一；系统不以文本相似度自动推断（指南 §5.1.5、设计 §4.8.2）",
+        "新增或修订关系引用组内最大显示序号；已有关系对旧成员的合法引用可回溯",
+        "成员按显示序号升序规范化后存储；成员互异"
+      ],
+      "sources": ["指南 §5.1.5、§5.2 表 7", "SRS 附录 B 表 B-1", "设计 表 4-3、§4.8.2"]
+    }
+  ],
+  "operand": {
+    "shape": {"role": "SOURCE | TARGET | MEMBER", "kind": "PROPOSITION | RELATION", "id": "命题稳定 ID 或关系稳定 ID"},
+    "constraints": [
+      "同版引用：命题端必须属于同一 pRev；关系端必须为同 pRev 下已存在的合法关系（内层先存在）",
+      "跨归属、跨文书引用一律拒绝（设计 §4.7.1）",
+      "非命题要素（IS/AS/SS/JG/JD/Non-O）不得作任何关系的端点（CR-06、FR-F6-03）"
+    ],
+    "sources": ["设计 §4.3", "设计 §4.7.1", "UC V1.1 §2.4"]
+  },
+  "nestedTemplates": [
+    {"id": "NT-01", "nameZh": "组合内嵌于匹配", "expression": "M(J(ps1, ps2, …, psn), pg)", "rule": "先保存内层 J，再由外层 M 用稳定 R/成员引用；图示共用“+”圆节点", "sources": ["指南 §5.3.1", "FR-F6-07"]},
+    {"id": "NT-02", "nameZh": "匹配内嵌于组合", "expression": "J(M1, M2, …, Mn) 或 J(M(ps1,pg1), M(ps2,pg2), …)", "rule": "先分别保存各 M，再由外层 J 引用；另建“+”圆节点连接匹配节点", "sources": ["指南 §5.3.2", "FR-F6-07"]},
+    {"id": "NT-03", "nameZh": "组合内嵌于支持", "expression": "S(J(pi1, pi2, …, pin), pj)", "rule": "多个命题合取后共同支持 pj；与“多个独立支持”S(pi1,pj)、S(pi2,pj) 严格区分", "sources": ["指南 §5.3.3", "FR-F6-07"]},
+    {"id": "NT-04", "nameZh": "匹配内嵌于支持", "expression": "S(M(ps, pg), pj) 或 S(M(J(ps1,…,psn), pg), pj)", "rule": "图示支持边可从匹配后的（一般判断）节点发出，数据仍保留内层 M 及适用 J（指南 §6.3.4 注）", "sources": ["指南 §5.3.4", "FR-F6-07"]},
+    {"id": "NT-05", "nameZh": "支持内嵌于反对", "expression": "A(po, S(pi, pj))", "rule": "po 否定的是「pi 对 pj 的支持效力」，而非直接否定 pi 或 pj；反对箭头指向支持关系节点", "sources": ["指南 §5.3.5", "FR-F6-07"]},
+    {"id": "NT-06", "nameZh": "多层逐层展开", "expression": "例：S(J(M(p1, p2), p3), p9) / S(M(J(1,2,3), p4), p5)", "rule": "逐层自内向外构造；保持括号层级与逻辑层级一致，不跨层合并或省略中间结构", "sources": ["指南 §5.3.6、§6.3.6、表 B-3", "FR-F6-07"]}
+  ],
+  "nestingRules": [
+    {"id": "N-01", "text": "内层关系必须先存在、层级更低，外层再以稳定 R 引用；不得引用尚未创建的关系。", "sources": ["FR-F6-08", "SRS 附录 B", "设计 §4.4.1"]},
+    {"id": "N-02", "text": "括号必须逐层匹配（表达式可被解析为树）。", "sources": ["FR-F6-08", "设计 表 4-4"]},
+    {"id": "N-03", "text": "禁止自引用与循环引用：关系引用图做三色深度优先检测，有环即拒绝保存。", "sources": ["FR-F6-08", "设计 §4.4.1"]},
+    {"id": "N-04", "text": "同一要素组内要素不得重复；J、I 成员互异。", "sources": ["FR-F6-08"]},
+    {"id": "N-05", "text": "不允许在单个括号内混合多种关系类型而未显式标注。", "sources": ["FR-F6-08"]},
+    {"id": "N-06", "text": "嵌套层级超过 5 层：允许保存，但返回警告 NESTING_TOO_DEEP「层级过深，建议拆分」并记入复杂度统计，不阻断。", "sources": ["FR-F6-10", "Q11"]},
+    {"id": "N-07", "text": "只允许六类嵌套模板（NT-01~06）；模板之外的形态不允许自定义，须课程组确认后加入模板库（新指南版本）。", "sources": ["FR-F6-07", "Q10", "设计 §4.7.3"]},
+    {"id": "N-08", "text": "修改或删除被引用的内层关系：先列出直接与传递依赖并默认拒绝；确认后在同一事务重标或级联删除，任何情况下不留悬空端点。", "sources": ["设计 §4.4.1、§4.7.2", "UC V1.1 UC06 3b"]},
+    {"id": "N-09", "text": "同一对端点同时存在 S 与 A：暂停保存，要求二选一或提供面向裁定者的例外理由。", "sources": ["FR-F6-04", "Q9"]}
+  ],
+  "normalization": {
+    "fingerprint": "稳定指纹 = 先编码关系种类，再规范化成员；递归把子关系替换为其结构指纹；个人 R 编号、节点位置、颜色、成员提交顺序均不参与同一性。",
+    "ordering": "J、I 的成员按显示序号升序排序；S、A、M 保留 SOURCE / TARGET 角色与方向，存储排序不得互换角色（M 按显示号规范化时保留其角色）；递归规范化前先验证引用无环并按拓扑序处理。",
+    "sources": ["设计 §4.4.1", "设计 §4.8.1", "FR-F6-11", "FR-F7-01 与 Q-02 修正"]
+  },
+  "validationOrder": [
+    {"step": 1, "nameZh": "请求与上下文", "check": "字段类型、结构层数可解析、对象归属、工作项阶段与 pRev（当前活跃 pRev 一致）、草稿修订与 If-Match；最后复核权限与门禁。", "onFail": "422 INVALID_OPERAND / 409 STAGE_CLOSED / 409 BASE_CHANGED / 412 REV_CONFLICT", "sources": ["设计 表 4-4", "platform gates.json decisionOrder"]},
+    {"step": 2, "nameZh": "操作数与模板", "check": "成员齐备、同版引用、命题资格（非命题拒绝）、关系模板、M 的角色与方向、J/I 成员互异；按已绑定指南选择模板。", "onFail": "422 INVALID_OPERAND（details 定位到成员位置与指南条款）", "sources": ["设计 表 4-4"]},
+    {"step": 3, "nameZh": "结构一致性", "check": "拒绝自引用、嵌套循环、同版重复关系、同对端点 S/A 未决；删除被引用对象前列出影响。", "onFail": "422 VALIDATION_FAILED（details 给引用路径/已有关系/反向依赖）", "sources": ["设计 表 4-4"]},
+    {"step": 4, "nameZh": "提示与人工决定", "check": "跨类反对、S/A 同向端点冲突、嵌套超过五层的提示；按规则给出修改建议或附理由继续（确认理由保存在草稿与裁定依据）。", "onFail": "200 + warnings[]（warningCode + 字段定位）；需确认项须随确认理由提交", "sources": ["设计 表 4-4"]}
+  ],
+  "persistenceRules": [
+    {"id": "P-01", "text": "写入成功后将图示标记为待刷新（graphDirty=true），并返回 draftRevision 与 graphRevision；客户端随后按 graphRevision 请求图示。", "sources": ["设计 §4.3", "BR06", "FR-F6-06"]},
+    {"id": "P-02", "text": "结构保存成功而图示刷新失败不回滚结构：显示「关系已保存、图示待更新」，可凭回执 graphRevision 单独重试。", "sources": ["设计 §4.3"]},
+    {"id": "P-03", "text": "表达式持久化前由结构生成并存储；导出时读取已存表达式，不在导出时重新格式化（语义一致）。", "sources": ["设计 §4.7.1", "FR-F8-14"]},
+    {"id": "P-04", "text": "关系轮拒绝修改命题要素的文字、边界或类型；定稿后拒绝修改或新增关系（platform 锁 L1/L2）。", "sources": ["FR-F6-13", "platform L1/L2"]},
+    {"id": "P-05", "text": "同一对端点重复建立同类型关系：拒绝；同一对端点同时 S 与 A 未决：暂停保存（N-09）。", "sources": ["FR-F6-03", "FR-F6-04"]},
+    {"id": "P-06", "text": "支持并发草稿与撤销栈：已提交快照不能用撤销栈改写；跨窗冲突以 ETag 检查并保留两侧状态。", "sources": ["设计 §4.7.2"]}
+  ],
+  "warnings": [
+    {"code": "NESTING_TOO_DEEP", "nameZh": "层级过深", "trigger": "嵌套深度 > 5", "blocking": false, "message": "层级过深，建议拆分", "sources": ["FR-F6-10"]},
+    {"code": "CROSS_TYPE_ATTACK", "nameZh": "跨类型反对需人工从严确认", "trigger": "A 两端不属同类型命题", "blocking": false, "requiresConfirm": true, "sources": ["指南 §5.1.4", "设计 表 4-3"]},
+    {"code": "UNUSUAL_SUPPORT", "nameZh": "不典型的支持类型", "trigger": "S 出现「个别规范→一般规范」或「个别规范→一般事实」", "blocking": false, "requiresConfirm": true, "note": "指南 §5.1.1(4) 指出理论上不会出现，实践中法官可能错误推理，提示谨慎判断", "sources": ["指南 §5.1.1(4)"]}
+  ],
+  "openQuestions": ["RR-01"]
+}

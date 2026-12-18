@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "caseNo": "(2023)苏0106民初18909号",
+  "dRev": "dRev-0001",
+  "gRev": "gRev-v1.2",
+  "pRev": "P-03",
+  "rRev": "R-01",
+  "finalId": "F-0001",
+  "generatedAt": "2026-12-18T08:45:00Z",
+  "range": "SINGLE_DOCUMENT",
+  "contentItems": ["PROPOSITION_DATA", "RELATION_DATA", "DIAGRAM", "SUMMARY_REPORT"],
+  "files": [
+    {
+      "path": "(2023)苏0106民初18909号_余某诉徐某劳务合同纠纷_P-03_PROPOSITION_DATA.json",
+      "format": "JSON",
+      "contentItem": "PROPOSITION_DATA",
+      "bytes": 4821,
+      "sha256": "EXAMPLE_PLACEHOLDER_0001"
+    },
+    {
+      "path": "(2023)苏0106民初18909号_余某诉徐某劳务合同纠纷_R-01_RELATION_DATA.json",
+      "format": "JSON",
+      "contentItem": "RELATION_DATA",
+      "bytes": 3960,
+      "sha256": "EXAMPLE_PLACEHOLDER_0002"
+    },
+    {
+      "path": "(2023)苏0106民初18909号_余某诉徐某劳务合同纠纷_R-01_DIAGRAM.svg",
+      "format": "SVG",
+      "contentItem": "DIAGRAM",
+      "bytes": 15230,
+      "sha256": "EXAMPLE_PLACEHOLDER_0003"
+    },
+    {
+      "path": "(2023)苏0106民初18909号_余某诉徐某劳务合同纠纷_R-01_SUMMARY_REPORT.pdf",
+      "format": "PDF",
+      "contentItem": "SUMMARY_REPORT",
+      "bytes": 88210,
+      "sha256": "EXAMPLE_PLACEHOLDER_0004"
+    }
+  ],
+  "skipped": [],
+  "sampleNote": "整任务导出时外层另有 `{任务名}_{rRev}_TASK.zip` 及本 manifest.json；整任务含未定稿文书时 skipped 列出被跳过者（SR-F8-08）。sha256 为占位值。"
+}

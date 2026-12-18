@@ -1,0 +1,114 @@
+{
+  "contract": "relation-render",
+  "contractVersion": "v1",
+  "owner": "丁（王贵晨）",
+  "status": "draft-pending-signoff",
+  "updatedAt": "2026-12-19",
+  "sources": [
+    "SRS v4.0 FR-F8-10~FR-F8-15、IF-SW-03、IF-SW-05、CR-07、GR-9、Q16",
+    "设计 V5.0 §6.6.3、§8.2、§10.2 附注、§6.4",
+    "UC V1.1 §2.6、UC11、UC30、BR13",
+    "contracts/README.md D-04、platform gates.json G2、platform errors.json"
+  ],
+  "preconditions": {
+    "state": "工作项已定稿（platform states.json T08；门禁 G2 解除）",
+    "eligibility": "导出资格仅限 TASK_CREATOR / PROPOSITION_ADJUDICATOR / RELATION_ADJUDICATOR（platform permissions.json EXPORT）",
+    "versionsRequired": ["gRev", "pRev", "rRev", "finalId"],
+    "sources": ["FR-F14-07", "FR-F15-06", "CR-07", "GR-9", "platform G2"]
+  },
+  "scope": {
+    "ranges": [
+      {"code": "SINGLE_DOCUMENT", "nameZh": "单份文书"},
+      {"code": "WHOLE_TASK", "nameZh": "整个任务（截止 50 份，PR-07；≤60 秒内完成，PR-11）"}
+    ],
+    "contentItems": ["PROPOSITION_DATA", "RELATION_DATA", "DIAGRAM", "SUMMARY_REPORT"],
+    "artifacts": [
+      {"code": "PROPOSITION_ROUND", "nameZh": "命题轮产物", "content": "冻结命题版本、命题区间与标签、命题裁定及来源"},
+      {"code": "RELATION_ROUND", "nameZh": "关系轮产物", "content": "定稿关系、参与角色、嵌套及关系裁定；携带 pRev 与可解析命题路径"},
+      {"code": "MERGED_RESULT", "nameZh": "合并结果", "content": "原文、指南、切割、命题及关系、pRev、定稿版本及两轮裁定"}
+    ],
+    "sources": ["FR-F8-10", "UC V1.1 §2.6", "PR-07", "PR-11"]
+  },
+  "formats": {
+    "baseline": [
+      {"code": "JSON", "nameZh": "结构化数据（含 schema 的 JSON）", "appliesTo": ["PROPOSITION_DATA", "RELATION_DATA", "MERGED_RESULT", "DIAGRAM"], "note": "字段名与附录 A、附录 B 编码一致（IF-SW-03、Q16）"},
+      {"code": "CSV", "nameZh": "表格（命题 CSV）", "appliesTo": ["PROPOSITION_DATA"], "columns": ["elementId", "displayNo", "typeCode", "start16", "end16", "quote"], "note": "列名为契约约定；元信息头以 `# key=value` 行前置，随后为列名行与数据行；UTF-8（含 BOM 与否由实现统一并在文档声明）"},
+      {"code": "SVG", "nameZh": "矢量图示", "appliesTo": ["DIAGRAM"], "note": "由 render-input.schema.json 模型派生；确定性输出"},
+      {"code": "PNG", "nameZh": "位图图示", "appliesTo": ["DIAGRAM"]},
+      {"code": "PDF", "nameZh": "汇总报告", "appliesTo": ["SUMMARY_REPORT"], "note": "A4 页面、不跨页断表（OR-08）；首页含三版本号与导出时间"}
+    ],
+    "pending": [
+      {"code": "JPG", "status": "待确认（D-04）", "note": "基线不承诺；确认前请求该格式 → 422 FORMAT_UNSUPPORTED；不阻断交付"},
+      {"code": "XLSX", "status": "待确认（D-04）", "note": "含矩阵及嵌套明细的 XLSX 为用例额外诉求；处理同 JPG"}
+    ],
+    "sources": ["IF-SW-03", "设计 §10.2 附注", "contracts/README.md D-04", "FR-F8-10"]
+  },
+  "naming": {
+    "template": "{案号}_{文书简称}_{版本号}_{内容项}.{扩展名}",
+    "components": {
+      "案号": "文书元数据 caseNo（如 (2023)苏0106民初18909号 的清洗形式）",
+      "文书简称": "取文书元数据短名或标题前段做简称（≤20 字符，去除空白与非法字符）；生成规则待签收确认（RR-02）",
+      "版本号": "该产物对应版本：命题轮产物 = pRev；关系轮产物与合并结果 = rRev",
+      "内容项": "PROPOSITION_DATA / RELATION_DATA / DIAGRAM / SUMMARY_REPORT 的短码（四域统一，见 scope.contentItems）"
+    },
+    "sanitize": "文件名中禁止出现 / \\ : * ? \" < > | 与控制字符；替换为 _；不得包含路径分隔符或 ..；长度 ≤ 200 字符。",
+    "wholeTask": "整任务导出外层为 ZIP：`{任务名}_{rRev}_TASK.zip`；包内单文书文件按上模板命名，并附 `manifest.json`。",
+    "example": "(2023)苏0106民初18909号_余某诉徐某劳务合同纠纷_R-01_RELATION_DATA.json",
+    "sources": ["FR-F8-15", "FR-F8-12", "SR-F8-07"]
+  },
+  "metadataHeader": {
+    "required": [
+      {"key": "caseNo", "nameZh": "案号"},
+      {"key": "gRev", "nameZh": "指南版本"},
+      {"key": "pRev", "nameZh": "命题轮版本"},
+      {"key": "rRev", "nameZh": "关系轮版本"},
+      {"key": "exportedAt", "nameZh": "导出时间（UTC ISO-8601）"}
+    ],
+    "optional": ["finalId", "dRev", "range", "contentItem", "schemaVersion"],
+    "dualLocation": "元信息头必须同时体现在文件名与文件头两处（FR-F8-12）。",
+    "projection": {
+      "JSON": "顶层 `meta` 对象",
+      "CSV": "文件开头连续 `# key=value` 元信息注释行",
+      "SVG": "`<metadata>` 子元素（JSON 文本）",
+      "PNG": "tEXt / iTXt 文本块（键 `Meta`，JSON 文本）",
+      "PDF": "文档信息字典（Title/Subject/Keywords）+ 首页页眉",
+      "ZIP": "包内 `manifest.json`"
+    },
+    "projectionStatus": "各格式投影方式为契约约定（RR-03），实现可换等价可读方式，但五要素不得缺失。",
+    "sources": ["FR-F8-12", "设计 §8.2"]
+  },
+  "jsonShape": {
+    "note": "JSON 交换合同（6.6.3 / 附录 B / UC30 再导入）；导出的 JSON 至少含以下结构。",
+    "topLevel": ["schemaVersion", "caseNo", "dRev", "gRev", "pRev", "rRev", "finalId", "generatedAt", "range", "meta", "elements", "relations", "files[]"],
+    "elementFields": ["elementId（稳定 ID）", "displayNo", "typeCode（标签，编码同附录 A/标签字典）", "start16", "end16", "quoteHash"],
+    "relationFields": ["relationId（稳定 ID）", "kind（S/A/J/M/I）", "expression（已存表达式，不重新格式化）", "operands[{role, kind, id}]", "nestedRefs（内层关系稳定 ID，如有）"],
+    "holds": "导出读取已存表达式与结构，不重新格式化（FR-F8-14）；不得包含敏感实现信息。",
+    "sources": ["设计 §6.6.3", "FR-F8-14", "Q16", "UC V1.1 UC30"]
+  },
+  "integrityCheck": {
+    "when": "点击导出确认后、生成前（FR-F8-11 / SR-F8-06）",
+    "items": [
+      {"id": "EX-01", "check": "命题序号连续无重复", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}},
+      {"id": "EX-02", "check": "每条关系两端均存在（命题端在当前 pRev；内层关系已闭合）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}},
+      {"id": "EX-03", "check": "三版本号齐全：gRev、pRev、rRev（及 finalId）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED"}},
+      {"id": "EX-04", "check": "图中无结构环（有环则高亮并阻止正式导出，FR-F8-07）", "blocking": true, "onFail": {"httpStatus": 422, "errorCode": "VALIDATION_FAILED", "message": "结构存在循环，请检查关系方向"}},
+      {"id": "EX-05", "check": "导出范围内存在未定稿文书：提示「N 份未定稿将被跳过」，允许导出已定稿部分", "blocking": false, "effect": "部分导出并返回 skipped 清单"}
+    ],
+    "sources": ["FR-F8-11", "FR-F8-07", "SR-F8-08", "FR-F15-06"]
+  },
+  "auditAndInvariants": [
+    {"id": "EX-A1", "text": "导出不改变任何标注数据、不生成新版本（FR-F8-13）；导出留痕独立于结果阶段（BR13，导出后工作项仍为已定稿）。", "sources": ["FR-F8-13", "BR13"]},
+    {"id": "EX-A2", "text": "每次导出写入审计日志（category=EXPORT）：导出人、时间、范围、文件清单；下载事件按 UC11 记录（可观测的生成/下载触发）。", "sources": ["FR-F8-13", "UC V1.1 UC11", "platform audit-event.schema.json"]},
+    {"id": "EX-A3", "text": "重复生成请求（同一幂等键）返回同一次产物/状态，不重复生成业务版本；生成失败不交付残缺包。", "sources": ["UC V1.1 UC11 分支 4a/4b"]},
+    {"id": "EX-A4", "text": "整任务导出超过 200 MB 时按文书分卷并支持续传（设计 §8.2）。", "sources": ["设计 §8.2"]},
+    {"id": "EX-A5", "text": "导出前校验 schema、哈希、类型与引用闭合（再导入同为 UC30 校验路径）。", "sources": ["设计 §6.6.3", "UC V1.1 UC30"]}
+  ],
+  "errorMapping": [
+    {"when": "未定稿调用导出或生成正式图示", "httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "关系轮尚未定稿，暂不可导出"},
+    {"when": "导出资格不足（非三类导出角色）", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
+    {"when": "请求待确认格式（JPG/XLSX，D-04 未确认前）", "httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED"},
+    {"when": "完整性校验不通过（EX-01~04）", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"},
+    {"when": "导出快照过期 / 授权变化导致确认失效", "httpStatus": 409, "errorCode": "BASE_CHANGED"}
+  ],
+  "openQuestions": ["RR-02", "RR-03"]
+}
