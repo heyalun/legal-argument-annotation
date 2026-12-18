@@ -2,6 +2,13 @@
 
 《软件工程（二）》课程项目。对裁判文书「裁判理由」部分做法律论证结构化标注（命题类型 + 关系类型）与论证图示，支持多人独立标注、分轮裁定、结果导出；另含教学支持模式。
 
+## 远程仓库
+
+- 地址：<https://github.com/heyalun/legal-argument-annotation.git>（私有库；四人加为 Collaborator 后走 HTTPS + PAT，不配 SSH）
+- 主分支：`main`；克隆：`git clone https://github.com/heyalun/legal-argument-annotation.git`
+- 已有本地仓库的，补一条远程即可：`git remote add origin https://github.com/heyalun/legal-argument-annotation.git`
+- 本机 git 走 HTTPS 若报 `CRYPT_E_NO_REVOCATION_CHECK`，改用 openssl 后端并指系统根证书 PEM；提交邮箱统一用 noreply 地址，PAT 不要写进 `.git/config` 或提交。
+
 ## 基线文档（以仓库根目录这四份为准）
 
 | 文档 | 文件 | 版本 / 规模 |
