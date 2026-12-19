@@ -344,6 +344,9 @@ public final class PropositionWorkspace {
     }
     requireRevision(command.expectedRevision());
     FreezePayload payload = command.payload();
+    if (payload == null || blank(payload.submissionDigest())) {
+      throw PropositionViolation.invalidOperand("submissionDigest", "冻结请求须携带非空提交集合摘要");
+    }
     if (!Objects.equals(prerequisites.submissionDigest(), payload.submissionDigest())) {
       throw PropositionViolation.baseChanged("提交集合摘要已变化，请重新核对裁定依据");
     }
