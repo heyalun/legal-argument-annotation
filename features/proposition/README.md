@@ -32,3 +32,11 @@
 `ConsistencyReportAssembler.assemble` 接收平台分配的 reportId、标准集及 sRev、作答/尝试标识、原始可比/一致数量、配置权重、比对参数和已排除的诊断项；复用 `ConsistencyCalculator` 计算得分。以注入 Clock 固定生成时间，保存算法版本、原配置权重、原始计数、各维度排除数与 notComparable 明细。空维度 score 为 null，两维均不可比 overallRate 为 null。不可比诊断项的计数不重复进入分母。报告身份与生成结果由教学平台在权限、幂等和事务内持久化；后续差异定位、逐项对照、页面与 PDF 沿用既有契约。
 
 `ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比和诊断参数校验。
+
+## 平台冻结联调入口
+
+平台 HTTP 命令在工作项事务内完成认证、可见性、幂等回执、写权限、阶段与 If-Match 校验后，从当前有效提交、关系轮人员、裁定草稿和输入域版本构造 `PropositionWorkspace`（Document、当前状态、修订号、历史冻结版本及回执）与新鲜 `Prerequisites`。调用 `freezeForPlatform(actor, command, current)`，其中 command 传入幂等键、平台修订号和冻结二次确认字段（submissionDigest、reason、guideClauses、confirmed）。领域在同一入口完成事实校验并返回 FreezeOutcome（原 FreezeResult、冻结版本及 replayed），拒绝及重放均不改写领域快照。
+
+甲将成功结果中的 pRev 和冻结版本作为唯一冻结输出，同一平台事务写入版本、活跃指针、T06 迁移、审计和幂等回执；replayed=true 时只返回原回执。不得另生成平台 pRev 或重复写审计。领域异常 `PropositionViolation.code/details` 按 platform/errors.json 及 gates 顺序转换。此入口无需 HTTP、SQL 或教学库依赖，正式路由和事务持久化由平台 owner 接线。旧版历史回读应同时载入对应冻结版本和回执。
+
+`PropositionPlatformFreezeTest` 验证新鲜基准、齐备门禁、失败快照、原回执与冻结版本一致、跨状态重放及同键异载荷拒绝。

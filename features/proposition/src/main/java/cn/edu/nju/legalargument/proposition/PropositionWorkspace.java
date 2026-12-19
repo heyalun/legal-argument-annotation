@@ -90,6 +90,9 @@ public final class PropositionWorkspace {
 
   public record FreezeResult(String workId, String pRev, String state, long revision) {}
 
+  /** Single domain outcome for the platform transaction; a replay must not be persisted again. */
+  public record FreezeOutcome(FreezeResult result, FrozenVersion version, boolean replayed) {}
+
   public record FreezeReceipt(String actorId, String idempotencyKey, FreezePayload payload,
       FreezeResult result) {}
 
@@ -317,6 +320,23 @@ public final class PropositionWorkspace {
   }
 
   public synchronized FreezeResult freeze(Actor actor, FreezeCommand command) {
+    return freezeUsing(actor, command, prerequisites);
+  }
+
+  /**
+   * Platform prepares an authorized, current context under the work-item transaction.
+   * Rejected commands and successful replays leave the workspace unchanged.
+   */
+  public synchronized FreezeOutcome freezeForPlatform(Actor actor, FreezeCommand command,
+      Prerequisites current) {
+    boolean replayed = receipts.containsKey(new ReceiptKey(actor.id(), command.idempotencyKey()));
+    FreezeResult result = freezeUsing(actor, command, Objects.requireNonNull(current));
+    FrozenVersion version = versions.stream()
+        .filter(v -> v.pRev().equals(result.pRev())).findFirst().orElseThrow();
+    return new FreezeOutcome(result, version, replayed);
+  }
+
+  private FreezeResult freezeUsing(Actor actor, FreezeCommand command, Prerequisites current) {
     if (command.idempotencyKey() == null || command.idempotencyKey().isBlank()) {
       throw new PropositionViolation("IDEMPOTENCY_KEY_REQUIRED", "变更请求缺少幂等键", List.of());
     }
@@ -330,16 +350,16 @@ public final class PropositionWorkspace {
     }
 
     actor.require(ADJUDICATOR);
-    if (prerequisites.unresolvedSelfDisputes().contains(actor.id())) {
+    if (current.unresolvedSelfDisputes().contains(actor.id())) {
       throw PropositionViolation.scopeDenied("裁定者不得最终审定本人提交的争议项，须安排替代裁定者");
     }
     if (!ADJUDICATION.equals(state) || activePRev != null
-        || prerequisites.required() <= 0 || prerequisites.submitted() != prerequisites.required()) {
+        || current.required() <= 0 || current.submitted() != current.required()) {
       throw PropositionViolation.stageClosed(state, "命题轮全员提交并进入待命题裁定",
           "等待全部有效标注员提交并确认推进");
     }
-    if (prerequisites.relationAnnotators() < 2
-        || blank(prerequisites.relationAdjudicatorId())) {
+    if (current.relationAnnotators() < 2
+        || blank(current.relationAdjudicatorId())) {
       throw PropositionViolation.stageClosed(state, "关系轮人员须补齐", "先完成关系轮人员分配");
     }
     requireRevision(command.expectedRevision());
@@ -347,13 +367,13 @@ public final class PropositionWorkspace {
     if (payload == null || blank(payload.submissionDigest())) {
       throw PropositionViolation.invalidOperand("submissionDigest", "冻结请求须携带非空提交集合摘要");
     }
-    if (!Objects.equals(prerequisites.submissionDigest(), payload.submissionDigest())) {
+    if (!Objects.equals(current.submissionDigest(), payload.submissionDigest())) {
       throw PropositionViolation.baseChanged("提交集合摘要已变化，请重新核对裁定依据");
     }
 
-    validateElements(draft, true);
-    if (prerequisites.unresolvedDifferences()
-        || (prerequisites.unmatchedRate() > 0.30 && !prerequisites.unmatchedReviewed())) {
+    validateElements(draft, true, current);
+    if (current.unresolvedDifferences()
+        || (current.unmatchedRate() > 0.30 && !current.unmatchedReviewed())) {
       throw PropositionViolation.validation("FZ-08", "differences", document.workId(),
           "仍有未处理差异、疑难或待核对未匹配要素");
     }
@@ -369,7 +389,7 @@ public final class PropositionWorkspace {
       throw PropositionViolation.validation("FZ-11", "confirmed", document.workId(), "尚未完成冻结二次确认");
     }
     if (draft.stream().noneMatch(e -> "IS".equals(e.typeCode()))
-        && !prerequisites.noIssueAcknowledged()) {
+        && !current.noIssueAcknowledged()) {
       throw PropositionViolation.validation("FZ-12", "elements", document.workId(),
           "全文无 IS 须显式确认");
     }
@@ -381,12 +401,13 @@ public final class PropositionWorkspace {
     draft.forEach(e -> counts.merge(e.typeCode(), 1, Integer::sum));
     FrozenVersion frozen = new FrozenVersion(versionId, document.workId(), document.taskId(),
         document.dRev(), document.gRev(), document.cRev(), sequence, "ACTIVE", time, actor.id(),
-        prerequisites.participantIds(), prerequisites.sourceSubmissionIds(),
+        current.participantIds(), current.sourceSubmissionIds(),
         decisionDraft.decisionId(), decisionDraft.reason(), decisionDraft.guideClauses(), draft, counts,
-        prerequisites.unmatchedRate(), "1.0");
+        current.unmatchedRate(), "1.0");
 
     // Publish the snapshot, receipt, state and audit only after all validations have succeeded.
     String before = state;
+    prerequisites = current;
     versions.add(frozen);
     activePRev = frozen.pRev();
     state = RELATION_ANNOTATION;
@@ -444,6 +465,11 @@ public final class PropositionWorkspace {
   }
 
   private void validateElements(List<PropositionElement> elements, boolean freeze) {
+    validateElements(elements, freeze, prerequisites);
+  }
+
+  private void validateElements(List<PropositionElement> elements, boolean freeze,
+      Prerequisites current) {
     List<PropositionElement> ordered = orderedElements(elements);
     if (freeze && (ordered.isEmpty() || document.cutUnits().isEmpty())) {
       throw PropositionViolation.validation("FZ-05", "elements", document.workId(),
@@ -468,7 +494,7 @@ public final class PropositionWorkspace {
       if (freeze && !hash(document.text().substring(e.start16(), e.end16())).equals(e.quoteHash())) {
         throw PropositionViolation.validation("FZ-06", "quoteHash", e.elementId(), "引文哈希与原文区间不一致");
       }
-      if (prerequisites.contractElementIds().contains(e.elementId()) && !"SM-C".equals(e.typeCode())) {
+      if (current.contractElementIds().contains(e.elementId()) && !"SM-C".equals(e.typeCode())) {
         throw PropositionViolation.validation("FZ-07", "typeCode", e.elementId(), "合同相关要素须标 SM-C");
       }
     }
