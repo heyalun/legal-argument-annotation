@@ -1,7 +1,7 @@
 # features/platform — 平台域与骨架（owner：甲 / 何亚伦）
 
 - **职责**：公共支撑与唯一可执行制品：`/api/v1` 路由壳、`X-Correlation-Id`、统一错误外壳（读 `contracts/platform/errors.json`）、健康检查、认证 / 权限 / 门禁 / 审计 / 两库隔离的接入点。
-- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可（丙 2026-12-19 复跑 platform 43/43，指出关系轮旧草稿基准绑定实现缺口）；**v1.7 补关系草稿服务端绑定 pRev（`Draft.boundPRev`）、旧 pRev 草稿写入/提交一律 409 `BASE_CHANGED`、旧轮提交历史保留与 NC-30~33（共 33 条），待丙复核**）。
+- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可（丙 2026-12-19 复跑 platform 43/43，指出关系轮旧草稿基准绑定实现缺口）；**v1.7 补关系草稿服务端绑定 pRev（`Draft.boundPRev`）、旧 pRev 草稿写入/提交一律 409 `BASE_CHANGED`、旧轮提交历史保留与 NC-30~33（共 33 条），v1.7 复核通过（丙 2026-12-19 评论 7866153012：独立复跑 83 全绿，`boundPRev` 链路实测闭环）**）。
 - **边界**：其他域只在自己的 `features/<域>` 目录写代码；共享内核（路由、认证、迁移、`contracts/`）只有甲能合并（`AGENTS.md` §3）。
 - **现状（2026-12-19）**：契约测试先红后绿——`PlatformNegativeCasesTest` 逐条执行 `contracts/platform/negative-cases.json`（33 条，含 NC-17/18/19、回退 NC-20~22、推进 NC-23/24、同人去重 NC-25、草稿可见性/只读 NC-26~28、重新冻结 NC-29、旧 pRev 关系草稿拒绝 NC-30~32、新基准草稿正向推进 NC-33），另有 `PlatformReopenFlowTest`（回退三步链 + 角色限制 + 修订号与重冻结新 pRev）、`PlatformSubmissionFlowTest`（提交归集 + 同人补交去重 + 草稿只读/他人不可见 + 旧 pRev 关系草稿省略/改填 basePRev 均被拒 + 新基准草稿提交后才推进 T07 + AUTO/MANUAL 推进 + 幂等重放）、`PlatformAuditQueryTest`（审计筛选 + 只读 405）与 `HealthSmokeTest`，共 **48 条全绿**；根 `mvn test` 全模块 BUILD SUCCESS（core 3 + proposition 32 + platform 48）。
 
