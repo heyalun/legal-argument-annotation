@@ -257,7 +257,9 @@ public class PlatformKernel {
   }
 
   public void recordAudit(Actor actor, String action, String objectId, String detail) {
-    store.appendAudit(new AuditEvent(store.nextId("evt"), actor.id(), action, objectId, detail));
+    store.appendAudit(
+        new AuditEvent(
+            store.nextId("evt"), actor.id(), action, objectId, detail, java.time.Instant.now().toString()));
   }
 
   public void recordSuccess(
@@ -304,5 +306,17 @@ public class PlatformKernel {
 
   public boolean isEarlyState(String state) {
     return EARLY_STATES.contains(state);
+  }
+
+  public String nextId(String prefix) {
+    return store.nextId(prefix);
+  }
+
+  public ReopenRequest reopenRequest(String id) {
+    return store.reopenRequest(id);
+  }
+
+  public void saveReopenRequest(ReopenRequest request) {
+    store.putReopenRequest(request);
   }
 }

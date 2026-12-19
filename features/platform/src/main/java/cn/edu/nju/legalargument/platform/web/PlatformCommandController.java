@@ -1,10 +1,13 @@
 package cn.edu.nju.legalargument.platform.web;
 
+import cn.edu.nju.legalargument.platform.api.ApiException;
+import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
+import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -13,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -440,6 +444,211 @@ public class PlatformCommandController {
     resp.put("rRev", work.rRev);
     kernel.recordAudit(actor, action, workId, "发起导出（携带三版本号，留痕不改状态）");
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 定稿前回退申请（U1 第一步，P-04 三步链）：关系裁定者提交，记录原因、目标工作项、原 pRev 与影响预览；
+   * 返回申请号，不改变主状态。已定稿不能走回退路径（FR-F7-11、设计 §3.7.3）。
+   */
+  @PostMapping("/works/{workId}/reopen-requests")
+  public ResponseEntity<?> submitReopenRequest(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "REOPEN_REQUEST";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+    if ("FINALIZED".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "已定稿版本请按新建任务或结果再导入路径修订");
+    }
+    if (!"PENDING_RELATION_ANNOTATION".equals(work.state)
+        && !"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "先完成命题冻结并进入关系轮");
+    }
+    kernel.requireIfMatch(ifMatch, work.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+
+    String reason =
+        payload != null && payload.hasNonNull("reason") ? payload.get("reason").asText() : "";
+    String impact =
+        payload != null && payload.hasNonNull("impactPreview")
+            ? payload.get("impactPreview").asText()
+            : "";
+    String reqId = "rr_" + kernel.nextId("req");
+    ReopenRequest reopenRequest =
+        new ReopenRequest(reqId, workId, actor.id(), reason, workId, work.activePRev, impact);
+    kernel.saveReopenRequest(reopenRequest);
+    kernel.recordAudit(actor, action, workId, "提交定稿前回退申请 " + reqId);
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("requestId", reqId);
+    resp.put("workId", workId);
+    resp.put("status", reopenRequest.status);
+    resp.put("originalPRev", reopenRequest.originalPRev);
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /** 定稿前回退审批（U1 第二步）：任务创建者审批；审批只对原 pRev 与该申请有效（设计 §3.7.3）。 */
+  @PostMapping("/works/{workId}/reopen-requests/{reqId}/approve")
+  public ResponseEntity<?> approveReopenRequest(
+      @PathVariable String workId,
+      @PathVariable String reqId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "APPROVE_ROLLBACK";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, reqId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, "CONFIGURE_ASSIGNMENT");
+    ReopenRequest reopenRequest = kernel.reopenRequest(reqId);
+    if (reopenRequest == null || !reopenRequest.workId.equals(workId)) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    if ("FINALIZED".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "已定稿版本请按新建任务或结果再导入路径修订");
+    }
+    if (!"SUBMITTED".equals(reopenRequest.status)) {
+      throw kernel.rejectStage(
+          work, "回退申请处于待审批状态（当前 " + reopenRequest.status + "）", "已审批或已执行的申请不能重复审批");
+    }
+    kernel.requireIfMatch(ifMatch, work.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    if (!Objects.equals(reopenRequest.originalPRev, work.activePRev)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "basePRev",
+                  workId,
+                  "申请关联的原 pRev 已不是当前活跃 pRev，审批失效",
+                  reopenRequest.originalPRev)));
+    }
+
+    reopenRequest.status = "APPROVED";
+    reopenRequest.approvedBy = actor.id();
+    kernel.recordAudit(actor, action, workId, "审批通过回退申请 " + reqId);
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("requestId", reqId);
+    resp.put("workId", workId);
+    resp.put("status", reopenRequest.status);
+    resp.put("originalPRev", reopenRequest.originalPRev);
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, reqId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 执行定稿前回退（U1 第三步 / T09）：命题裁定者建立新稿——旧 pRev 保留历史并归档、清空活动关系基准指针、
+   * 主状态回到待命题裁定并附 PROPOSITION_REVISION_FLAG、受影响关系置待复核；执行前复核审批、基准与权限。
+   */
+  @PostMapping("/works/{workId}/reopen-requests/{reqId}/execute")
+  public ResponseEntity<?> executeReopenRequest(
+      @PathVariable String workId,
+      @PathVariable String reqId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "EXECUTE_ROLLBACK";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, reqId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    ReopenRequest reopenRequest = kernel.reopenRequest(reqId);
+    if (reopenRequest == null || !reopenRequest.workId.equals(workId)) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    if ("FINALIZED".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "已定稿版本请按新建任务或结果再导入路径修订");
+    }
+    if (!"PENDING_RELATION_ANNOTATION".equals(work.state)
+        && !"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "先完成命题冻结并进入关系轮");
+    }
+    if (!"APPROVED".equals(reopenRequest.status)) {
+      throw kernel.rejectStage(
+          work,
+          "回退申请已获任务创建者审批（当前 " + reopenRequest.status + "）",
+          "先由关系裁定者提交申请并经任务创建者审批");
+    }
+    kernel.requireIfMatch(ifMatch, work.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    if (!Objects.equals(reopenRequest.originalPRev, work.activePRev)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "basePRev",
+                  workId,
+                  "审批关联的原 pRev 已不是当前活跃 pRev，审批失效",
+                  reopenRequest.originalPRev)));
+    }
+
+    String from = work.state;
+    work.archivedPRev = work.activePRev;
+    work.activePRev = null;
+    work.rRev = null;
+    work.state = "PENDING_PROPOSITION_ADJUDICATION";
+    work.subFlags.add("PROPOSITION_REVISION_FLAG");
+    work.relationsPendingReview = true;
+    work.revision++;
+    reopenRequest.status = "EXECUTED";
+    reopenRequest.executedBy = actor.id();
+    kernel.recordTransition(
+        "T09", "APPROVE_ROLLBACK_BEFORE_FINALIZE", from, work.state, actor, "批准并执行定稿前回退（命题解冻）");
+    kernel.recordAudit(
+        actor,
+        "UNFREEZE",
+        workId,
+        "执行定稿前回退：旧 pRev " + work.archivedPRev + " 归档为历史，主状态回待命题裁定并附 PROPOSITION_REVISION_FLAG");
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("workId", workId);
+    resp.put("requestId", reqId);
+    resp.put("route", "APPROVE_ROLLBACK_BEFORE_FINALIZE");
+    resp.put("state", work.state);
+    resp.put("subFlags", new ArrayList<>(work.subFlags));
+    resp.put("archivedPRev", work.archivedPRev);
+    resp.put("activePRev", null);
+    resp.put("relationsPendingReview", work.relationsPendingReview);
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, reqId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
 }

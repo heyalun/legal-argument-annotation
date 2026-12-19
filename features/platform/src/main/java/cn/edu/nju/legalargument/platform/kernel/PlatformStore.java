@@ -24,6 +24,7 @@ public class PlatformStore {
   private final Map<String, Draft> drafts = new ConcurrentHashMap<>();
   private final Map<String, Release> releases = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
+  private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   private final AtomicLong seq = new AtomicLong();
@@ -34,6 +35,7 @@ public class PlatformStore {
     drafts.clear();
     releases.clear();
     receipts.clear();
+    reopenRequests.clear();
     auditEvents.clear();
     transitions.clear();
     seq.set(0);
@@ -94,6 +96,18 @@ public class PlatformStore {
     return receipts.size();
   }
 
+  public void putReopenRequest(ReopenRequest request) {
+    reopenRequests.put(request.id, request);
+  }
+
+  public ReopenRequest reopenRequest(String id) {
+    return id == null ? null : reopenRequests.get(id);
+  }
+
+  public int reopenRequestCount() {
+    return reopenRequests.size();
+  }
+
   public void appendAudit(AuditEvent event) {
     auditEvents.add(event);
   }
@@ -140,6 +154,10 @@ public class PlatformStore {
               .append('|')
               .append(new java.util.TreeSet<>(w.subFlags))
               .append('|')
+              .append(w.archivedPRev)
+              .append('|')
+              .append(w.relationsPendingReview)
+              .append('|')
               .append(w.disputeReports);
           workSig.put(id, sb.toString());
         });
@@ -148,13 +166,18 @@ public class PlatformStore {
         (id, d) ->
             draftSig.put(
                 id, d.revision + "|" + d.submitted + "|" + (d.content == null ? "" : d.content)));
-    return new Snapshot(workSig, draftSig, auditEvents.size(), transitions.size(), receipts.size());
+    Map<String, String> reopenSig = new TreeMap<>();
+    reopenRequests.forEach(
+        (id, r) -> reopenSig.put(id, r.status + "|" + r.originalPRev + "|" + r.approvedBy));
+    return new Snapshot(
+        workSig, draftSig, reopenSig, auditEvents.size(), transitions.size(), receipts.size());
   }
 
   /** 状态签名（不可变）。 */
   public record Snapshot(
       Map<String, String> works,
       Map<String, String> drafts,
+      Map<String, String> reopenRequests,
       int audits,
       int transitions,
       int receipts) {}

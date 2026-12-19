@@ -5,6 +5,7 @@ import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.Release;
+import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -84,6 +85,16 @@ final class ContractCaseSupport {
       if (dm.find()) {
         draftId = dm.group(1);
         seedDraft(work, g, draftId, roles, store);
+      }
+      if (g.hasNonNull("reopenRequest")) {
+        String reqId = g.get("reopenRequest").asText();
+        String requestPRev =
+            g.hasNonNull("requestPRev") ? g.get("requestPRev").asText() : work.activePRev;
+        ReopenRequest rr =
+            new ReopenRequest(
+                reqId, workId, "u_rel_adj", "根因位于命题轮", workId, requestPRev, "受影响关系 2 条");
+        rr.status = g.path("reopenRequestApproved").asBoolean(false) ? "APPROVED" : "SUBMITTED";
+        store.putReopenRequest(rr);
       }
     }
 
@@ -179,6 +190,15 @@ final class ContractCaseSupport {
     if (path.contains("/finalize")) {
       return List.of("RELATION_ADJUDICATOR");
     }
+    if (path.contains("/reopen-requests")) {
+      if (path.endsWith("/approve")) {
+        return List.of("TASK_CREATOR");
+      }
+      if (path.endsWith("/execute")) {
+        return List.of("PROPOSITION_ADJUDICATOR");
+      }
+      return List.of("RELATION_ADJUDICATOR");
+    }
     if (path.contains("/drafts/d_rel") || path.contains("/relations")) {
       return List.of("RELATION_ANNOTATOR");
     }
@@ -217,6 +237,8 @@ final class ContractCaseSupport {
       state = "PENDING_RELATION_ADJUDICATION";
     } else if (path.contains("/cut-verify-pass")) {
       state = "CUT_VERIFYING";
+    } else if (path.contains("/reopen-requests")) {
+      state = "PENDING_RELATION_ANNOTATION";
     } else if (path.contains("/drafts/d_rel") || path.contains("/relations")) {
       state = "PENDING_RELATION_ANNOTATION";
     } else if (path.contains("/drafts/d_prop")) {

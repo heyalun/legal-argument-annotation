@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.3",
+  "contractVersion": "v1.4",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -219,6 +219,39 @@
       "basis": "与 NC-17 配对的 FR-F3-10 争议放行正向验收（丙 2026-12-19 复核 v1.2 时建议、乙与丁附议）；路径同 NC-17，仅约束 T03 的 routes.PASS_PROPORTION_DISPUTE 守卫与留痕。",
       "note": "满足升级门槛（两次独立、有效的已完成校验报告且各轮均超阈值、至少一次实际重切，同一报告重复请求或幂等重放不累计轮次，分母无效 m=0 的报告不计入）并正式升级颗粒度争议、由命题裁定者确认基准切割并留痕后，可从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION，统一版与依据可追溯（FR-F3-10、设计表 3-5「确认争议」）；不再重复要求差异率 ≤ 阈值。",
       "sources": ["FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §7.1", "states.json T03 routes.PASS_PROPORTION_DISPUTE"]
+    },
+    {
+      "id": "NC-20",
+      "kind": "NEGATIVE",
+      "title": "已定稿后申请定稿前回退（回退路径不能从已定稿进入）",
+      "given": {"state": "FINALIZED", "activePRev": "P-03", "rRev": "R-01", "actorRoles": ["RELATION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "FINALIZED", "persisted": false},
+      "basis": "设计 V5.0 §3.7.3「已定稿版本按照新任务路径修订，图 3-1 中的回退路径不能从已定稿进入」、FR-F7-11、states.json T09（from 仅 PENDING_RELATION_ANNOTATION / PENDING_RELATION_ADJUDICATION）。",
+      "note": "定稿后不存在从 FINALIZED 回到前面状态的迁移；已定稿版本的修订只能新建任务或结果再导入。",
+      "sources": ["FR-F7-11", "设计 V5.0 §3.7.3", "states.json T09", "gates.json U1"]
+    },
+    {
+      "id": "NC-21",
+      "kind": "NEGATIVE",
+      "title": "未获任务创建者审批即执行回退（命题裁定者建立新稿）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "reopenRequest": "rr_01", "reopenRequestApproved": false, "requestPRev": "P-03"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests/rr_01/execute", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "PENDING_RELATION_ANNOTATION", "persisted": false},
+      "basis": "gates.json U1（P-04）：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿三步链，缺审批不得执行 T09。",
+      "note": "未审批的回退申请不触发解冻；主状态保持待关系标注，申请仍可被审批或撤销。",
+      "sources": ["FR-F15-12", "FR-F7-12", "gates.json U1", "states.json T09", "设计 V5.0 §3.7.3"]
+    },
+    {
+      "id": "NC-22",
+      "kind": "NEGATIVE",
+      "title": "审批后工作项基准已变化：执行回退（审批失效）",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-04", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "reopenRequest": "rr_01", "reopenRequestApproved": true, "requestPRev": "P-03"},
+      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests/rr_01/execute", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "BASE_CHANGED", "stateAfter": "PENDING_RELATION_ANNOTATION", "persisted": false},
+      "basis": "设计 V5.0 §3.7.3「任何审批回执只对原申请的工作项、原 pRev 与已批准动作有效。若执行前工作项已定稿、已换基准或者申请被撤销，则审批失效」；基准变化用 errors.json 的 409 BASE_CHANGED（gates.json 步骤 6）。",
+      "note": "审批关联原 pRev（P-03），当前活跃 pRev 已变为 P-04 → 审批失效，须基于新基准重新申请。",
+      "sources": ["设计 V5.0 §3.7.3", "errors.json BASE_CHANGED", "gates.json decisionOrder 步骤 6", "states.json T09"]
     }
   ]
 }
