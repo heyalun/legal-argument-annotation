@@ -75,7 +75,11 @@ public class PlatformCommandController {
     kernel.requireIfMatch(ifMatch, draft.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
+    boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
 
+    if (bindRelationDraft) {
+      draft.boundPRev = work.activePRev;
+    }
     draft.content = rawBody == null ? "" : rawBody;
     draft.revision++;
     Map<String, Object> resp = new LinkedHashMap<>();
@@ -116,12 +120,17 @@ public class PlatformCommandController {
     kernel.requireIfMatch(ifMatch, draft.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
+    boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
 
+    if (bindRelationDraft) {
+      draft.boundPRev = work.activePRev;
+    }
     draft.revision++;
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("draftId", draft.id);
     resp.put("revision", draft.revision);
     resp.put("etag", draft.etag());
+    resp.put("boundPRev", draft.boundPRev);
     kernel.recordAudit(actor, action, draft.id, "新增关系");
     kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
     return kernel.jsonOk(resp);
@@ -523,6 +532,10 @@ public class PlatformCommandController {
     }
     kernel.requireIfMatch(ifMatch, draft.etag());
     kernel.requireBasePRev(payload, work);
+    if (!propositionRound) {
+      // 关系草稿以服务端绑定 pRev 校验当前活跃 pRev（请求 basePRev 不足以证明，v1.7 / NC-30/31）
+      kernel.requireRelationDraftBound(work, draft);
+    }
 
     draft.submitted = true;
     draft.revision++;
@@ -547,6 +560,7 @@ public class PlatformCommandController {
       }
     } else {
       work.relationSubmissionDrafts.add(draft.id);
+      work.relationSubmissionHistory.add(draft.id);
       boolean newlyCounted = work.relationSubmitters.add(actor.id());
       if (newlyCounted) {
         work.submittedRelation++;

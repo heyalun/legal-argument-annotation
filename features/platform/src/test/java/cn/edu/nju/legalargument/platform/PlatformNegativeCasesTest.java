@@ -23,8 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.6 共 29 条，含 NC-17~19 切割放行、
- * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev）。
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.7 共 33 条，含 NC-17~19 切割放行、
+ * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
+ * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -52,7 +53,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(29, cases.size(), "contracts/platform/negative-cases.json 应含 29 条用例（v1.6）");
+    assertEquals(33, cases.size(), "contracts/platform/negative-cases.json 应含 33 条用例（v1.7）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -75,8 +76,43 @@ class PlatformNegativeCasesTest {
       case "POSITIVE" -> assertPositive(c, p, expect, status, body, raw);
       case "DEDUPE" -> assertDedupe(c, p, expect, status, body, raw);
       case "REFREEZE" -> assertRefreeze(c, p, expect, status, body, raw);
+      case "RELATION_ADVANCE" -> assertRelationAdvance(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
+  }
+
+  /** NC-33：新 pRev 上新草稿绑定当前基准，提交成功并达到全员齐备后才推进 T07（与 NC-30/31 配对）。 */
+  private void assertRelationAdvance(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(expect.path("submitted").asInt(), body.path("submitted").asInt(), raw);
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state, "全部有效关系标注员提交后应推进");
+    assertEquals(expect.path("submitted").asInt(), work.submittedRelation, "本轮提交人数");
+    String transition = expect.path("transition").asText();
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals(transition)
+                        && t.toState().equals(expect.path("stateAfter").asText())),
+        "应写入 " + transition + " 状态变更版本记录");
+    JsonNode given = c.path("given");
+    String priorDraft = given.path("priorRelationSubmissionDraft").asText();
+    String newDraft = c.path("when").path("body").path("draftId").asText();
+    assertTrue(
+        work.relationSubmissionHistory.contains(priorDraft)
+            && work.relationSubmissionHistory.contains(newDraft),
+        "新轮提交历史应包含旧轮已提交草稿与新草稿：" + work.relationSubmissionHistory);
+    assertTrue(store.draft(newDraft).submitted, "新基准草稿应标记已提交");
   }
 
   /** NC-25：同一标注员另一份草稿提交后仍计 1/2，AUTO 不得提前推进；提交草稿历史保留。 */

@@ -170,14 +170,23 @@ public class PlatformStore {
               .append('|')
               .append(w.propositionSubmissionDrafts)
               .append('/')
-              .append(w.relationSubmissionDrafts);
+              .append(w.relationSubmissionDrafts)
+              .append('/')
+              .append(w.relationSubmissionHistory);
           workSig.put(id, sb.toString());
         });
     Map<String, String> draftSig = new TreeMap<>();
     drafts.forEach(
         (id, d) ->
             draftSig.put(
-                id, d.revision + "|" + d.submitted + "|" + (d.content == null ? "" : d.content)));
+                id,
+                d.revision
+                    + "|"
+                    + d.submitted
+                    + "|"
+                    + (d.content == null ? "" : d.content)
+                    + "|"
+                    + d.boundPRev));
     Map<String, String> reopenSig = new TreeMap<>();
     reopenRequests.forEach(
         (id, r) ->

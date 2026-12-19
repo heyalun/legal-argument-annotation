@@ -294,6 +294,10 @@ final class ContractCaseSupport {
     if (g.has("priorSubmissionDraft") && !g.get("priorSubmissionDraft").isNull()) {
       work.propositionSubmissionDrafts.add(g.get("priorSubmissionDraft").asText());
     }
+    if (g.has("priorRelationSubmissionDraft") && !g.get("priorRelationSubmissionDraft").isNull()) {
+      work.relationSubmissionDrafts.add(g.get("priorRelationSubmissionDraft").asText());
+      work.relationSubmissionHistory.add(g.get("priorRelationSubmissionDraft").asText());
+    }
 
     if (g.has("activePRev")) {
       work.activePRev = g.get("activePRev").isNull() ? null : g.get("activePRev").asText();
@@ -379,6 +383,13 @@ final class ContractCaseSupport {
     }
     draft.revision = g.path("etagStale").asBoolean(false) ? 2 : 1;
     draft.submitted = g.path("draftSubmitted").asBoolean(false);
+    if ("RELATION".equals(kind)) {
+      // 关系草稿服务端绑定 pRev：用例可显式给 draftBoundPRev（如旧基准 P-03），否则按当前活跃 pRev 绑定
+      draft.boundPRev =
+          g.hasNonNull("draftBoundPRev")
+              ? g.get("draftBoundPRev").asText()
+              : work.activePRev;
+    }
     draft.content = "seed";
     store.putDraft(draft);
   }

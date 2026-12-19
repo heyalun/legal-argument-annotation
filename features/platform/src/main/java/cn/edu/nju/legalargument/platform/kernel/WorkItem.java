@@ -38,6 +38,9 @@ public class WorkItem {
 
   public final List<String> relationSubmissionDrafts = new ArrayList<>();
 
+  /** 全部轮次的关系提交草稿历史（含旧 pRev；换 pRev 保留，v1.7 / INV-12）。 */
+  public final List<String> relationSubmissionHistory = new ArrayList<>();
+
   /** 冻结序号（每次成功冻结 +1）与已生成的 pRev 历史（重新冻结不得复用旧 pRev，v1.6 / NC-29）。 */
   public int pRevSequence;
 

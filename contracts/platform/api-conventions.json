@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.6",
+  "contractVersion": "v1.7",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -117,13 +117,13 @@
       "domain": "annotation",
       "method": "PUT",
       "path": "/works/{w}/drafts/{d}",
-      "note": "保存个人草稿（需 If-Match，返回新 ETag）：仅草稿所有者本人可见可写（同轮其他标注员不可见，他人访问 → 404 NOT_VISIBLE，不泄露存在性）；已提交（submitted=true）的草稿只读，再写 → 409 STAGE_CLOSED（FR-F4-10、FR-F6-12、UC12/18；v1.6）"
+      "note": "保存个人草稿（需 If-Match，返回新 ETag）：仅草稿所有者本人可见可写（同轮其他标注员不可见，他人访问 → 404 NOT_VISIBLE，不泄露存在性）；已提交（submitted=true）的草稿只读，再写 → 409 STAGE_CLOSED（FR-F4-10、FR-F6-12、UC12/18；v1.6） v1.7：关系草稿首次写入时由服务端绑定当时活跃 pRev（Draft.boundPRev）；换 pRev 后旧草稿再写入或提交一律 409 BASE_CHANGED（即使请求省略或改填 basePRev），须新建/迁移草稿后再提交。"
     },
     {
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/submissions",
-      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key）"
+      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key） v1.7：关系草稿以服务端绑定 pRev（boundPRev）与当前活跃 pRev 校验，请求 basePRev 不足以证明；旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED，不写入/不标记已提交/不计入人数，旧轮提交保留历史（NC-30/31，正向 NC-33）。"
     },
     {
       "domain": "annotation",
@@ -159,7 +159,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/drafts/{d}/relations",
-      "note": "新增关系（带 pRev、kind、members；见 relation-render 契约）：仅草稿所有者本人可写；已提交的关系草稿只读，再写 → 409 STAGE_CLOSED（FR-F6-12、UC18；v1.6）"
+      "note": "新增关系（带 pRev、kind、members；见 relation-render 契约）：仅草稿所有者本人可写；已提交的关系草稿只读，再写 → 409 STAGE_CLOSED（FR-F6-12、UC18；v1.6） v1.7：首次写入服务端绑定当前活跃 pRev；旧 pRev 绑定草稿再新增关系 → 409 BASE_CHANGED（请求字段不能替代草稿绑定，NC-32）。"
     },
     {
       "domain": "annotation",

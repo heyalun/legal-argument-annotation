@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.6",
+  "contractVersion": "v1.7",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -1036,6 +1036,186 @@
         "FR-F5-11",
         "设计 §3.7.3",
         "states.json T06、T09"
+      ]
+    },
+    {
+      "id": "NC-30",
+      "kind": "NEGATIVE",
+      "title": "旧 pRev 关系草稿提交时省略 basePRev：仍 409 BASE_CHANGED 且不计入人数",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-04",
+        "required": 2,
+        "submitted": 0,
+        "advanceMode": "AUTO",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_old"
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "states.json T07 守卫「各提交均绑定当前活跃 pRev」；data-model RelationDraft.pRev / INV-12；设计 §3.7.3：换 pRev 后旧草稿须新建或迁移后再提交。",
+      "note": "请求未携带 basePRev 时，服务端以草稿绑定的 pRev（P-03）与当前活跃 pRev（P-04）校验 → 409 BASE_CHANGED；不标记已提交、不计数、不触发 T07。",
+      "sources": [
+        "FR-F7-01",
+        "FR-F15-03",
+        "states.json T07",
+        "data-model.json INV-12",
+        "设计 §3.7.3",
+        "UC V1.1 UC18"
+      ]
+    },
+    {
+      "id": "NC-31",
+      "kind": "NEGATIVE",
+      "title": "旧 pRev 关系草稿提交时改填当前 basePRev：请求字段不能替代草稿绑定，仍 409 BASE_CHANGED",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-04",
+        "required": 2,
+        "submitted": 1,
+        "advanceMode": "AUTO",
+        "priorRelationSubmitter": "u_other",
+        "priorRelationSubmissionDraft": "d_rel_r1",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_old",
+          "basePRev": "P-04"
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "data-model RelationDraft.pRev / INV-12：草稿绑定的基准 pRev 才是服务端依据；states.json T07 守卫与 note（v1.5「各提交均绑定当前活跃 pRev」、v1.7 细化）。",
+      "note": "当前已有 1/2 提交；旧草稿即使把请求 basePRev 改写为当前 P-04，服务端仍按草稿绑定 P-03 拒绝 → 409 BASE_CHANGED，不得凑成 2/2 触发 AUTO T07（丙 2026-12-19 复核 v1.6 时复现的缺口）。",
+      "sources": [
+        "FR-F7-01",
+        "FR-F15-03",
+        "states.json T07",
+        "data-model.json INV-12",
+        "设计 §3.7.3",
+        "UC V1.1 UC18"
+      ]
+    },
+    {
+      "id": "NC-32",
+      "kind": "NEGATIVE",
+      "title": "旧 pRev 关系草稿再次新增关系：409 BASE_CHANGED（不接受对旧草稿写入）",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-04",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_old/relations",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "data-model RelationDraft.pRev / INV-12：旧 pRev 草稿只读保留，不得在新基准继续写入；设计 §3.7.3「须新建或迁移后重新提交」。",
+      "note": "换 pRev 后旧关系草稿的保存/新增关系一律 409 BASE_CHANGED，无持久化副作用；保存接口（PUT）同规则。",
+      "sources": [
+        "FR-F7-01",
+        "FR-F6-12",
+        "states.json T06、T07、T09",
+        "data-model.json INV-12",
+        "设计 §3.7.3"
+      ]
+    },
+    {
+      "id": "NC-33",
+      "kind": "RELATION_ADVANCE",
+      "title": "新 pRev 上新草稿（服务端绑定 P-04）正常提交，全部有效关系标注员齐备后才推进 T07（与 NC-30/31 配对正向验收）",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-04",
+        "required": 2,
+        "submitted": 1,
+        "advanceMode": "AUTO",
+        "priorRelationSubmitter": "u_other",
+        "priorRelationSubmissionDraft": "d_rel_r1",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-04",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_new",
+          "basePRev": "P-04"
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "submitted": 2,
+        "transition": "T07",
+        "persisted": true
+      },
+      "basis": "FR-F15-03 / BR04：同一 pRev 上全部有效关系标注员提交后方可推进；states.json T07 + AUTO 自动推进；新 pRev 上新建/迁移草稿绑定当前 pRev 后正常提交。",
+      "note": "与 NC-30/31 配对的正向验收：旧 pRev 草稿被拒后，在新 pRev P-04 上新建（或迁移）并绑定 P-04 的新草稿提交成功，达到 2/2 才写 T07 推进至待关系裁定；旧轮提交保留历史。",
+      "sources": [
+        "FR-F15-03",
+        "FR-F15-07",
+        "BR04",
+        "states.json T07",
+        "data-model.json INV-12",
+        "UC V1.1 UC09、UC18"
       ]
     }
   ]

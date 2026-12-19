@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -216,6 +217,54 @@ public class PlatformKernel {
         && !payload.get("basePRev").asText().equals(work.activePRev)) {
       throw new ApiException("BASE_CHANGED");
     }
+  }
+
+  /**
+   * 关系草稿提交的基准校验（v1.7 / NC-30/31）：以草稿服务端绑定的 pRev（boundPRev）与当前活跃 pRev 比较；
+   * 请求中的 basePRev 不能替代草稿绑定，旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED。
+   */
+  public void requireRelationDraftBound(WorkItem work, Draft draft) {
+    if (!"RELATION".equals(draft.kind)) {
+      return;
+    }
+    if (work.activePRev == null || !Objects.equals(work.activePRev, draft.boundPRev)) {
+      throw draftBaseChanged(work, draft);
+    }
+  }
+
+  /**
+   * 关系草稿写入（保存 / 新增关系）的基准校验（v1.7 / NC-32）：首次写入（boundPRev 为空）可绑定当前活跃 pRev，
+   * 调用方在所有校验通过、正式写入时把 boundPRev 置为 activePRev；已绑定旧 pRev 则 409 BASE_CHANGED。
+   *
+   * @return true 表示本次写入需把草稿绑定到当前活跃 pRev
+   */
+  public boolean relationDraftNeedsBinding(WorkItem work, Draft draft) {
+    if (!"RELATION".equals(draft.kind)) {
+      return false;
+    }
+    if (draft.boundPRev == null) {
+      if (work.activePRev == null) {
+        throw draftBaseChanged(work, draft);
+      }
+      return true;
+    }
+    if (!Objects.equals(work.activePRev, draft.boundPRev)) {
+      throw draftBaseChanged(work, draft);
+    }
+    return false;
+  }
+
+  private ApiException draftBaseChanged(WorkItem work, Draft draft) {
+    return new ApiException(
+        "BASE_CHANGED",
+        List.of(
+            new ErrorResponse.Detail(
+                "boundPRev",
+                draft.id,
+                "关系草稿绑定的基准 pRev（"
+                    + draft.boundPRev
+                    + "）已不是当前活跃 pRev，须新建或迁移草稿后在当前基准提交",
+                work.activePRev)));
   }
 
   private static String normalizeEtag(String value) {

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.6",
+  "contractVersion": "v1.7",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -102,7 +102,7 @@
       "name": "RelationDraft / DraftChange",
       "key": "draftId / (draftId, seq)",
       "ownerDomain": "relation-render",
-      "fieldsSummary": "所属工作项、编辑者、pRev 与 ETag；每次可靠写入按 seq 保存结构增量",
+      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）",
       "sources": [
         "设计表 6-2",
         "设计 §6.1.2"
@@ -267,6 +267,11 @@
       "id": "INV-11",
       "ownerDomain": "platform",
       "text": "每次成功冻结生成新的 pRev（sequence 单调递增）；T09 归档的旧 pRev 保留为历史且不得复用；回退申请记录申请提交时的工作项修订号（workItemRevision）。"
+    },
+    {
+      "id": "INV-12",
+      "ownerDomain": "platform",
+      "text": "关系草稿首次写入时服务端绑定当时活跃 pRev（boundPRev）；提交与新增关系均以绑定 pRev 与当前活跃 pRev 校验（请求 basePRev 不足以证明），旧 pRev 草稿一律 409 BASE_CHANGED 且不计入本轮人数、不写入；旧轮提交历史保留（relationSubmissionHistory）。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

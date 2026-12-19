@@ -12,6 +12,9 @@
 - `PropositionNegativeCasesTest`：直接读取 `negative-cases.json`，运行 NC-P-01~14，核对错误码、提示、无持久化副作用及原回执重放。
 - `ConsistencyExamplesTest`：直接读取 `consistency.json` 的 8 个算例，核对总一致率、各维度、配置权重保存、N/A 与 Q-05 边界。
 - `PropositionDomainPositiveTest`：补充冻结成功与重放、草稿重排与个人提交隔离、首份提交可起草、回退后新 pRev、命题匹配及关系差异的正向验收。
+- `FreezeDigestValidationTest`（PR #6）：冻结请求缺失 / null / 空串 / 空白 `submissionDigest` → 422 `INVALID_OPERAND`（details 定位 `submissionDigest`）、无副作用，且同一幂等键可用修正请求成功冻结。
+
+当前 proposition 共 32 条测试全绿（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化）。
 
 ## 领域服务边界
 

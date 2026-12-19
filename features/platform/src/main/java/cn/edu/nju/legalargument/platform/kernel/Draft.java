@@ -16,6 +16,12 @@ public class Draft {
   public String content = "";
   public boolean submitted = false;
 
+  /**
+   * 关系草稿服务端绑定的基准 pRev（v1.7 / INV-12）：首次写入时绑定当时活跃 pRev；
+   * 命题草稿为 null。旧 pRev 绑定草稿不得在新基准写入或提交（NC-30~32）。
+   */
+  public String boundPRev;
+
   public Draft(String id, String workId, String ownerId, String kind, String operation) {
     this.id = id;
     this.workId = workId;

@@ -172,8 +172,12 @@ class PlatformSubmissionFlowTest {
     work.assigned("RELATION_ANNOTATOR").add("u_r2");
     work.assigned("RELATION_ADJUDICATOR").add("u_ra");
     store.putWork(work);
-    store.putDraft(new Draft("d_r1", "w_rel", "u_r1", "RELATION", "ANNOTATE_RELATION"));
-    store.putDraft(new Draft("d_r2", "w_rel", "u_r2", "RELATION", "ANNOTATE_RELATION"));
+    Draft r1 = new Draft("d_r1", "w_rel", "u_r1", "RELATION", "ANNOTATE_RELATION");
+    r1.boundPRev = "P-03";
+    Draft r2 = new Draft("d_r2", "w_rel", "u_r2", "RELATION", "ANNOTATE_RELATION");
+    r2.boundPRev = "P-03";
+    store.putDraft(r1);
+    store.putDraft(r2);
 
     json(submit("w_rel", "u_r1", "r-1", "d_r1"));
     JsonNode second = json(submit("w_rel", "u_r2", "r-2", "d_r2"));
@@ -262,5 +266,113 @@ class PlatformSubmissionFlowTest {
     assertEquals("NOT_VISIBLE", json(foreign).path("error").path("code").asText());
     assertFalse(foreignRaw.contains("d_p1"), "错误响应不得泄露草稿存在性");
     assertEquals(before, store.snapshot(), "他人草稿访问不得产生持久化副作用");
+  }
+
+  @Test
+  void staleRelationDraftBoundToOldPRevIsRejectedAndNewBaseDraftsAdvance() throws Exception {
+    WorkItem work = new WorkItem("w_rebind", "PENDING_RELATION_ANNOTATION");
+    work.activePRev = "P-04";
+    work.advanceMode = "AUTO";
+    work.requiredRelation = 2;
+    work.assigned("RELATION_ANNOTATOR").add("u_r1");
+    work.assigned("RELATION_ANNOTATOR").add("u_r2");
+    work.assigned("RELATION_ADJUDICATOR").add("u_ra");
+    work.pRevHistory.add("P-03");
+    work.pRevHistory.add("P-04");
+    store.putWork(work);
+    Draft old1 = new Draft("d_r1_old", "w_rebind", "u_r1", "RELATION", "ANNOTATE_RELATION");
+    old1.boundPRev = "P-03";
+    Draft old2 = new Draft("d_r2_old", "w_rebind", "u_r2", "RELATION", "ANNOTATE_RELATION");
+    old2.boundPRev = "P-03";
+    store.putDraft(old1);
+    store.putDraft(old2);
+    var before = store.snapshot();
+
+    // ① 旧 pRev 草稿省略 basePRev 提交 → 409 BASE_CHANGED，不写入/不计数
+    MvcResult omit =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_rebind/submissions")
+                    .header("X-Actor-Id", "u_r1")
+                    .header("Idempotency-Key", "old-1")
+                    .header("If-Match", old1.etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"draftId\":\"d_r1_old\"}"))
+            .andReturn();
+    assertEquals(409, omit.getResponse().getStatus(), omit.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("BASE_CHANGED", json(omit).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "旧草稿省略 basePRev 被拒不得写入/计数/标记已提交");
+
+    // ② 旧草稿在请求里改填当前基准 basePRev=P-04 → 仍 409 BASE_CHANGED（请求字段不能替代草稿绑定）
+    MvcResult forged =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_rebind/submissions")
+                    .header("X-Actor-Id", "u_r1")
+                    .header("Idempotency-Key", "old-2")
+                    .header("If-Match", old1.etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"draftId\":\"d_r1_old\",\"basePRev\":\"P-04\"}"))
+            .andReturn();
+    assertEquals(409, forged.getResponse().getStatus(), forged.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("BASE_CHANGED", json(forged).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "改填请求基准仍不得绕过草稿绑定");
+
+    // ③ 旧草稿再写入（新增关系 / 保存草稿）→ 409 BASE_CHANGED，均无持久化副作用
+    MvcResult addOld =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_rebind/drafts/d_r1_old/relations")
+                    .header("X-Actor-Id", "u_r1")
+                    .header("Idempotency-Key", "old-3")
+                    .header("If-Match", old1.etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"pRev\":\"P-04\"}"))
+            .andReturn();
+    assertEquals(409, addOld.getResponse().getStatus(), addOld.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("BASE_CHANGED", json(addOld).path("error").path("code").asText());
+    MvcResult saveOld =
+        mvc.perform(
+                put("/api/v1/annotation/works/w_rebind/drafts/d_r1_old")
+                    .header("X-Actor-Id", "u_r1")
+                    .header("Idempotency-Key", "old-4")
+                    .header("If-Match", old1.etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"x\"}"))
+            .andReturn();
+    assertEquals(409, saveOld.getResponse().getStatus(), saveOld.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("BASE_CHANGED", json(saveOld).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "旧草稿写入被拒不得产生持久化副作用");
+
+    // ④ 新 pRev 上新建/迁移草稿（绑定 P-04）正常提交；第二位有效标注员提交后才走 T07
+    Draft new1 = new Draft("d_r1_new", "w_rebind", "u_r1", "RELATION", "ANNOTATE_RELATION");
+    new1.boundPRev = "P-04";
+    Draft new2 = new Draft("d_r2_new", "w_rebind", "u_r2", "RELATION", "ANNOTATE_RELATION");
+    new2.boundPRev = "P-04";
+    store.putDraft(new1);
+    store.putDraft(new2);
+
+    JsonNode first =
+        json(
+            mvc.perform(
+                    post("/api/v1/annotation/works/w_rebind/submissions")
+                        .header("X-Actor-Id", "u_r1")
+                        .header("Idempotency-Key", "new-1")
+                        .header("If-Match", new1.etag())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"draftId\":\"d_r1_new\",\"basePRev\":\"P-04\"}"))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertEquals("PENDING_RELATION_ANNOTATION", first.path("state").asText(), "仅 1/2 不得提前推进");
+    assertEquals(1, first.path("submitted").asInt());
+    assertEquals(List.of("d_r1_new"), work.relationSubmissionDrafts, "本轮只含新基准提交");
+    assertEquals(List.of("d_r1_new"), work.relationSubmissionHistory, "旧草稿被拒未进入提交历史");
+
+    JsonNode second = json(submit("w_rebind", "u_r2", "new-2", "d_r2_new"));
+    assertEquals("PENDING_RELATION_ADJUDICATION", second.path("state").asText(), "2/2 齐备后 AUTO 推进");
+    assertEquals(2, second.path("submitted").asInt());
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t -> t.transitionId().equals("T07")
+                    && t.toState().equals("PENDING_RELATION_ADJUDICATION")),
+        "应写入 T07 迁移记录");
   }
 }
