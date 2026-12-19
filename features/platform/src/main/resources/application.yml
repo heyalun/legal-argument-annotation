@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: legal-argument-system
+  jackson:
+    # 契约：服务端以 UTC 保存事件时间（ISO-8601，Z 结尾），按校内时区向浏览器显示（contracts/platform/api-conventions.json）
+    time-zone: UTC
+
+server:
+  port: 8080

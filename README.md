@@ -2,6 +2,8 @@
 
 《软件工程（二）》课程项目。对裁判文书「裁判理由」部分做法律论证结构化标注（命题类型 + 关系类型）与论证图示，支持多人独立标注、分轮裁定、结果导出；另含教学支持模式。
 
+> **动手前先读**：`AGENTS.md`（规则）→ `STATUS.md`（当前阶段、每人下一步、顺序）→ 你域的 `features/<域>/README.md` 与 `contracts/<域>/README.md`。
+
 ## 远程仓库
 
 - 地址：<https://github.com/heyalun/legal-argument-annotation.git>（**公开库**，默认分支 `main`；可直接 clone，要推送需被加为 Collaborator，走 HTTPS + PAT，不配 SSH，用 NO_REPLY 邮箱提交）
@@ -72,9 +74,41 @@
 
 - `main` 分支不直接改：从 `main` 切自己的分支，例如 `feat/F5-freeze`、`fix/F4-seq`；做完提 PR，至少 1 人看过再合。
 - 提交信息写清模块，例如 `feat(F4): 命题列表自动编号`、`fix(F1): 修复 PDF 抽取失败`。
-- 目录归属：前端 `features/platform`、`features/input`、`features/proposition`、`features/relation-render`；后端模块按设计 V5.0 §2.3 为 Preparation / Annotation / Output / Teaching / Identity·Infrastructure + 共享 `argument-core`；`contracts/` 按域归属；AI 只在自己目录生成代码。
+- 目录归属：每域一个纵向切片 `features/<域>/`（`platform` 甲、`input` 乙、`proposition` 丙、`relation-render` 丁），域内后端 Java 模块归对应 owner；设计 V5.0 §2.3 的模块职责落进对应切片（input=Preparation、proposition=Annotation、relation-render=Output、platform=Identity·Infrastructure + 公共支撑），共享规则在 `argument-core`；前端页面在 `frontend/src/features/<域>/`；`contracts/` 按域归属；AI 只在自己目录生成代码。工程结构见文末「工程骨架与本地启动」。
 - API 按设计 V5.0 §6.4：前缀 `/api/v1`，正式 `/annotation`、教学 `/teaching`；变更请求带 `Idempotency-Key`，编辑与门禁命令带 `If-Match`。
 - 契约文件（`contracts/`）改动必须有 reviewer 同意并跑契约测试；接口、字段、判定口径先改契约再改实现。
 - 每个特性开一条 Issue（标题 `[F4] 命题标注`），Assignee 填负责人；Projects 看板按「待办 / 进行中 / 完成」拖。
 - 不要把 token、密码、`.env`、`node_modules/`、构建产物、截图提交上来（`.gitignore` 已配好）。
 - 每周碰一次：各自进度、卡点、契约变更。
+
+## 工程骨架与本地启动（`feat/skeleton`，2026-12-19）
+
+技术栈：Java 21（Spring Boot 3.5.16，唯一可执行制品）+ TypeScript（React + Vite，SVG 占位）+ PostgreSQL 16（`compose.yaml` 两套独立实例）。Maven 由 `mvnw` / `mvnw.cmd` 自举（Maven 3.9.16），本机无需预装 Maven。
+
+| 路径 | 内容 | owner |
+|---|---|---|
+| `pom.xml`、`mvnw`、`mvnw.cmd`、`.mvn/` | 聚合 POM 与 Maven Wrapper | 甲 |
+| `argument-core/` | 共享规则纯计算（`TextInterval` 等值对象），无 Spring / HTTP / SQL 依赖 | 甲（共享内核，改动由甲合并） |
+| `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/` 占位 | 甲 |
+| `features/input/` `features/proposition/` `features/relation-render/` | 各自域的空模块（`package-info.java` + README） | 乙 / 丙 / 丁 |
+| `frontend/` | React + Vite + TS 占位页：两域入口 + 后端健康探测；后续域页面放 `frontend/src/features/<域>/` | 各域 |
+| `compose.yaml`、`.env.example` | PostgreSQL 两实例：`db-formal` 5432 / `db-teaching` 5433，各自独立卷与口令 | 甲 |
+
+启动：
+
+```bash
+# 后端（8080）
+./mvnw -B package        # Windows cmd/PowerShell 用 mvnw.cmd -B package
+java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
+
+# 前端开发（5173，/api 代理到 8080）
+cd frontend && npm install && npm run dev
+
+# 数据库（可选；骨架阶段后端尚未接入数据源，需 Docker Desktop）
+cp .env.example .env     # 修改两个口令
+docker compose up -d
+```
+
+骨架已实现：`/api/v1/health`（分别反映认证 / 正式库 / 教学库 / 作业队列，当前为 `NOT_IMPLEMENTED` / `NOT_CONFIGURED` 占位）；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
+
+尚未实现（按契约测试先行再填）：认证与 7 类角色、`Idempotency-Key` / `If-Match` 校验、状态机与门禁判定顺序、审计、数据源与迁移、`/api/v1/annotation|teaching` 业务路由。`compose.yaml` 因本机无 Docker 尚未做运行验证。

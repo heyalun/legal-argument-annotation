@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>cn.edu.nju.legalargument</groupId>
+    <artifactId>legal-argument-system</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>platform</artifactId>
+  <packaging>jar</packaging>
+  <name>features/platform</name>
+  <description>平台域与骨架（owner 甲）：唯一可执行制品、/api/v1 路由壳、关联号、错误外壳、健康检查、迁移目录</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>cn.edu.nju.legalargument</groupId>
+      <artifactId>argument-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>cn.edu.nju.legalargument</groupId>
+      <artifactId>input</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>cn.edu.nju.legalargument</groupId>
+      <artifactId>proposition</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>cn.edu.nju.legalargument</groupId>
+      <artifactId>relation-render</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- 错误码表单一来源：构建时把 contracts/platform/errors.json 打进 classpath，避免实现里另抄一份枚举 -->
+      <resource>
+        <directory>${project.basedir}/../../contracts/platform</directory>
+        <targetPath>contracts/platform</targetPath>
+        <includes>
+          <include>errors.json</include>
+        </includes>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
