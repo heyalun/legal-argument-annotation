@@ -1,9 +1,9 @@
 {
   "contract": "input",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "乙（徐凡）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "指南 v1.2 修订版 目录（§1–§8）",
     "SRS v4.0 FR-F1-01~FR-F1-08、SR-F1-01~SR-F1-05",
@@ -12,11 +12,21 @@
     "UC V1.1 UC01、UC32、BR02"
   ],
   "fileFormats": {
-    "supported": ["PDF", "DOCX", "MD"],
+    "supported": [
+      "PDF",
+      "DOCX",
+      "MD"
+    ],
     "maxSizeBytes": 20971520,
     "maxSizeHuman": "20 MB",
-    "rejectError": {"httpStatus": 413, "errorCode": "FILE_TOO_LARGE"},
-    "unsupportedOrUnreadableError": {"httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED"}
+    "rejectError": {
+      "httpStatus": 413,
+      "errorCode": "FILE_TOO_LARGE"
+    },
+    "unsupportedOrUnreadableError": {
+      "httpStatus": 422,
+      "errorCode": "FORMAT_UNSUPPORTED"
+    }
   },
   "requiredSections": [
     {
@@ -24,9 +34,18 @@
       "titleInGuide": "要素类型体系",
       "guideLocation": "§4（§4.1 非命题要素类型；§4.2 命题要素类型体系）",
       "mustExtract": "每个要素条目的编码、中文名称、定义说明、标志性表述、示例",
-      "entryFields": ["code", "nameZh", "definition", "indicators[]", "examples[]（至少 1 个）"],
+      "entryFields": [
+        "code",
+        "nameZh",
+        "definition",
+        "indicators[]",
+        "examples[]（至少 1 个）"
+      ],
       "degrade": "缺定义的条目记入校验报告但不阻断绑定（FR-F1-02）",
-      "sources": ["FR-F1-02", "指南 §4"]
+      "sources": [
+        "FR-F1-02",
+        "指南 §4"
+      ]
     },
     {
       "key": "RELATION_TYPES",
@@ -34,7 +53,11 @@
       "guideLocation": "§5（§5.1 五种关系类型说明；§5.2 无嵌套；§5.3 有嵌套）",
       "mustExtract": "关系类型编码（S/A/J/M/I）、中文名、定义与规则说明、形式化表达模板（无嵌套与有嵌套）",
       "degrade": "缺失即判定解析不完整并阻断绑定（FR-F1-07）；关系文法细则归 relation-render/ 契约",
-      "sources": ["FR-F1-02", "FR-F1-07", "指南 §5"]
+      "sources": [
+        "FR-F1-02",
+        "FR-F1-07",
+        "指南 §5"
+      ]
     },
     {
       "key": "DIAGRAM_SYMBOLS",
@@ -42,14 +65,38 @@
       "guideLocation": "§6（§6.1 命题节点；§6.2 五种基本结构；§6.3 嵌套图示）",
       "mustExtract": "命题节点形状、五类关系节点/连线与方向、嵌套图示约定、图示符号与关系类型的成对映射",
       "degrade": "缺失即判定解析不完整并阻断绑定；图示渲染规格归 relation-render/ 契约",
-      "sources": ["FR-F1-02", "FR-F1-07", "指南 §6"]
+      "sources": [
+        "FR-F1-02",
+        "FR-F1-07",
+        "指南 §6"
+      ]
     }
   ],
   "nonBlockingSections": [
-    {"key": "SCOPE_AND_GRANULARITY", "titleInGuide": "标注对象、范围与颗粒度", "guideLocation": "§2", "note": "抽取范围与切割口径见 extraction-range.json / cut-structure.json"},
-    {"key": "APPROACH", "titleInGuide": "总体标注进路", "guideLocation": "§3", "note": "两步四步流程与 80% 一致性口径见 cut-consistency.json"},
-    {"key": "WORKED_EXAMPLE", "titleInGuide": "法律论证标注示例：文书一的标注全流程", "guideLocation": "§7", "note": "可作为解析与标注的回归样例"},
-    {"key": "PROCESS_AND_CONSISTENCY", "titleInGuide": "标注流程与一致性控制", "guideLocation": "§8", "note": "培训/试标/双人独立/冲突处理；系统侧落地见 platform/ 与 proposition/ 契约"}
+    {
+      "key": "SCOPE_AND_GRANULARITY",
+      "titleInGuide": "标注对象、范围与颗粒度",
+      "guideLocation": "§2",
+      "note": "抽取范围与切割口径见 extraction-range.json / cut-structure.json"
+    },
+    {
+      "key": "APPROACH",
+      "titleInGuide": "总体标注进路",
+      "guideLocation": "§3",
+      "note": "两步四步流程与 80% 一致性口径见 cut-consistency.json"
+    },
+    {
+      "key": "WORKED_EXAMPLE",
+      "titleInGuide": "法律论证标注示例：文书一的标注全流程",
+      "guideLocation": "§7",
+      "note": "可作为解析与标注的回归样例"
+    },
+    {
+      "key": "PROCESS_AND_CONSISTENCY",
+      "titleInGuide": "标注流程与一致性控制",
+      "guideLocation": "§8",
+      "note": "培训/试标/双人独立/冲突处理；系统侧落地见 platform/ 与 proposition/ 契约"
+    }
   ],
   "guideRevisionRecord": {
     "key": "gRev",
@@ -67,26 +114,120 @@
     },
     "immutability": "一次绑定生成版本记录（版本号 + 导入时间 + 指纹 + 修正清单）；任务期间不可删除；改名或新增子类须生成新版本记录（FR-F1-08、GR-4）。",
     "sharedByRounds": "命题轮与关系轮共用同一 gRev 绑定（SR-F1-05）。",
-    "sources": ["FR-F1-04", "FR-F1-05", "FR-F1-08", "SR-F1-05", "设计 表 6-2"]
+    "sources": [
+      "FR-F1-04",
+      "FR-F1-05",
+      "FR-F1-08",
+      "SR-F1-05",
+      "设计 表 6-2"
+    ]
   },
   "versionRules": [
-    {"id": "GV-01", "text": "版本号来源顺序：封面 → 页眉 → 文件名；三处都识别不到则要求创建者补录，否则不得绑定。", "sources": ["FR-F1-04", "SR-F1-04"]},
-    {"id": "GV-02", "text": "版本号已登记且文件指纹相同：可直接选用已有版本，拒绝同号覆盖（UC01 分支 3a）。", "sources": ["UC V1.1 UC01"]},
-    {"id": "GV-03", "text": "版本号已登记但文件指纹不同：要求选择「覆盖」或「另存为新版本」，默认另存为新版本。", "sources": ["SR-F1-03"]},
-    {"id": "GV-04", "text": "已开始的任务或已冻结的教学内容不随指南新版本自动升级：绑定在开始/首次开放时固定；未开始对象可选新版（BR02、FR-F1-08）。", "sources": ["BR02", "FR-F1-08", "UC V1.1 UC01"]},
-    {"id": "GV-05", "text": "版本号识别不到 / 缺字段 / 标签重复 / 含旧编码 GM-C 时，候选不登记并定位到具体字段或代码。", "sources": ["UC V1.1 UC01 分支 2a"]},
-    {"id": "GV-06", "text": "本系统基线版本：指南 v1.2 修订版（封面 v1.2）；旧版 PDF 废止，不再要求补录版本号（contracts/README.md D-03）。", "sources": ["contracts/README.md D-03"]}
+    {
+      "id": "GV-01",
+      "text": "版本号来源顺序：封面 → 页眉 → 文件名；三处都识别不到则要求创建者补录，否则不得绑定。",
+      "sources": [
+        "FR-F1-04",
+        "SR-F1-04"
+      ]
+    },
+    {
+      "id": "GV-02",
+      "text": "版本号已登记且文件指纹相同：可直接选用已有版本，拒绝同号覆盖（UC01 分支 3a）。",
+      "sources": [
+        "UC V1.1 UC01"
+      ]
+    },
+    {
+      "id": "GV-03",
+      "text": "版本号已登记但文件指纹不同：要求选择「覆盖」或「另存为新版本」，默认另存为新版本；选择前保持待确认绑定、不写入、原版本保留（SR-F1-03）。该版本已绑定（已投入任务/已固定）时不得覆盖，拒绝同号覆盖并只能另存为新版本（FR-F1-08、SR-F1-05、BR02；UC01 分支 3a）；未绑定待确认版本才可按选择覆盖。",
+      "sources": [
+        "SR-F1-03",
+        "FR-F1-08",
+        "SR-F1-05",
+        "BR02",
+        "UC V1.1 UC01 分支 3a"
+      ]
+    },
+    {
+      "id": "GV-04",
+      "text": "已开始的任务或已冻结的教学内容不随指南新版本自动升级：绑定在开始/首次开放时固定；未开始对象可选新版（BR02、FR-F1-08）。",
+      "sources": [
+        "BR02",
+        "FR-F1-08",
+        "UC V1.1 UC01"
+      ]
+    },
+    {
+      "id": "GV-05",
+      "text": "版本号识别不到 / 缺字段 / 标签重复 / 含旧编码 GM-C 时，候选不登记并定位到具体字段或代码。",
+      "sources": [
+        "UC V1.1 UC01 分支 2a"
+      ]
+    },
+    {
+      "id": "GV-06",
+      "text": "本系统基线版本：指南 v1.2 修订版（封面 v1.2）；旧版 PDF 废止，不再要求补录版本号（contracts/README.md D-03）。",
+      "sources": [
+        "contracts/README.md D-03"
+      ]
+    },
+    {
+      "id": "GV-07",
+      "text": "校验报告五类中仅语义冲突阻断绑定；编码冲突（如「合同及合同解释」归入一般规范判断）只作报告标记、推荐 SM-C 并等待创建者确认（待确认绑定），不自动改写指南内容（FR-F1-05、FR-F1-06、SR-F1-04）。",
+      "sources": [
+        "FR-F1-05",
+        "FR-F1-06",
+        "SR-F1-04"
+      ]
+    }
   ],
   "validationReport": {
     "categories": [
-      {"code": "CONSISTENT", "nameZh": "一致", "blocking": false},
-      {"code": "MISSING", "nameZh": "缺失", "blocking": false, "note": "缺定义的条目记入报告但不阻断绑定（FR-F1-02）；关系类型或图示符号缺任一 → 视为解析不完整，阻断绑定（FR-F1-07）"},
-      {"code": "EXTRA", "nameZh": "多余", "blocking": false},
-      {"code": "CODE_CONFLICT", "nameZh": "编码冲突", "blocking": false, "note": "例：指南把「合同及合同解释」归入 GM 类 → 报告标注应为 SM-C 而非 GM 类，只推荐、不自动改写指南内容（FR-F1-06、SR-F1-04）"},
-      {"code": "SEMANTIC_CONFLICT", "nameZh": "语义冲突", "blocking": true, "note": "语义冲突必须阻断绑定；其余四类允许人工确认后继续（FR-F1-05）"}
+      {
+        "code": "CONSISTENT",
+        "nameZh": "一致",
+        "blocking": false
+      },
+      {
+        "code": "MISSING",
+        "nameZh": "缺失",
+        "blocking": false,
+        "note": "缺定义的条目记入报告但不阻断绑定（FR-F1-02）；关系类型或图示符号缺任一 → 视为解析不完整，阻断绑定（FR-F1-07）"
+      },
+      {
+        "code": "EXTRA",
+        "nameZh": "多余",
+        "blocking": false
+      },
+      {
+        "code": "CODE_CONFLICT",
+        "nameZh": "编码冲突",
+        "blocking": false,
+        "note": "例：指南把「合同及合同解释」归入 GM 类 → 报告标注应为 SM-C 而非 GM 类，只推荐、不自动改写指南内容（FR-F1-06、SR-F1-04）"
+      },
+      {
+        "code": "SEMANTIC_CONFLICT",
+        "nameZh": "语义冲突",
+        "blocking": true,
+        "note": "语义冲突必须阻断绑定；其余四类允许人工确认后继续（FR-F1-05）"
+      }
     ],
-    "reportFields": ["category", "code", "location（章节/表/行或原文定位）", "message", "suggestedFix", "blocking"],
+    "reportFields": [
+      "category",
+      "code",
+      "location（章节/表/行或原文定位）",
+      "message",
+      "suggestedFix",
+      "blocking",
+      "bindingState（PENDING_CONFIRMATION | BOUND；编码冲突/缺失待确认时为 PENDING_CONFIRMATION）"
+    ],
     "bindingRule": "创建者逐页核对并确认后才能绑定：写入指南版本记录（版本号 + 导入时间 + 文件指纹 + 修正清单）并写入任务（SR-F1-05、FR-F1-08）。",
-    "sources": ["FR-F1-05", "FR-F1-06", "FR-F1-07", "SR-F1-04"]
+    "sources": [
+      "FR-F1-05",
+      "FR-F1-06",
+      "FR-F1-07",
+      "SR-F1-04"
+    ]
   }
 }

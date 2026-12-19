@@ -1,10 +1,10 @@
 {
   "contract": "input",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "乙（徐凡）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
-  "note": "输入域负向用例（机读）。字段/操作数本身不合法用 422 INVALID_OPERAND；字段合法但业务/领域规则校验不通过用 422 VALIDATION_FAILED（平台 errors.json，2026-12-18 按 I-05 补充）。路径按 /api/v1/annotation 前缀。",
+  "updatedAt": "2026-12-19",
+  "note": "输入域负向/护栏用例（机读，v1.1 共 18 条）。字段/操作数本身不合法用 422 INVALID_OPERAND；字段合法但业务/领域规则校验不通过用 422 VALIDATION_FAILED（平台 errors.json，2026-12-18 按 I-05 补充）；编码冲突等可人工确认的提示不是阻断（NC-IN-04，SR-F1-04 / FR-F1-05）。路径按 /api/v1/annotation 前缀。",
   "cases": [
     {
       "id": "NC-IN-01",
@@ -78,7 +78,7 @@
     },
     {
       "id": "NC-IN-04",
-      "title": "指南把「合同及合同解释」归入一般规范判断（编码冲突 / 语义冲突）",
+      "title": "指南把「合同及合同解释」归入一般规范判断（编码冲突：待创建者确认，不阻断）",
       "given": {
         "actorRoles": [
           "TASK_CREATOR"
@@ -90,17 +90,20 @@
         "path": "/guides/import"
       },
       "expect": {
-        "httpStatus": 422,
-        "errorCode": "VALIDATION_FAILED",
-        "reportMustShow": "应为 SM-C 而非 GM 类；只推荐不自动改写指南内容",
-        "bindingBlocked": true,
-        "persisted": false
+        "httpStatus": 200,
+        "reportCategory": "CODE_CONFLICT",
+        "reportMustShow": "应为 SM-C 而非 GM 类；只推荐、不自动改写指南内容",
+        "bindingBlocked": false,
+        "bindingState": "PENDING_CONFIRMATION",
+        "requiresCreatorConfirmation": true,
+        "autoRewriteGuide": false,
+        "persisted": true
       },
-      "basis": "FR-F1-05/06：编码冲突可确认继续，语义冲突必须阻断绑定；本用例按阻断处理",
+      "basis": "SR-F1-04：解析发现「合同及合同解释」被归入一般规范判断时，在校验报告中标记为编码冲突，推荐修正为 SM-C，等待创建者确认（待确认绑定）；FR-F1-05：语义冲突才必须阻断绑定，编码冲突等其余四类允许人工确认后继续；FR-F1-06：只推荐不自动改写。v1 误按语义冲突阻断，v1.1 按 SR-F1-04 修正。",
       "sources": [
+        "SR-F1-04",
         "FR-F1-05",
-        "FR-F1-06",
-        "SR-F1-04"
+        "FR-F1-06"
       ]
     },
     {
@@ -153,7 +156,7 @@
     },
     {
       "id": "NC-IN-07",
-      "title": "重复版本号且文件指纹不同（拒绝同号覆盖）",
+      "title": "重复版本号且文件指纹不同，未选择覆盖或另存（默认另存，待确认绑定）",
       "given": {
         "actorRoles": [
           "TASK_CREATOR"
@@ -168,16 +171,22 @@
       "expect": {
         "httpStatus": 422,
         "errorCode": "VALIDATION_FAILED",
+        "detailsReason": "GUIDE_VERSION_DUPLICATE",
         "mustOffer": [
           "覆盖",
           "另存为新版本（默认）"
         ],
+        "defaultAction": "SAVE_AS_NEW",
+        "bindingState": "PENDING_CONFIRMATION",
+        "existingVersionKept": true,
         "persisted": false
       },
-      "basis": "设计未给通用冲突码，v1 复用 INVALID_OPERAND + details.reason",
+      "basis": "SR-F1-03：版本号与已有版本重名但指纹不同，要求选择「覆盖」或「另存为新版本」、默认另存、待确认绑定（未选择前不写入、原版本保留）；FR-F1-08：版本记录只追加、任务期间不可删除；UC V1.1 UC01 分支 3a「拒绝同号覆盖」收窄为已绑定版本不得覆盖（见 NC-IN-18）。v1 的 basis 误写 INVALID_OPERAND，v1.1 统一为 VALIDATION_FAILED。",
       "sources": [
         "SR-F1-03",
-        "UC V1.1 UC01 分支 3a"
+        "FR-F1-08",
+        "UC V1.1 UC01 分支 3a",
+        "contracts/platform/errors.json"
       ]
     },
     {
@@ -420,6 +429,40 @@
       "sources": [
         "UC V1.1 UC03 前置条件",
         "contracts/platform/permissions.json"
+      ]
+    },
+    {
+      "id": "NC-IN-18",
+      "title": "已绑定指南版本被同号覆盖（即使文件指纹不同且创建者选择覆盖）",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "existingRevision": "gRev-v1.2",
+        "revisionState": "BOUND",
+        "boundTo": "t_2026_001",
+        "fingerprintSame": false,
+        "overwriteConfirmed": true
+      },
+      "when": {
+        "method": "POST",
+        "path": "/guides/import"
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "existingVersionKept": true,
+        "mustOffer": [
+          "另存为新版本"
+        ],
+        "persisted": false
+      },
+      "basis": "FR-F1-08 任务期间版本记录不可删除；SR-F1-05 已绑定指南写入任务并在任务开始/首次开放时固定；BR02 已开始对象不随指南新版本自动升级；UC V1.1 UC01 分支 3a 拒绝同号覆盖。仅未绑定的待确认版本可按 NC-IN-07 选择覆盖。",
+      "sources": [
+        "FR-F1-08",
+        "SR-F1-05",
+        "BR02",
+        "UC V1.1 UC01 分支 3a"
       ]
     }
   ]

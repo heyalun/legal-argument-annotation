@@ -1,15 +1,16 @@
 {
   "contract": "input",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "乙（徐凡）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "指南 v1.2 修订版 §2.1–2.2、§2.2.2 表 1–3",
     "SRS v4.0 FR-F1-09~FR-F1-12、SR-F1-06~SR-F1-08",
     "SRS v4.0 CR-10、IF-SW-02、PR-03、PR-07",
     "设计 V5.0 §3.1.1、表 6-2 Document / DocumentRevision",
-    "UC V1.1 UC02、§2.1、BR03"
+    "UC V1.1 UC02、§2.1、BR03",
+    "设计 V5.0 §6.7.3、§6.6.3（重复导入以案号处理、交换合同含案号）；relation-render render-input.schema.json / export-spec.json（caseNo 必填）"
   ],
   "documentTypes": [
     {
@@ -19,11 +20,18 @@
       "reasoningRange": {
         "start": "正文部分「本院认为」之后（「本院认为」及其后的逗号/冒号不计入；指南文书一 P1 自「依法成立的合同」起）",
         "end": "「判决如下」所在句子之前（不含该句；指南文书一 P13「本院不予支持。」为最后一段）",
-        "anchors": {"startAnchor": "本院认为", "endAnchor": "判决如下"},
+        "anchors": {
+          "startAnchor": "本院认为",
+          "endAnchor": "判决如下"
+        },
         "anchorNote": "「判决如下：」属判决书样式固定用语；定位到含该词的句子时，取其句首之前为结束边界。"
       },
       "outsideRange": "首部（标题、案号、当事人、案件概述）、事实认定部分、尾部（诉讼费用、署名、日期）只读，不参与标注（FR-F1-12）。",
-      "sources": ["指南 §2.2.1", "FR-F1-09", "FR-F1-12"]
+      "sources": [
+        "指南 §2.2.1",
+        "FR-F1-09",
+        "FR-F1-12"
+      ]
     },
     {
       "code": "GUIDANCE_CASE",
@@ -32,10 +40,15 @@
       "reasoningRange": {
         "start": "「裁判理由」标题之后正文起（文书二自「法院生效裁判认为：」起）",
         "end": "「裁判理由」章节末（下一章节如「裁判要旨」等之前）",
-        "anchors": {"sectionHeading": "裁判理由"}
+        "anchors": {
+          "sectionHeading": "裁判理由"
+        }
       },
       "outsideRange": "关键词、裁判要点、相关法条、基本案情、裁判结果、裁判要旨、关联索引只读。",
-      "sources": ["指南 §2.2.1", "FR-F1-09"]
+      "sources": [
+        "指南 §2.2.1",
+        "FR-F1-09"
+      ]
     },
     {
       "code": "REFERENCE_CASE",
@@ -44,87 +57,308 @@
       "reasoningRange": {
         "start": "「裁判理由」标题之后正文起（文书三自「本案的争议焦点是：」起）",
         "end": "「裁判理由」章节末（「裁判要旨」之前）",
-        "anchors": {"sectionHeading": "裁判理由"}
+        "anchors": {
+          "sectionHeading": "裁判理由"
+        }
       },
       "outsideRange": "关键词、基本案情、裁判结果、裁判要旨、关联索引只读。",
-      "sources": ["指南 §2.2.1", "FR-F1-09"]
+      "sources": [
+        "指南 §2.2.1",
+        "FR-F1-09"
+      ]
     }
   ],
   "boundaryRules": [
     {
       "id": "BR-EX-01",
       "text": "结构标题未找到或存在多个候选区间：提示「自动定位失败」并进入人工框选；多候选时列出候选区间与字数供选择。",
-      "sources": ["FR-F1-09", "SR-F1-07"]
+      "sources": [
+        "FR-F1-09",
+        "SR-F1-07"
+      ]
     },
     {
       "id": "BR-EX-02",
       "text": "自动抽取/规则识别的结果须由操作者确认，不把自动提取当作已正确；确认后才固定裁判理由原文。",
-      "sources": ["UC V1.1 UC02 步骤 2–3"]
+      "sources": [
+        "UC V1.1 UC02 步骤 2–3"
+      ]
     },
     {
       "id": "BR-EX-03",
       "text": "范围无效或裁判理由为空：保留候选、定位缺项，不产生可用新案例。",
-      "sources": ["UC V1.1 UC02 分支 2a"]
+      "sources": [
+        "UC V1.1 UC02 分支 2a"
+      ]
     },
     {
       "id": "BR-EX-04",
       "text": "边界调整须重算段落编号与字符索引并留痕；基于旧边界的下游标注失效，须二次确认（生成新 dRev）。",
-      "sources": ["FR-F1-10", "设计 V5.0 §3.1.1"]
+      "sources": [
+        "FR-F1-10",
+        "设计 V5.0 §3.1.1"
+      ]
     },
     {
       "id": "BR-EX-05",
       "text": "原文保留原始标点、引号形式与全半角，不自动规范化；抽取结果与原文逐字一致（除页眉页脚与页码）。",
-      "sources": ["CR-10", "IF-SW-02"]
+      "sources": [
+        "CR-10",
+        "IF-SW-02"
+      ]
     }
   ],
   "formatsAndLimits": {
-    "documentFormats": ["PDF（含文本层）", "DOCX", "TXT"],
-    "rejectUnsupported": {"httpStatus": 422, "errorCode": "FORMAT_UNSUPPORTED"},
+    "documentFormats": [
+      "PDF（含文本层）",
+      "DOCX",
+      "TXT"
+    ],
+    "rejectUnsupported": {
+      "httpStatus": 422,
+      "errorCode": "FORMAT_UNSUPPORTED"
+    },
     "maxFilesPerBatch": 50,
     "maxPagesPerDocument": 50,
     "reasoningLengthCapacity": "单份裁判理由 2~10 页；超容量边界须明确提示而非静默降级（PR-07）",
     "pasteOrSelectExisting": "支持粘贴原文或选用已有案例（UC02 步骤 1）",
-    "sources": ["FR-F1-09", "SR-F1-06", "PR-03", "PR-07", "UC V1.1 UC02"]
+    "sources": [
+      "FR-F1-09",
+      "SR-F1-06",
+      "PR-03",
+      "PR-07",
+      "UC V1.1 UC02"
+    ]
   },
   "indexRules": {
     "coordinates": "UTF-16 代码单元、0 起始、左闭右开 [start16, end16)，不得截断代理对（UC V1.1 §2.1；设计 §6.6.3）",
     "paragraphNumbering": "固定原文按段落编号；段落编号在边界调整后重算并留痕（FR-F1-10）",
-    "dedup": "案号作为文书业务主键且必须唯一；重复导入提示跳过／覆盖／另存为新版本（FR-F1-11、SR-F1-08）；默认另存为新版本（契约约定，与指南版本重名默认另存一致）",
+    "dedup": "业务主键为 caseNo（字符串，≤100 字符，全局唯一）：普通判决书取判决书首部案号；指导性案例取指导案例编号（如「指导案例1号」）；参考案例取人民法院案例库入库编号（如 2025-07-2-111-002）。重复导入同一 caseNo：同内容可选用已有版本／跳过；不同内容提示跳过／覆盖／另存为新版本，默认另存为新版本（FR-F1-11、SR-F1-08；默认另存为契约约定）。详见 caseNoPolicy。",
     "effectiveVersion": "同一文书在任务期内只保留一个生效版本；历史版本可查看但不可标注；标注与图示只作用于裁判理由部分（FR-F1-12）",
     "dRev": "DocumentRevision：含 docId、原文哈希、段落表、说理区间与来源元数据；生效指针关联同 docId；范围变动生成新 dRev 并使旧索引下游标注进入受保护的历史（设计 表 6-2、§3.1.1）"
   },
   "metadata": {
-    "note": "来源：指南 §2.2.2 表 1–3；SRS FR-F1-11 要求至少抽取并保存案号、案由、审理法院、审级、裁判日期五项（下表标 MANDATORY）。指南表 1 另含法院层级、案件性质、裁判结果类型三项，本契约按指南全量采集（差异登记为 I-04）。",
+    "note": "来源：指南 §2.2.2 表 1–3；SRS FR-F1-11 要求至少抽取并保存案号、案由、审理法院、审级、裁判日期五项（下表标 required）。v1.1 按文书类型分别确定必填项与业务主键 caseNo（I-04）：普通判决书按指南表 1 全量采集（FR-F1-11 五项必填 + 法院层级/案件性质/裁判结果类型可选）；指导性案例按表 2 采集并补 caseNo = 指导案例编号；参考案例按表 3 采集并以入库编号作为 caseNo。caseNo 三类均必填，供下游渲染与导出直接使用。",
     "ORDINARY_JUDGMENT": [
-      {"key": "caseNo", "nameZh": "案号", "required": true, "example": "(2023)苏0106民初18909号", "constraint": "业务主键，唯一"},
-      {"key": "court", "nameZh": "裁判法院", "required": true, "example": "江苏省南京市鼓楼区人民法院"},
-      {"key": "courtLevel", "nameZh": "法院层级", "required": false, "enum": ["基层", "中级", "高级", "最高"], "example": "基层法院"},
-      {"key": "trialLevel", "nameZh": "审级", "required": true, "enum": ["一审", "二审", "再审"], "example": "一审"},
-      {"key": "judgmentDate", "nameZh": "裁判日期", "required": true, "example": "2023年12月28日"},
-      {"key": "caseNature", "nameZh": "案件性质", "required": false, "enum": ["民事", "刑事", "行政", "执行"], "example": "民事"},
-      {"key": "causeOfAction", "nameZh": "案由", "required": true, "example": "劳务合同纠纷"},
-      {"key": "resultType", "nameZh": "裁判结果类型", "required": false, "enum": ["全部支持", "部分支持", "驳回"], "example": "部分支持"}
+      {
+        "key": "caseNo",
+        "nameZh": "案号",
+        "required": true,
+        "example": "(2023)苏0106民初18909号",
+        "source": "判决书首部载明的案号（指南表 1）",
+        "constraint": "业务主键，全局唯一；非空，≤100 字符"
+      },
+      {
+        "key": "court",
+        "nameZh": "裁判法院",
+        "required": true,
+        "example": "江苏省南京市鼓楼区人民法院",
+        "source": "指南表 1"
+      },
+      {
+        "key": "trialLevel",
+        "nameZh": "审级",
+        "required": true,
+        "enum": [
+          "一审",
+          "二审",
+          "再审"
+        ],
+        "example": "一审",
+        "source": "FR-F1-11"
+      },
+      {
+        "key": "judgmentDate",
+        "nameZh": "裁判日期",
+        "required": true,
+        "example": "2023年12月28日",
+        "source": "FR-F1-11"
+      },
+      {
+        "key": "causeOfAction",
+        "nameZh": "案由",
+        "required": true,
+        "example": "劳务合同纠纷",
+        "source": "FR-F1-11"
+      },
+      {
+        "key": "courtLevel",
+        "nameZh": "法院层级",
+        "required": false,
+        "enum": [
+          "基层",
+          "中级",
+          "高级",
+          "最高"
+        ],
+        "example": "基层法院",
+        "source": "指南表 1"
+      },
+      {
+        "key": "caseNature",
+        "nameZh": "案件性质",
+        "required": false,
+        "enum": [
+          "民事",
+          "刑事",
+          "行政",
+          "执行"
+        ],
+        "example": "民事",
+        "source": "指南表 1"
+      },
+      {
+        "key": "resultType",
+        "nameZh": "裁判结果类型",
+        "required": false,
+        "enum": [
+          "全部支持",
+          "部分支持",
+          "驳回"
+        ],
+        "example": "部分支持",
+        "source": "指南表 1"
+      }
     ],
     "GUIDANCE_CASE": [
-      {"key": "caseType", "nameZh": "案例类型", "required": true, "enum": ["指导性案例", "参考案例"]},
-      {"key": "caseName", "nameZh": "案件名称", "required": true},
-      {"key": "publishDate", "nameZh": "发布时间", "required": false, "example": "2011年12月20日"},
-      {"key": "caseDomain", "nameZh": "案件类型", "required": false, "enum": ["民事", "刑事", "行政", "执行"]},
-      {"key": "relatedStatutes", "nameZh": "相关法条", "required": false},
-      {"key": "judgmentPoints", "nameZh": "裁判要点", "required": false}
+      {
+        "key": "caseNo",
+        "nameZh": "案例编号（业务主键）",
+        "required": true,
+        "example": "指导案例1号",
+        "source": "最高人民法院指导性案例发布编号（人民法院案例库/发布目录）；文书页眉或标题载明时取原文，未载明时由操作者补录",
+        "constraint": "业务主键，全局唯一；非空，≤100 字符；不得以案件名称代替或留空"
+      },
+      {
+        "key": "caseType",
+        "nameZh": "案例类型",
+        "required": true,
+        "enum": [
+          "指导性案例",
+          "参考案例"
+        ],
+        "example": "指导性案例",
+        "source": "指南表 2"
+      },
+      {
+        "key": "caseName",
+        "nameZh": "案件名称",
+        "required": true,
+        "example": "上海中原物业顾问有限公司诉陶德华居间合同纠纷案",
+        "source": "指南表 2"
+      },
+      {
+        "key": "publishDate",
+        "nameZh": "发布时间",
+        "required": false,
+        "example": "2011年12月20日",
+        "source": "指南表 2"
+      },
+      {
+        "key": "caseDomain",
+        "nameZh": "案件类型",
+        "required": false,
+        "enum": [
+          "民事",
+          "刑事",
+          "行政",
+          "执行"
+        ],
+        "example": "民事",
+        "source": "指南表 2"
+      },
+      {
+        "key": "relatedStatutes",
+        "nameZh": "相关法条",
+        "required": false,
+        "source": "指南表 2"
+      },
+      {
+        "key": "judgmentPoints",
+        "nameZh": "裁判要点",
+        "required": false,
+        "source": "指南表 2"
+      }
     ],
     "REFERENCE_CASE": [
-      {"key": "caseType", "nameZh": "案例类型", "required": true, "enum": ["指导性案例", "参考案例"]},
-      {"key": "caseName", "nameZh": "案件名称", "required": true},
-      {"key": "databaseNo", "nameZh": "入库编号", "required": false, "example": "2025-07-2-111-002"},
-      {"key": "caseDomain", "nameZh": "案件类型", "required": false, "enum": ["民事", "刑事", "行政", "执行"]},
-      {"key": "relatedStatutes", "nameZh": "相关法条", "required": false},
-      {"key": "judgmentGist", "nameZh": "裁判要旨", "required": false}
+      {
+        "key": "caseNo",
+        "nameZh": "入库编号（业务主键）",
+        "required": true,
+        "example": "2025-07-2-111-002",
+        "source": "人民法院案例库入库编号（指南表 3「入库编号」）",
+        "constraint": "业务主键，全局唯一；非空，≤100 字符；该编号即参考案例的案号字段"
+      },
+      {
+        "key": "caseType",
+        "nameZh": "案例类型",
+        "required": true,
+        "enum": [
+          "指导性案例",
+          "参考案例"
+        ],
+        "example": "参考案例",
+        "source": "指南表 3"
+      },
+      {
+        "key": "caseName",
+        "nameZh": "案件名称",
+        "required": true,
+        "example": "华阴市某股份经济合作社诉华阴市某综合市场管理服务中心租赁合同纠纷案",
+        "source": "指南表 3"
+      },
+      {
+        "key": "caseDomain",
+        "nameZh": "案件类型",
+        "required": false,
+        "enum": [
+          "民事",
+          "刑事",
+          "行政",
+          "执行"
+        ],
+        "example": "民事",
+        "source": "指南表 3"
+      },
+      {
+        "key": "relatedStatutes",
+        "nameZh": "相关法条",
+        "required": false,
+        "source": "指南表 3"
+      },
+      {
+        "key": "judgmentGist",
+        "nameZh": "裁判要旨",
+        "required": false,
+        "source": "指南表 3"
+      }
     ]
   },
   "initialCut": {
     "description": "确认固定裁判理由原文时，系统同时生成无标签的初始切割单元（U 单元，仅边界、逐字文本与单元号）供标注员在个人切割版上校正；不产生任何 P、标签或关系。",
     "rule": "初始 U 单元按「句号 + 分号」初切生成，双引号内部不切；过渡语词并入其后第一单元不单独切出；再按 cut-structure.json 的规则由标注员个人校正。",
-    "sources": ["UC V1.1 UC02 步骤 3、5.4 UC05", "指南 §2.3", "设计 V5.0 §3.1.2"]
+    "sources": [
+      "UC V1.1 UC02 步骤 3、5.4 UC05",
+      "指南 §2.3",
+      "设计 V5.0 §3.1.2"
+    ]
+  },
+  "caseNoPolicy": {
+    "requirement": "三类文书的 caseNo 均必填、非空、字符串 ≤100 字符，为文书业务主键并全局唯一；下游 relation-render/render-input.schema.json（caseNo minLength 1、maxLength 100）与 export-spec.json（元信息头 caseNo、文件名 {案号}）直接引用同一字段（FR-F1-11、FR-F8-12、FR-F8-15、设计 §6.6.3）。",
+    "byType": {
+      "ORDINARY_JUDGMENT": "判决书首部载明的案号，如 (2023)苏0106民初18909号（指南表 1）",
+      "GUIDANCE_CASE": "最高人民法院指导性案例编号，如 指导案例1号（人民法院案例库/发布目录）；指南表 2 无案号字段，原文未载明时由操作者补录",
+      "REFERENCE_CASE": "人民法院案例库入库编号，如 2025-07-2-111-002（指南表 3 入库编号）；v1 字段 databaseNo 自 v1.1 起统一为 caseNo，不再单列"
+    },
+    "missing": "应载明而未载明且未补录时，按 422 VALIDATION_FAILED 拒绝确认固定原文（不产生可用案例，同 UC02 分支 2a 处置）。",
+    "dedup": "同一 caseNo 重复导入：同内容可选用已有版本／跳过；不同内容提示跳过／覆盖／另存为新版本（默认另存）（FR-F1-11、SR-F1-08）。跨类型不做去重合并（编号体系不同）。",
+    "sources": [
+      "FR-F1-11",
+      "SR-F1-08",
+      "指南 §2.2.2 表 1–3",
+      "设计 §6.7.3",
+      "relation-render/render-input.schema.json",
+      "relation-render/export-spec.json"
+    ]
   }
 }

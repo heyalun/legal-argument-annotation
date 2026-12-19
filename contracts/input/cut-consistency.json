@@ -1,19 +1,33 @@
 {
   "contract": "input",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "乙（徐凡）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "设计 V5.0 §7.1 切割匹配及差异统计、§7.2.2 计数样例、§7.4.1",
     "指南 v1.2 修订版 §3 步骤一（双人 80% 与四项原则）",
-    "SRS v4.0 FR-F2-05、FR-F3-07~FR-F3-12、Q7、Q8"
+    "SRS v4.0 FR-F2-05、FR-F3-07~FR-F3-12、Q7、Q8",
+    "设计 V5.0 §3.2、§10.4.2（本版用 SRS 差异率执行配置阈值，指南口径作为人工核对证据）"
   ],
   "scopeNote": "本文件只定义切割（颗粒度）一致性口径：SRS 差异率阈值 + 指南双人 80% 一致率两项并行留存（设计 §7.1）。命题一致率 / 关系一致率 / 教学一致率（6:4 等）归 proposition/ 契约，不在此处。",
   "parameters": {
-    "toleranceChars": {"default": 2, "unit": "UTF-16 代码单元", "meaning": "切点配对容差 ±2 代码单元（Q7、FR-F3-07）"},
-    "diffThreshold": {"default": 0.10, "min": 0.05, "max": 0.30, "meaning": "SRS 差异率阈值，默认 ≤10%，任务可配 5%~30%（FR-F2-05、设计 §7.1）"},
-    "guideTwoPersonConsistency": {"threshold": 0.80, "meaning": "两人时另列指南一致率 = 2×匹配数/(a+b)，>80% 后由裁定者按四项原则确定统一切割版（指南 §3 步骤一、设计 §7.1）"},
+    "toleranceChars": {
+      "default": 2,
+      "unit": "UTF-16 代码单元",
+      "meaning": "切点配对容差 ±2 代码单元（Q7、FR-F3-07）"
+    },
+    "diffThreshold": {
+      "default": 0.1,
+      "min": 0.05,
+      "max": 0.3,
+      "meaning": "SRS 差异率阈值，默认 ≤10%，任务可配 5%~30%（FR-F2-05、设计 §7.1）"
+    },
+    "guideTwoPersonConsistency": {
+      "threshold": 0.8,
+      "formula": "2×匹配数/(a+b)，两人时另列",
+      "meaning": "指南双人一致率超过 80% 时，触发裁定者按四项原则（一致遵循 / 不一致择一 / 遗漏补充 / 明显违背纠正）确定统一切割版；该口径仅作人工核对证据，不单独作为放行或阻断依据（指南 §3 步骤一、设计 §7.1、§10.4.2）"
+    },
     "exclusions": "比对前排除文本首尾固定边界（裁判理由首尾端点为固定边界，不参与切点匹配，设计 §7.1）"
   },
   "algorithm": [
@@ -21,80 +35,177 @@
       "step": 1,
       "nameZh": "投影到同一字符轴",
       "detail": "取各有效切割版的内部切点（单元之间的边界），投影到同一 dRev 的 UTF-16 坐标轴；去除文本首尾固定边界。",
-      "sources": ["设计 §7.1", "FR-F3-07"]
+      "sources": [
+        "设计 §7.1",
+        "FR-F3-07"
+      ]
     },
     {
       "step": 2,
       "nameZh": "容差内有序一对一匹配",
       "detail": "各对切点在 ±2 代码单元内做有序一对一匹配（动态规划 O(a×b)）：优先最大匹配数，其次最小总偏移，最后按位置定序；一个切点最多参与一对匹配。超容差及单边切点保留双方位置与原文。",
-      "sources": ["设计 §7.1", "设计 §7.4.1"]
+      "sources": [
+        "设计 §7.1",
+        "设计 §7.4.1"
+      ]
     },
     {
       "step": 3,
       "nameZh": "差异分类",
       "detail": "按三类差异归类并落明细，且写明涉及标注员、字符区间、原文片段。",
       "classes": [
-        {"code": "SINGLE_SIDED_CUT", "nameZh": "单边切点", "meaning": "仅一方存在、另一方无容差内配对切点"},
-        {"code": "OFFSET_EXCEEDS_TOLERANCE", "nameZh": "位置偏移超容差", "meaning": "双方有对应切点但偏移超过 ±2 代码单元"},
-        {"code": "CROSS_PARAGRAPH_MISMATCH", "nameZh": "跨段要素的有无", "meaning": "跨段要素一方有、另一方无"}
+        {
+          "code": "SINGLE_SIDED_CUT",
+          "nameZh": "单边切点",
+          "meaning": "仅一方存在、另一方无容差内配对切点"
+        },
+        {
+          "code": "OFFSET_EXCEEDS_TOLERANCE",
+          "nameZh": "位置偏移超容差",
+          "meaning": "双方有对应切点但偏移超过 ±2 代码单元"
+        },
+        {
+          "code": "CROSS_PARAGRAPH_MISMATCH",
+          "nameZh": "跨段要素的有无",
+          "meaning": "跨段要素一方有、另一方无"
+        }
       ],
-      "sources": ["FR-F3-07"]
+      "sources": [
+        "FR-F3-07"
+      ]
     },
     {
       "step": 4,
       "nameZh": "计算差异率与指南一致率",
       "detail": "差异边界数 d = 各有效配对未匹配切点计数的平均；分母 m = 各版内部切点数（去首尾固定边界后）的中位数；差异率 = d / m，可大于 100%。两人时另列指南一致率 = 2 × 匹配数 / (a + b)，其中 a、b 为两版切点数。",
-      "sources": ["设计 §7.1", "FR-F3-08", "Q8"]
+      "sources": [
+        "设计 §7.1",
+        "FR-F3-08",
+        "Q8"
+      ]
     },
     {
       "step": 5,
       "nameZh": "与阈值比较并出口",
       "detail": "见 outcomes。多轮重切须保留每轮报告以查看收敛过程（FR-F3-12）。",
-      "sources": ["FR-F3-09", "FR-F3-10", "FR-F3-12"]
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-10",
+        "FR-F3-12"
+      ]
     }
   ],
   "outcomes": [
     {
       "code": "PASS",
       "nameZh": "通过",
-      "when": "差异率 ≤ 任务阈值；或仅一份有效切割（直接判定通过，报告标注「单份，无一致性数据」）",
-      "effect": "保存统一切割版与校验依据，工作项进入待要素标注（platform states.json T03）",
-      "sources": ["FR-F3-09", "FR-F3-11"]
+      "when": "SRS 差异率 ≤ 任务阈值（含 0）；或仅一份有效切割（直接判定通过，报告标注「单份，无一致性数据」）",
+      "effect": "保存统一切割版与校验依据，工作项进入待要素标注（platform states.json T03）。差异为 0 时统一版即该版；存在差异时须由裁定者确定统一切割版（记 unifiedBy、principlesApplied、逐差异取舍）后方可进入待要素标注，不得直接取某份个人版",
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-11",
+        "设计 §3.2",
+        "设计 §10.4.2"
+      ]
     },
     {
       "code": "FAIL_ALIGNING",
       "nameZh": "不通过 → 切割待对齐",
-      "when": "差异率 > 任务阈值；或存在多份切割而中位分母 m = 0（多份 m=0 自动校验不通过，需核对切割或进入人工争议）",
-      "effect": "置切割待对齐并列出逐处差异；标注员可重切后再校验（platform states.json T04），不阻断数据保存",
-      "sources": ["FR-F3-09", "FR-F3-12", "设计 §7.1", "FR-F3-11 语义"]
+      "when": "SRS 差异率 > 任务阈值（无论指南双人一致率是否 > 80%）；或存在多份切割而中位分母 m = 0（多份 m=0 自动校验不通过，需核对切割或进入人工争议）",
+      "effect": "置切割待对齐并列出逐处差异（FR-F3-09），不阻断数据保存，只阻断进入下一环节；标注员可重切后再校验（platform states.json T04）。若指南一致率 > 80%，裁定者按四项原则给出的统一版仅作对齐/重切基准，不得直接放行，须重切后差异率 ≤ 阈值再校验（或按 PROPORTION_DISPUTE 升级）",
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-12",
+        "设计 §7.1",
+        "设计 §10.4.2"
+      ]
     },
     {
       "code": "PROPORTION_DISPUTE",
       "nameZh": "颗粒度争议",
-      "when": "差异率超标且多轮重切仍未收敛",
+      "when": "SRS 差异率超标且多轮重切仍未收敛",
       "effect": "升级为「颗粒度争议」，转由命题裁定者确定基准切割，不得无限循环",
-      "sources": ["FR-F3-10"]
+      "sources": [
+        "FR-F3-10"
+      ]
     },
     {
       "code": "UNIFIED_BY_ADJUDICATOR",
-      "nameZh": "裁定者确定统一切割版",
-      "when": "双人一致性超过 80% 后，由裁定者按四项原则定统一版（一致遵循 / 不一致择一 / 遗漏补充 / 明显违背纠正）",
-      "effect": "生成 UNIFIED 切割版，进入要素标注；SRS 差异率指标与指南 80% 指标并行留存、分别显示",
-      "sources": ["指南 §3 步骤一", "设计 §7.1"]
+      "nameZh": "裁定者确定统一切割版（人工核对动作，非放行出口）",
+      "when": "两人切割且指南一致率 > 0.80；或存在差异时裁定者按四项原则确定统一版",
+      "effect": "按四项原则生成 UNIFIED 切割版并记录统一依据；统一版是统一切割版的来源，本身不改变 SRS 差异率判定：差异率 ≤ 阈值才可 PASS 进入要素标注；差异率 > 阈值仍为 FAIL_ALIGNING，统一版只作对齐/重切基准。两项指标并行留存、分别显示",
+      "sources": [
+        "指南 §3 步骤一",
+        "设计 §7.1",
+        "设计 §10.4.2"
+      ]
     }
   ],
   "singleResultRule": "只有一份合法切割结果时不做比对，直接判定通过并在报告中标注「单份，无一致性数据」；基准边界数为 0（m = 0）时判定失败并提示先完成切割。",
-  "reportFields": ["participants（标注员、提交 ID、版次）", "dRev", "gRev", "toleranceChars", "threshold", "pairwiseMatches[]", "differences[]（类别、双方坐标、原文片段、涉及标注员）", "diffBoundaryCount d", "medianBoundaryCount m", "diffRate", "guideConsistency（两人时）", "outcome", "algorithmVersion"],
+  "reportFields": [
+    "participants（标注员、提交 ID、版次）",
+    "dRev",
+    "gRev",
+    "toleranceChars",
+    "threshold",
+    "pairwiseMatches[]",
+    "differences[]（类别、双方坐标、原文片段、涉及标注员）",
+    "diffBoundaryCount d",
+    "medianBoundaryCount m",
+    "diffRate",
+    "guideConsistency（两人时）",
+    "outcome",
+    "algorithmVersion",
+    "guideConsistencyGate（仅记录：>0.80 为 true，不参与放行判定）"
+  ],
   "workedExample": {
     "source": "设计 V5.0 §7.2.2",
-    "input": {"annotatorA_cuts": [8, 20, 31], "annotatorB_cuts": [9, 20, 35], "tolerance": 2},
-    "matches": [[8, 9], [20, 20]],
-    "unmatched": {"A": [31], "B": [35]},
+    "input": {
+      "annotatorA_cuts": [
+        8,
+        20,
+        31
+      ],
+      "annotatorB_cuts": [
+        9,
+        20,
+        35
+      ],
+      "tolerance": 2
+    },
+    "matches": [
+      [
+        8,
+        9
+      ],
+      [
+        20,
+        20
+      ]
+    ],
+    "unmatched": {
+      "A": [
+        31
+      ],
+      "B": [
+        35
+      ]
+    },
     "medianBoundaryCount": 3,
     "diffBoundaryCount": 2,
     "diffRate": "2/3 ≈ 0.667（> 0.10 默认阈值 → 不通过）",
     "guideConsistency": "2×2/(3+3) = 2/3 ≈ 0.667（≤0.80，未达双人一致）",
-    "conclusion": "两份切割均不满足阈值，应进入切割待对齐；若重切后一致率 >80% 仍超 SRS 阈值，由裁定者按四项原则定统一版并保留两项指标。",
+    "conclusion": "两份切割差异率 2/3 ≈ 0.667 > 0.10 → 不通过，进入切割待对齐；指南一致率 2×2/(3+3) ≈ 0.667 ≤ 0.80 亦未达双人一致。即使重切后一致率 > 80%，只要 SRS 差异率仍 > 阈值，也不得直接放行：裁定者按四项原则确定的统一版仅作对齐/重切基准，须重切后差异率 ≤ 阈值再校验（多轮不收敛按 FR-F3-10 升级颗粒度争议）；两项指标并行留存。",
     "note": "本样例数字取自设计 §7.2.2（切点集合与 2/3 差异率）；一致率按设计 §7.1 公式换算并列示。"
+  },
+  "gateAuthority": "放行至要素标注（T02→T03）只由 SRS 差异率判定：差异率 ≤ 任务阈值（含单份合法切割的 FR-F3-11 例外）且统一切割版已确定；指南双人一致率（80%）只触发裁定者确定统一版与人工核对，不单独放行、也不覆盖差异率判定（设计 §10.4.2）。两项指标并行留存、分别显示，未达标项须在报告标出。",
+  "unifiedCutVersionRule": {
+    "required": true,
+    "text": "正式工作项进入待要素标注前须已确定统一切割版（platform states.json T02→T03；设计 §3.2）：差异为 0 时取一致版本；有差异时由裁定者按四项原则确定并留痕（统一人、四项原则逐条应用、逐差异采用来源）；单份合法切割按 FR-F3-11 通过并标「单份，无一致性数据」，统一版即该份。",
+    "sources": [
+      "FR-F3-11",
+      "设计 §3.2",
+      "指南 §3 步骤一"
+    ]
   }
 }
