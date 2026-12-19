@@ -26,3 +26,9 @@
 | `ConsistencyCalculator` / `ConsistencySettings` | Q-05 一致率纯计算与独立教学权重配置，保留原配置权重。 |
 
 `PropositionDomainTestDriver` 连接上述真实领域服务，按 `platform/errors.json` 将领域错误映射成契约响应并用完整存储快照检查副作用。它是测试适配器，未在生产 HTTP 路由中注册。正式端到端空壳需由甲接入平台命令调用这些领域服务，并统一平台事务、认证、回执与 PostgreSQL 持久化；有效提交人数归集、AUTO/MANUAL 轮次推进由平台域负责，关系签名解析由丁接入。
+
+## 一致率报告组装
+
+`ConsistencyReportAssembler.assemble` 接收平台分配的 reportId、标准集及 sRev、作答/尝试标识、原始可比/一致数量、配置权重、比对参数和已排除的诊断项；复用 `ConsistencyCalculator` 计算得分。以注入 Clock 固定生成时间，保存算法版本、原配置权重、原始计数、各维度排除数与 notComparable 明细。空维度 score 为 null，两维均不可比 overallRate 为 null。不可比诊断项的计数不重复进入分母。报告身份与生成结果由教学平台在权限、幂等和事务内持久化；后续差异定位、逐项对照、页面与 PDF 沿用既有契约。
+
+`ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比和诊断参数校验。
