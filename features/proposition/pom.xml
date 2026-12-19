@@ -27,5 +27,28 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+
+  <build>
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <testResource>
+        <directory>${project.basedir}/../../contracts</directory>
+        <targetPath>contracts</targetPath>
+        <includes>
+          <include>proposition/*.json</include>
+          <include>proposition/samples/*.json</include>
+          <include>platform/errors.json</include>
+          <include>input/label-dictionary.json</include>
+        </includes>
+      </testResource>
+    </testResources>
+  </build>
 </project>
