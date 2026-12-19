@@ -5,13 +5,13 @@
 
 ## 当前阶段
 
-第 1 周：**契约签收 4/4 完成；各域契约测试与实现第一版落地，丙复核意见闭环（2026-12-19）**——`platform/` v1 已签收，v1.1~v1.3 复核通过，v1.4/v1.5 复核认可，**v1.6 复核认可（丙复跑 43/43，附关系轮旧草稿基准绑定缺口）→ v1.7 补关系草稿服务端绑定 pRev、旧草稿写入/提交一律 409 `BASE_CHANGED`、旧轮提交历史与 NC-30~33（共 33 条），实现 48 条测试全绿，v1.7 复核通过（丙 2026-12-19 19:28 评论 7866153012：独立复跑 83 全绿，NC-30~33 与 `boundPRev` 链路实测闭环）**；`proposition/` v1.1 复核通过，**实现 PR #5（`d33ba78`）与 PR #6 冻结摘要 422（`730aa9d`）已合并，32 条测试全绿**；`input/` 丁签收 v1.2，**乙 PR #4（v1.3 契约同步 + 26 条测试）已复核通过，待签收人丁确认后合并**；`relation-render/` 乙签收 v1，测试与实现待丁开工。下一步：**端到端空壳**（平台其余能力 T01/审计导出/隔离/PostgreSQL 迁移 与 四域联调）。
+第 1 周：**契约签收 4/4 完成；各域契约测试与实现第一版落地，丙复核意见闭环（2026-12-19）**——`platform/` v1 已签收，v1.1~v1.3 复核通过，v1.4/v1.5 复核认可，**v1.6 复核认可（丙复跑 43/43，附关系轮旧草稿基准绑定缺口）→ v1.7 补关系草稿服务端绑定 pRev、旧草稿写入/提交一律 409 `BASE_CHANGED`、旧轮提交历史与 NC-30~33（共 33 条），实现 48 条测试全绿，v1.7 复核通过（丙 2026-12-19 19:28 评论 7866153012：独立复跑 83 全绿，NC-30~33 与 `boundPRev` 链路实测闭环）**；`proposition/` v1.1 复核通过，**实现 PR #5（`d33ba78`）与 PR #6 冻结摘要 422（`730aa9d`）已合并，32 条测试全绿**；`input/` 丁签收 v1.2，**乙 PR #4（v1.3 契约同步 + 26 条测试）已复核通过，2026-12-19 21:52 丁确认并合并（`0819b48`），main 109 条全绿**；`relation-render/` 乙签收 v1，测试与实现待丁开工。下一步：**端到端空壳**（平台其余能力 T01/审计导出/隔离/PostgreSQL 迁移 与 四域联调）。
 
 | 事项 | 状态 |
 |---|---|
-| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、**v1.6 复核认可 → v1.7（NC-30~33 共 33 条）复核通过（丙 2026-12-19 评论 7866153012）**；`input/` 已签收 v1.2（丁），**乙 PR #4 的 v1.3 契约同步待丁确认后合并**；`proposition/` 已认领，v1.1 复核通过（PR #3 `c1b59e6`），实现 PR #5 `d33ba78`、PR #6 `730aa9d` 已合并 |
+| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、**v1.6 复核认可 → v1.7（NC-30~33 共 33 条）复核通过（丙 2026-12-19 评论 7866153012）**；`input/` 已签收 v1.2（丁），**v1.3 已由丁确认并合并（PR #4 `0819b48`，2026-12-19）**；`proposition/` 已认领，v1.1 复核通过（PR #3 `c1b59e6`），实现 PR #5 `d33ba78`、PR #6 `730aa9d` 已合并 |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
-| 各域契约测试（`negative-cases.json` → 自动化） | **platform 48 条全绿**（2026-12-19，内核第三版）：`PlatformNegativeCasesTest` 33/33（v1.6 增 NC-25~29、v1.7 增 NC-30~33：旧 pRev 关系草稿省略/改填 basePRev 被拒、旧草稿再写入被拒、新基准草稿正向推进 T07）+ `PlatformSubmissionFlowTest` 6（同人补交去重、草稿只读/他人不可见、旧 pRev 草稿省略/改填/写入均 409 BASE_CHANGED、新基准草稿 2/2 才推进 T07、AUTO/MANUAL、幂等重放）+ `PlatformReopenFlowTest` 3 + `PlatformAuditQueryTest` 2 + `HealthSmokeTest` 4。**proposition 32/32 全绿**（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化，PR #5/#6 已合并）。**input 26/26 全绿**（18 契约 + 清单守卫 + 7 正向/初切/一致率，PR #4 待丁确认后合并）。relation-render 19 条未开始（丁） |
+| 各域契约测试（`negative-cases.json` → 自动化） | **platform 48 条全绿**（2026-12-19，内核第三版）：`PlatformNegativeCasesTest` 33/33（v1.6 增 NC-25~29、v1.7 增 NC-30~33：旧 pRev 关系草稿省略/改填 basePRev 被拒、旧草稿再写入被拒、新基准草稿正向推进 T07）+ `PlatformSubmissionFlowTest` 6（同人补交去重、草稿只读/他人不可见、旧 pRev 草稿省略/改填/写入均 409 BASE_CHANGED、新基准草稿 2/2 才推进 T07、AUTO/MANUAL、幂等重放）+ `PlatformReopenFlowTest` 3 + `PlatformAuditQueryTest` 2 + `HealthSmokeTest` 4。**proposition 32/32 全绿**（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化，PR #5/#6 已合并）。**input 26/26 全绿**（18 契约 + 清单守卫 + 7 正向/初切/一致率；v1.3 已确认并入 `main`，PR #4 `0819b48`，现 main 共 109 条全绿 = core 3 + input 26 + proposition 32 + platform 48）。relation-render 19 条未开始（丁） |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始（四域领域服务已各自可用，待平台联调接线） |
 | 闸门 1（第 6 周：文书→两人标注→裁定→冻结） | 未到 |
 | 闸门 2（第 10 周：建任务→导出图示） | 未到 |
@@ -76,13 +76,20 @@
 - **甲登记**：`STATUS.md`（当前阶段/四域契约 row/续十/每人）、`contracts/platform/README.md`（v1.7 复核通过）、`contracts/README.md`（签收表）、`contracts/SIGNOFF.md` §7、`features/platform/README.md` 同步；issue #2 回复丙的复核并 @丁 催确认 `contracts/input/` v1.3（PR #4 合并前置）。
 - 待：丁确认 input v1.3 → 甲合并 PR #4 并 main 回归（26 + 48 + 32 + 3）；下一步平台其余能力（T01 任务配置发布、审计导出、人员变更审计、两库隔离）与 PostgreSQL 迁移 + 四域端到端联调。
 
+## 上次进展（2026-12-19 续十一）
+
+- **丁（王贵晨）确认 `contracts/input/` v1.3 并合并 PR #4（`0819b48`，2026-12-19 21:52）**：核对 m=0（多份切割结果中位分母为 0 时自动校验不通过进 `CUT_ALIGNING`、不计算数值差异率、不计入争议升级轮次）、争议升级以至少两轮独立有效超阈值报告为准且需实际重切（重复请求与幂等重放不重复计数）、I-04 / I-06 / I-07 口径一致；独立副本合最新 `main`（`82a9024`）跑 **109 条全绿**（platform 48 + proposition 32 + input 26 + core 3），同意合并。`contracts/input/` v1.3 生效。
+- **甲登记**：`STATUS.md`（当前阶段、四域契约 row、各域契约测试 row、续十一、每人下一步）、`contracts/README.md`（签收表 input 行 + 签收进度段）、`contracts/SIGNOFF.md`（§7 状态表 + 结语）；`contracts/input/README.md`（v1.3 / 丁签收记录 / 变更记录）归乙同步；issue #2 回执已并入 `main` 并请乙同步 README、请丁开工 relation-render 19 条测试。
+- **本地回归**：`main` 已快进至 `0819b48`（fetch 时清空失效代理 `HTTP(S)_PROXY=127.0.0.1:17890` 后重试；`origin/main` 引用被误写为旧 `d826533`，`git update-ref` 修正为 `0819b48`）；2026-12-19 22:11 重跑 `mvn -o -B test` **BUILD SUCCESS，109 条全绿**。
+- 待：甲开工 platform v1.8（T01 任务配置发布：创建任务 / 角色分配 / 发布，契约先行 + 契约测试先红后绿）；乙同步 input README 并接 HTTP 路由；丁 relation-render 19 条契约测试；随后审计导出、人员变更审计、两库隔离、PostgreSQL 迁移与四域端到端联调。
+
 
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：platform v1.7 已推 main 且**复核通过**；下一步按 SRS/用例补平台域其余能力（任务配置发布 T01、审计导出、人员变更审计、两库隔离）与 PostgreSQL 迁移（含审计/版本记录只追加的数据库层约束），然后端到端空壳四域联调；跟进丁对 input v1.3 的确认（确认后合并 PR #4 并在最新 main 回归）。
-2. **乙（徐凡）**：`input/` 已签收归你独占。① 等丁确认后 PR #4 合并（input v1.3 + 26 条测试）；② 将输入域 HTTP 路由/认证/幂等接入平台内核（当前为领域门面测试），并统一 `CutReport.note` 的 m=0 文案；③ 可按 SRS 补指南/文书导入与切分的剩余能力。
+1. **甲（何亚伦）**：platform v1.7 已推 main 且**复核通过**，input v1.3 已确认并入 main（109 条全绿）；下一步按 SRS/用例补平台域其余能力（**从 T01 任务配置发布开始**：创建任务 / 配置 / 角色分配 / 发布，契约先行 + 契约测试先红后绿；再做审计导出、人员变更审计、两库隔离）与 PostgreSQL 迁移（含审计/版本记录只追加的数据库层约束），然后端到端空壳四域联调。
+2. **乙（徐凡）**：`input/` 已签收归你独占，PR #4 已合并（input v1.3 + 26 条测试）。① 同步 `contracts/input/README.md`（v1.3 / 丁签收记录 / 变更记录）并回收分支 `feat/input-contract-tests`；② 将输入域 HTTP 路由/认证/幂等接入平台内核（当前为领域门面测试），并统一 `CutReport.note` 的 m=0 文案；③ 可按 SRS 补指南/文书导入与切分的剩余能力。
 3. **丙（修源）**：① platform v1.7 已复核通过并登记（无需再动作）；② proposition PR #5/#6 已合并（32 条全绿），下一步接平台 HTTP 路由/认证/幂等与命题冻结服务的联调接口；③ 可补报告组装层字段（reportId / notComparable / generatedAt 等）。
-4. **丁（王贵晨）**：① 在 issue #2 确认 **`contracts/input/` v1.3** 差异（同步 platform v1.3 的 m=0/轮次口径）并回复（PR #4 待此合并）；② `relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
+4. **丁（王贵晨）**：① `contracts/input/` v1.3 已确认并合并（PR #4 `0819b48`），无遗留；② `relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
 
 ## 顺序（硬依赖，不许颠倒）
 
