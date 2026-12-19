@@ -1,8 +1,8 @@
 {
   "contract": "input",
-  "contractVersion": "v1.2",
+  "contractVersion": "v1.3",
   "owner": "乙（徐凡）",
-  "status": "draft-pending-signoff",
+  "status": "signed-off-owner-maintained",
   "updatedAt": "2026-12-19",
   "sources": [
     "指南 v1.2 修订版 目录（§1–§8）",

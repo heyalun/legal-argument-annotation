@@ -1,8 +1,8 @@
 {
   "contract": "input",
-  "contractVersion": "v1.2",
+  "contractVersion": "v1.3",
   "owner": "乙（徐凡）",
-  "status": "draft-pending-signoff",
+  "status": "signed-off-owner-maintained",
   "updatedAt": "2026-12-19",
   "note": "输入域负向/护栏用例（机读，v1.1 共 18 条）。字段/操作数本身不合法用 422 INVALID_OPERAND；字段合法但业务/领域规则校验不通过用 422 VALIDATION_FAILED（平台 errors.json，2026-12-18 按 I-05 补充）；编码冲突等可人工确认的提示不是阻断（NC-IN-04，SR-F1-04 / FR-F1-05）。路径按 /api/v1/annotation 前缀。",
   "cases": [
