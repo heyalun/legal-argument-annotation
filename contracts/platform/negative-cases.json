@@ -1,10 +1,10 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.2",
+  "contractVersion": "v1.3",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
-  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。",
+  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。",
   "cases": [
     {
       "id": "NC-01",
@@ -175,6 +175,50 @@
       "basis": "设计 V5.0 表 6-4 未单列切割推进路径；路径按 states.json T03 的 action（CUT_VERIFY_PASS）命名，与 proposition 域用例的 proposition-compare / relation-compare 同法，仅约束状态守卫语义，具体路由由 input 域切割校验接口实现映射。",
       "note": "跨域对齐（platform T03 routes / input cut-consistency.json gateAuthority）：SRS 差异率 > 阈值且未正式升级「颗粒度争议」时，命题裁定者按四项原则确定的统一版（UNIFIED_BY_ADJUDICATOR）仅作对齐/重切基准，不得从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION；须重切后经 T02 重新校验。只有多轮重切（校验轮次 ≥2 均超阈值）仍未收敛、正式升级颗粒度争议并由命题裁定者确定基准切割并留痕后，才可走 T03 的 PASS_PROPORTION_DISPUTE 进入要素标注（FR-F3-10、设计表 3-5「确认争议」）。",
       "sources": ["FR-F3-09", "FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2", "states.json T03", "input/cut-consistency.json gateAuthority"]
+    },
+    {
+      "id": "NC-18",
+      "kind": "NEGATIVE",
+      "title": "多份切割中位分母 m=0：请求切割校验通过（零分母失败出口）",
+      "given": {
+        "state": "CUT_VERIFYING",
+        "cutCount": 2,
+        "medianDenominator": 0,
+        "verifyRounds": 1,
+        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+      },
+      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "CUT_VERIFYING", "persisted": false},
+      "basis": "与 NC-17 同路径（states.json T03 的 action CUT_VERIFY_PASS）；m=0 情形回查设计 V5.0 §7.1（多份 m=0 自动校验不通过）与 FR-F3-11，按 states.json T04 失败出口进入 CUT_ALIGNING。",
+      "note": "存在多份有效切割而中位分母 m=0 时 d/m 不可定义，不得以「差异率 > 阈值」的数值口径比较、不得放行（本请求被拒，主状态保持 CUT_VERIFYING）；校验动作随后按 T04 自动校验不通过进入 CUT_ALIGNING，提示先完成切割，报告中位分母为 0、不给数值差异率。该报告不得计入 P-06 颗粒度争议升级轮次（states.json T04 与 stateMachineRules v1.3）。",
+      "sources": ["FR-F3-09", "FR-F3-11", "设计 V5.0 §7.1", "states.json T04"]
+    },
+    {
+      "id": "NC-19",
+      "kind": "POSITIVE",
+      "title": "两轮独立校验均超阈值、已重切、正式升级颗粒度争议并确认有效基准：进入待要素标注（与 NC-17 配对）",
+      "given": {
+        "state": "CUT_ALIGNING",
+        "diffRate": 0.667,
+        "threshold": 0.1,
+        "verifyRounds": 2,
+        "independentReports": ["vr_01", "vr_02"],
+        "recutPerformed": true,
+        "proportionDisputeRaised": true,
+        "adjudicatorBenchmarkCut": "cRev_bench_02",
+        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+      },
+      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {
+        "httpStatus": 200,
+        "route": "PASS_PROPORTION_DISPUTE",
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": true,
+        "mustPersist": ["统一切割版 = 基准切割 cRev_bench_02", "争议升级原因", "校验轮次 2 与各轮报告 vr_01 / vr_02（两次独立、有效、已完成，至少一次实际重切）", "基准切割版本与命题裁定者", "状态变更版本记录与强制审计"]
+      },
+      "basis": "与 NC-17 配对的 FR-F3-10 争议放行正向验收（丙 2026-12-19 复核 v1.2 时建议、乙与丁附议）；路径同 NC-17，仅约束 T03 的 routes.PASS_PROPORTION_DISPUTE 守卫与留痕。",
+      "note": "满足升级门槛（两次独立、有效的已完成校验报告且各轮均超阈值、至少一次实际重切，同一报告重复请求或幂等重放不累计轮次，分母无效 m=0 的报告不计入）并正式升级颗粒度争议、由命题裁定者确认基准切割并留痕后，可从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION，统一版与依据可追溯（FR-F3-10、设计表 3-5「确认争议」）；不再重复要求差异率 ≤ 阈值。",
+      "sources": ["FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §7.1", "states.json T03 routes.PASS_PROPORTION_DISPUTE"]
     }
   ]
 }

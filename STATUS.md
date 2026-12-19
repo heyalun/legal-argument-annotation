@@ -5,13 +5,13 @@
 
 ## 当前阶段
 
-第 1 周：**契约签收 3/4——`relation-render/`、`platform/` 已签收，`proposition/` 已认领；`input/` 丁核对 v1 后暂缓签收，甲已出 v1.1 并按丙复核提出的 T03 跨域冲突同步出 v1.2，待丁复核**。平台 v1.1 已获丙复核通过，v1.2（T03 三条放行 routes / NC-17 / P-06）待丙复核；业务实现按域开工。
+第 1 周：**契约签收 4/4 完成（2026-12-19）**——`platform/`（丙复核 v1.2 通过，v1.3 待复核）、`input/`（丁签收 v1.2）、`proposition/`（丙认领，Q-05 v1.1 本地完成待 PR）、`relation-render/`（乙签收 v1）全部到位。四域归各自 owner 独占，进入**各域契约测试先红 → 端到端空壳 → 填功能**；业务实现按域开工。
 
 | 事项 | 状态 |
 |---|---|
-| 四域契约（`contracts/`） | 已入 `main`；签收回执见 **issue #2**：`relation-render/` 已签收（乙 2026-12-19）；`platform/` 已签收（丙 2026-12-19），**v1.1 复核通过（丙 2026-12-19）；v1.2 按复核提出的 T03 跨域冲突修订**（T03 三条放行 routes、增 NC-17、登记 P-06；同批 input `cut-consistency.json` v1.2 同口径），待丙复核；`proposition/` 已认领（丙 2026-12-19），Q-05 待丙修订 v1.1；`input/` 丁核对 v1 后暂缓签收，甲已出 v1.1（18 条用例）并按 T03 跨域冲突出 **v1.2**（`gateAuthority` 两类依据、`PROPORTION_DISPUTE` 出口、`proportionDisputeRule`），待丁复核 |
+| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙 2026-12-19）；`platform/` 已签收（丙），v1.1、v1.2 复核通过，**v1.3**（T04 m=0 失败出口、升级轮次细化、NC-19 正向配对）待丙复核；`input/` **已签收 v1.2**（丁 2026-12-19，原 5 项异议解决，I-04/I-06/I-07 确认，同意 P-06 口径）；`proposition/` 已认领（丙），Q-05 v1.1 本地完成待 PR 由甲复核 |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
-| 各域契约测试（`negative-cases.json` → 自动化） | 未开始（各 owner 在自己 `features/<域>/` 第一件事，先红再实现）：platform 17 条（v1.2 增 NC-17）、proposition 14 条、relation-render 19 条、input 18 条（v1.1 增 NC-IN-18） |
+| 各域契约测试（`negative-cases.json` → 自动化） | **下一步（各 owner 在自己 `features/<域>/` 第一件事，先红再实现）**：platform 19 条（v1.3 增 NC-18/19）、proposition 14 条、relation-render 19 条、input 18 条 |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始 |
 | 闸门 1（第 6 周：文书→两人标注→裁定→冻结） | 未到 |
 | 闸门 2（第 10 周：建任务→导出图示） | 未到 |
@@ -32,16 +32,21 @@
 - **丙（修源）复核平台 v1.1：通过**（issue #2，2026-12-19）。已复核 `e54b71f` 的 `gates.json` / `states.json` / `negative-cases.json` / `permissions.json` 及 README；7 步判定顺序中幂等回执前移、NC-14 重放口径、`ADJUDICATION_DRAFT` 补齐两个标注状态、NC-15/16、16 条机读用例静态核对均一致，两项原签收意见已落实。同时复核 `01e91a0` 时提出 **T03 跨域冲突**：平台 `states.json` T03 允许「多轮重切仍超阈值升级颗粒度争议，由命题裁定者确认基准切割」后从 `CUT_ALIGNING` 直接进入 `PENDING_ELEMENT_ANNOTATION`，而 input v1.1 `cut-consistency.json` 的 `gateAuthority` 写放行只看 SRS 差异率、`UNIFIED_BY_ADJUDICATOR` 不是放行出口 → 平台已放行、输入域仍阻断；丙建议平台调整 T03 并补「差异率仍超阈值，即使裁定者确认基准也不能直接进入要素标注」的跨域用例，并请甲、乙共同确认如何以统一版完成重新校验、确保不无限循环。Q-05 由丙按已确认口径修订命题契约 v1.1（补零权重、单维可比及两维均不可比算例），后续请甲复核。
 - **甲回查基线并出 platform v1.2 + input v1.2**：设计表 3-1「超阈值进入待对齐，可重切或升级争议，由命题裁定者确认基准……满足条件才开放要素标注」、表 3-5「通过切割或确认争议：待切割校验或待对齐进入待要素标注」与 FR-F3-10「不得无限循环」→ 保留 `CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION`，但收紧为仅 `routes.PASS_PROPORTION_DISPUTE`（差异率超标 + 多轮重切未收敛，校验轮次 ≥2 且各轮报告均超阈值 + 正式升级颗粒度争议 + 命题裁定者确定基准切割并留痕，基准切割即统一切割版）；未升级争议时裁定者按四项原则确定的统一版仅作对齐/重切基准，差异率超阈值不得从 `CUT_ALIGNING` 放行（主状态保持 `CUT_ALIGNING`，重切后走 T02→T03）；争议出口不得再以重新校验无限循环。`states.json` T03 改结构化 `routes`（`PASS_DIFF_RATE` / `PASS_SINGLE_RESULT` / `PASS_PROPORTION_DISPUTE`）、`CUT_ALIGNING` 含义与 stateMachineRules 同步、登记 P-06；`negative-cases.json` 增 **NC-17**（共 17 条，409 `STAGE_CLOSED`，主状态保持 `CUT_ALIGNING`）；`input/cut-consistency.json` 的 `gateAuthority` 改两类合法依据、`PROPORTION_DISPUTE` 明确升级条件与放行效果、`UNIFIED_BY_ADJUDICATOR` 补非放行说明、新增 `proportionDisputeRule`；全部 platform / input JSON 升 v1.2；platform / input README、`contracts/README.md`、`SIGNOFF.md`、`features/platform/README.md` 同步。待丙复核（platform v1.2）、丁复核（input v1.2）、乙确认 input 口径。
 
+## 上次进展（2026-12-19 续三）
+
+- **四域签收回执齐（4/4）**：① 丙（修源）07:49 复核 **platform v1.2 通过**（同意 P-06 口径；同意校验轮次 ≥2 门槛，建议以两次独立、有效的已完成校验报告为准、幂等重放不累计，并配对正向验收；另提 **T04 m=0 零分母**独立边界——多份结果且中位分母 m=0 时 d/m 不可定义，不能用「差异率 > 阈值」比较进 CUT_ALIGNING，须补失败出口，且 m=0 报告不得计入 P-06 升级轮次；Q-05 已在本地完成 v1.1，8 算例复算通过，待 PR 请甲复核）；② 乙（徐凡）07:57 确认 input v1.2 口径（同意 T03 三路径与一般统一版阻断，附议丙的两条细化与 T04 m=0，声明在 `features/input/` 先写 18 条契约测试）；③ 丁（王贵晨）08:48 **签收 input v1.2**（原 5 项异议均已解决；I-04/I-06/I-07 确认；同意 P-06 跨域处理；附议 T04 m=0 作为后续完善项、不阻塞签收）。
+- **甲登记签收并出 platform v1.3**（2026-12-19）：`states.json` T04 补 m=0 失败出口（自动校验不通过进入 `CUT_ALIGNING`、提示先完成切割、不计算差异率、不放行）；T03 守卫 / `routes.PASS_PROPORTION_DISPUTE` / stateMachineRules 细化升级轮次（两次独立、有效的已完成校验报告，至少一次实际重切，同一报告重复请求或幂等重放不累计，m=0 报告不计入）；`negative-cases.json` 增 **NC-18**（m=0 请求校验通过 → 409 `STAGE_CLOSED`，主状态保持 `CUT_VERIFYING`）与 **NC-19**（与 NC-17 配对的正向验收：满足门槛 + 正式升级 + 确认有效基准 → 200 进入 `PENDING_ELEMENT_ANNOTATION`，统一版与依据可追溯），共 **19 条**；全部 platform JSON 升 v1.3；`contracts/README.md`、`SIGNOFF.md`、platform/input README、本文件同步。input 侧 m=0/轮次同步修订归乙（input owner）在 PR 完成。
+
 ## 每人现在做的一件事（按顺序）
 
-1. **丁（王贵晨）**：`input/` 已按你的 5 条意见 + I-04 出 v1.1，并按丙提出的 T03 跨域冲突同步出 **v1.2**——请复核 `contracts/input/README.md` 变更记录、18 条 `negative-cases.json` 与 `cut-consistency.json` v1.2（重点 `gateAuthority` 两类依据、`PROPORTION_DISPUTE` 出口、`proportionDisputeRule`，以及 platform NC-17 跨域守卫）；无异议在 **issue #2** 评论「签收：王贵晨 日期」，顺带确认 I-04/I-06/I-07。同时 `relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
-2. **丙（修源）**：已签 platform、已认领 proposition，平台 v1.1 复核通过。① 在 issue #2 复核 **platform v1.2**（`states.json` T03 `routes`、`negative-cases.json` NC-17、P-06；input v1.2 `gateAuthority` 同口径）——若仍主张去掉 `CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION`，请同时给出不违反设计表 3-5「确认争议」且不无限循环的 FR-F3-10 出口方案；② 以 owner 身份修订 `contracts/proposition/consistency.json`（Q-05：仅一维可比较时有效权重归一为 1、直接取该维度一致率；两维都不可比才「无可比数据」；补边界算例）并升 v1.1；③ 在 `features/proposition/` 先写 14 条契约测试（先红）再实现命题标注 / 比对裁定 / 冻结。
-3. **甲（何亚伦）**：platform v1.2 已落、待丙复核；开工平台域实现——在 `features/platform/` 先写 `contracts/platform/negative-cases.json`（17 条，含 NC-17 跨域守卫）的契约测试（先红），再按 v1.2 的 7 步判定顺序实现认证 + 7 类角色 + 权限矩阵（`contracts/platform/permissions.json`）+ `Idempotency-Key` / `If-Match` 校验 + 状态门禁（`contracts/platform/gates.json`）+ T03 三条放行 routes 守卫；Docker 就绪后验证 `compose.yaml`。
-4. **乙（徐凡）**：`relation-render/` 已签收不用再动；`input/` v1.2 待丁复核（勿改 `contracts/input/`），请确认 v1.2 的 `gateAuthority` / `PROPORTION_DISPUTE` 口径（T03 跨域对齐，P-06）；可在 `features/input/` 先写 `contracts/input/negative-cases.json`（18 条）的契约测试（先红），再实现指南导入 / 文书导入 / 切分（含 caseNo 统一主键）。
+1. **甲（何亚伦）**：① 在 **issue #2** 回复签收 4/4 完成并请丙复核 **platform v1.3**（T04 m=0、轮次细化、NC-18/19）；② 开工平台域实现——在 `features/platform/` 先写 `contracts/platform/negative-cases.json`（19 条，含 NC-17/18/19）的契约测试（先红），再按 v1.3 的 7 步判定顺序实现认证 + 7 类角色 + 权限矩阵 + `Idempotency-Key` / `If-Match` + 状态门禁 + T03 三条 routes 与 T04 m=0 守卫；Docker 就绪后验证 `compose.yaml`。
+2. **乙（徐凡）**：`input/` 已签收归你独占。① 在 `features/input/` 先写 18 条 `contracts/input/negative-cases.json` 的契约测试（先红），再实现指南导入 / 文书导入 / 切分（含 `caseNo` 统一主键）；② 在 input 域 PR 中同步 platform v1.3 的细化口径——`cut-consistency.json` 的 `proportionDisputeRule` / `outcomes.PROPORTION_DISPUTE` / `gateAuthority` 补「两次独立有效报告、幂等重放不累计、m=0 报告不计入升级轮次」（升 v1.3）。
+3. **丙（修源）**：① 在 **issue #2** 复核 **platform v1.3**；② 把本地已完成的 proposition v1.1（Q-05：单维可比有效权重归一为 1、两维均不可比 `overallRate=null`、8 算例）提交 PR 请甲复核；③ 在 `features/proposition/` 先写 14 条契约测试（先红）再实现命题标注 / 比对裁定 / 冻结。
+4. **丁（王贵晨）**：`relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
 
 ## 顺序（硬依赖，不许颠倒）
 
-签收契约 → 骨架与一键环境（已落）→ 各域契约测试先红 → 端到端空壳 → 闸门 1（第 6 周）→ 填功能 → 闸门 2（第 10 周）。
+签收契约（**4/4 已完成**）→ 骨架与一键环境（已落）→ 各域契约测试先红 → 端到端空壳 → 闸门 1（第 6 周）→ 填功能 → 闸门 2（第 10 周）。
 砍需求顺序：F3 → 定稿回退 → F16 审计 → 教学模式 F9–F13（**不砍** F5 冻结、F8 导出）。
 回执未齐不用干等：已签收或本域 owner 可直接在自己 `features/<域>/` 开工契约测试。
 
