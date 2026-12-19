@@ -1,6 +1,25 @@
 # features/proposition — 命题域（owner：丙 / 修源）
 
 - **职责**：多份标注 → 可信结论：命题标注、比对判定表、裁定、命题集冻结校验清单、pRev 版本、一致率口径。
-- **契约**：`contracts/proposition/`（v1 已落，甲视同已签，待丙认领）。
+- **契约**：`contracts/proposition/`（v1.1，Q-05 已由甲复核并合并，现行版本）。
 - **边界**：只依赖 `argument-core`；不导入 `features/input` / `features/relation-render`；领域层不引用 HTTP 与 SQL 实现。
-- **现状**：骨架占位。实现从契约测试（`contracts/proposition/negative-cases.json` 转自动化）开始。
+- **现状**：命题域契约测试先红后绿，已落地领域服务第一版（内存态、纯 Java）。
+
+## 运行契约测试
+
+在仓库根目录运行 `./mvnw -B -pl features/proposition -am test`（Windows 使用 `mvnw.cmd`）。
+
+- `PropositionNegativeCasesTest`：直接读取 `negative-cases.json`，运行 NC-P-01~14，核对错误码、提示、无持久化副作用及原回执重放。
+- `ConsistencyExamplesTest`：直接读取 `consistency.json` 的 8 个算例，核对总一致率、各维度、配置权重保存、N/A 与 Q-05 边界。
+- `PropositionDomainPositiveTest`：补充冻结成功与重放、草稿重排与个人提交隔离、首份提交可起草、回退后新 pRev、命题匹配及关系差异的正向验收。
+
+## 领域服务边界
+
+| 入口 | 用途 |
+|---|---|
+| `PropositionWorkspace` | 个人命题草稿与独立修订号、提交快照与提交后只读、裁定草稿保存、冻结清单、版本快照、幂等回执及审计；接收平台授权后的状态、当前有效提交与固定切割、指南参数。 |
+| `PropositionComparison` | 按区间交并比做确定性最大权重一对一匹配，返回标签、边界、序号/归属差异和未匹配提示。 |
+| `RelationComparison` | 比较关系域提供的规范化签名，拒绝未成功解析的表达式。关系文法由关系域负责。 |
+| `ConsistencyCalculator` / `ConsistencySettings` | Q-05 一致率纯计算与独立教学权重配置，保留原配置权重。 |
+
+`PropositionDomainTestDriver` 连接上述真实领域服务，按 `platform/errors.json` 将领域错误映射成契约响应并用完整存储快照检查副作用。它是测试适配器，未在生产 HTTP 路由中注册。正式端到端空壳需由甲接入平台命令调用这些领域服务，并统一平台事务、认证、回执与 PostgreSQL 持久化；有效提交人数归集、AUTO/MANUAL 轮次推进由平台域负责，关系签名解析由丁接入。
