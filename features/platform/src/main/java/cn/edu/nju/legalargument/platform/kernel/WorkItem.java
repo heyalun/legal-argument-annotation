@@ -27,6 +27,22 @@ public class WorkItem {
   public int submittedRelation;
   public int requiredRelation = 2;
 
+  /** 命题轮已提交的有效标注员（按 userId 去重；同人补交不重复计数，v1.6 / NC-25）。 */
+  public final Set<String> propositionSubmitters = new LinkedHashSet<>();
+
+  /** 关系轮已提交的有效关系标注员（按 userId 去重，绑定当前 pRev）。 */
+  public final Set<String> relationSubmitters = new LinkedHashSet<>();
+
+  /** 已提交草稿历史（补交保留历史但不增加人数；v1.6）。 */
+  public final List<String> propositionSubmissionDrafts = new ArrayList<>();
+
+  public final List<String> relationSubmissionDrafts = new ArrayList<>();
+
+  /** 冻结序号（每次成功冻结 +1）与已生成的 pRev 历史（重新冻结不得复用旧 pRev，v1.6 / NC-29）。 */
+  public int pRevSequence;
+
+  public final List<String> pRevHistory = new ArrayList<>();
+
   /** 阶段推进方式（FR-F2-05、FR-F15-07）：AUTO 条件满足即推进；MANUAL 人工确认后推进（默认）。 */
   public String advanceMode = "MANUAL";
 

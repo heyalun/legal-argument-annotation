@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,8 +20,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -194,5 +197,70 @@ class PlatformSubmissionFlowTest {
                         && t.fromState().equals("PENDING_RELATION_ANNOTATION")
                         && t.toState().equals("PENDING_RELATION_ADJUDICATION")),
         "关系轮人工确认应写入 T07 迁移记录");
+  }
+
+  @Test
+  void sameAnnotatorMultipleDraftsCountOnceAndAutoDoesNotAdvanceEarly() throws Exception {
+    propositionWork("w_dedupe", "AUTO");
+    store.putDraft(
+        new Draft("d_p1b", "w_dedupe", "u_p1", "PROPOSITION", "ANNOTATE_PROPOSITION"));
+
+    JsonNode first = json(submit("w_dedupe", "u_p1", "d-1", "d_p1"));
+    assertEquals(1, first.path("submitted").asInt());
+
+    // 同一标注员用另一份草稿、不同幂等键再次提交：补交保留历史但不增加人数，AUTO 不提前走 T05
+    JsonNode dup = json(submit("w_dedupe", "u_p1", "d-1b", "d_p1b"));
+    assertEquals("PENDING_ELEMENT_ANNOTATION", dup.path("state").asText(), "同人补交不得触发 AUTO 推进");
+    assertEquals(1, dup.path("submitted").asInt(), "提交人数按有效标注员去重");
+    assertEquals(
+        List.of("d_p1", "d_p1b"),
+        store.work("w_dedupe").propositionSubmissionDrafts,
+        "补交应保留提交草稿历史");
+    assertTrue(store.draft("d_p1b").submitted, "补交草稿应标记为已提交");
+    assertFalse(
+        store.transitions().stream().anyMatch(t -> t.transitionId().equals("T05")),
+        "不得因同人补交写入 T05");
+
+    // 第二名有效标注员提交后才满足全部有效标注员条件，AUTO 自动推进
+    JsonNode second = json(submit("w_dedupe", "u_p2", "d-2", "d_p2"));
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", second.path("state").asText());
+    assertEquals(2, second.path("submitted").asInt());
+    assertTrue(store.transitions().stream().anyMatch(t -> t.transitionId().equals("T05")));
+  }
+
+  @Test
+  void submittedDraftIsReadOnlyAndForeignDraftIsInvisible() throws Exception {
+    propositionWork("w_ro", "MANUAL");
+    json(submit("w_ro", "u_p1", "ro-1", "d_p1"));
+    var before = store.snapshot();
+
+    MvcResult readOnly =
+        mvc.perform(
+                put("/api/v1/annotation/works/w_ro/drafts/d_p1")
+                    .header("X-Actor-Id", "u_p1")
+                    .header("Idempotency-Key", "ro-2")
+                    .header("If-Match", store.draft("d_p1").etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"再改\"}"))
+            .andReturn();
+    assertEquals(409, readOnly.getResponse().getStatus(), readOnly.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("STAGE_CLOSED", json(readOnly).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "只读锁定拒绝不得产生持久化副作用");
+
+    // 同轮另一标注员访问该草稿：与不存在同为 404 NOT_VISIBLE，不泄露存在性
+    MvcResult foreign =
+        mvc.perform(
+                put("/api/v1/annotation/works/w_ro/drafts/d_p1")
+                    .header("X-Actor-Id", "u_p2")
+                    .header("Idempotency-Key", "ro-3")
+                    .header("If-Match", store.draft("d_p1").etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"越权\"}"))
+            .andReturn();
+    String foreignRaw = foreign.getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertEquals(404, foreign.getResponse().getStatus(), foreignRaw);
+    assertEquals("NOT_VISIBLE", json(foreign).path("error").path("code").asText());
+    assertFalse(foreignRaw.contains("d_p1"), "错误响应不得泄露草稿存在性");
+    assertEquals(before, store.snapshot(), "他人草稿访问不得产生持久化副作用");
   }
 }

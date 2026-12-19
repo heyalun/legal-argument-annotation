@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.5",
+  "contractVersion": "v1.6",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -44,7 +44,10 @@
       "stage": 2,
       "stageNameZh": "命题标注",
       "meaning": "工作项已生成（任务发布），等待命题标注员完成个人初切调整并提交切割版。",
-      "sources": ["FR-F15-01", "设计表 3-5"]
+      "sources": [
+        "FR-F15-01",
+        "设计表 3-5"
+      ]
     },
     {
       "code": "CUT_VERIFYING",
@@ -53,7 +56,11 @@
       "stage": 2,
       "stageNameZh": "命题标注",
       "meaning": "已归集切割提交并发起一致性校验，等待差异率判定（≤ 阈值通过，> 阈值转切割待对齐）。",
-      "sources": ["FR-F15-01", "FR-F3-08", "FR-F3-09"]
+      "sources": [
+        "FR-F15-01",
+        "FR-F3-08",
+        "FR-F3-09"
+      ]
     },
     {
       "code": "CUT_ALIGNING",
@@ -62,7 +69,13 @@
       "stage": 2,
       "stageNameZh": "命题标注",
       "meaning": "非正常态之一：差异率超阈值，列出逐处差异（标注员、字符区间、原文片段），等待重切后重新校验（T02），或多轮重切仍未收敛时升级「颗粒度争议」并由命题裁定者确定基准切割（FR-F3-10）。未升级颗粒度争议时，裁定者按四项原则确定的统一版仅作对齐/重切基准，主状态保持本状态。",
-      "sources": ["FR-F15-01", "FR-F15-10", "FR-F3-09", "FR-F3-10", "设计 V5.0 §7.1"]
+      "sources": [
+        "FR-F15-01",
+        "FR-F15-10",
+        "FR-F3-09",
+        "FR-F3-10",
+        "设计 V5.0 §7.1"
+      ]
     },
     {
       "code": "PENDING_ELEMENT_ANNOTATION",
@@ -71,7 +84,10 @@
       "stage": 2,
       "stageNameZh": "命题标注",
       "meaning": "统一切割版已确定，命题标注员可在其上标注要素/命题并独立提交个人命题版本。",
-      "sources": ["FR-F15-01", "设计表 3-5"]
+      "sources": [
+        "FR-F15-01",
+        "设计表 3-5"
+      ]
     },
     {
       "code": "PENDING_PROPOSITION_ADJUDICATION",
@@ -80,7 +96,11 @@
       "stage": 3,
       "stageNameZh": "命题裁定",
       "meaning": "命题轮全部有效标注员已提交（或已具备比对条件），等待命题裁定者比对、认定、记录理由并确认冻结。",
-      "sources": ["FR-F15-01", "FR-F15-03", "设计表 3-5"]
+      "sources": [
+        "FR-F15-01",
+        "FR-F15-03",
+        "设计表 3-5"
+      ]
     },
     {
       "code": "PENDING_RELATION_ANNOTATION",
@@ -89,7 +109,11 @@
       "stage": 4,
       "stageNameZh": "关系标注",
       "meaning": "pRev 已冻结生成；关系标注员在同一冻结命题基准上标注关系、刷新图示并独立提交。",
-      "sources": ["FR-F15-01", "FR-F5-09", "设计表 3-5"]
+      "sources": [
+        "FR-F15-01",
+        "FR-F5-09",
+        "设计表 3-5"
+      ]
     },
     {
       "code": "PENDING_RELATION_ADJUDICATION",
@@ -98,7 +122,11 @@
       "stage": 5,
       "stageNameZh": "关系裁定",
       "meaning": "关系轮全部有效标注员已提交，等待关系裁定者比对、认定、核对图示并确认定稿。",
-      "sources": ["FR-F15-01", "FR-F15-03", "设计表 3-5"]
+      "sources": [
+        "FR-F15-01",
+        "FR-F15-03",
+        "设计表 3-5"
+      ]
     },
     {
       "code": "FINALIZED",
@@ -107,37 +135,77 @@
       "stage": 6,
       "stageNameZh": "结果输出",
       "meaning": "rRev 与 FinalSnapshot 已写入；正式结果只读，可按导出资格查看与导出；导出留痕不改变本状态。",
-      "sources": ["FR-F15-01", "设计表 3-5", "UC V1.1 §2.3", "BR13"]
+      "sources": [
+        "FR-F15-01",
+        "设计表 3-5",
+        "UC V1.1 §2.3",
+        "BR13"
+      ]
     }
   ],
   "subFlags": [
     {
       "code": "ADJUDICATION_DRAFT",
       "nameZh": "裁定草稿",
-      "appliesToStates": ["PENDING_ELEMENT_ANNOTATION", "PENDING_PROPOSITION_ADJUDICATION", "PENDING_RELATION_ANNOTATION", "PENDING_RELATION_ADJUDICATION"],
+      "appliesToStates": [
+        "PENDING_ELEMENT_ANNOTATION",
+        "PENDING_PROPOSITION_ADJUDICATION",
+        "PENDING_RELATION_ANNOTATION",
+        "PENDING_RELATION_ADJUDICATION"
+      ],
       "meaning": "裁定过程已保存中的草稿或认定结果（可长期停留、自动保存）；首份可靠提交后即可设置（含主状态尚未推进的待要素标注、待关系标注，其余本轮人员仍可独立提交），用于说明当前允许的动作，不改变主状态。",
-      "sources": ["设计 V5.0 §3.7.1", "设计 V5.0 附录 A（首份可靠提交允许起草）", "FR-F5-12", "FR-F15-10", "UC V1.1 §2.3", "UC V1.1 BR04", "UC V1.1 UC17 1a", "UC V1.1 UC09 1a"]
+      "sources": [
+        "设计 V5.0 §3.7.1",
+        "设计 V5.0 附录 A（首份可靠提交允许起草）",
+        "FR-F5-12",
+        "FR-F15-10",
+        "UC V1.1 §2.3",
+        "UC V1.1 BR04",
+        "UC V1.1 UC17 1a",
+        "UC V1.1 UC09 1a"
+      ]
     },
     {
       "code": "PENDING_RECHECK",
       "nameZh": "待重新审核",
-      "appliesToStates": ["PENDING_PROPOSITION_ADJUDICATION", "PENDING_RELATION_ADJUDICATION", "PENDING_RELATION_ANNOTATION"],
+      "appliesToStates": [
+        "PENDING_PROPOSITION_ADJUDICATION",
+        "PENDING_RELATION_ADJUDICATION",
+        "PENDING_RELATION_ANNOTATION"
+      ],
       "meaning": "提交集合变化（补交、追加人员等）后，原裁定草稿须按新集合核对；未变化且依据仍有效的认定可沿用。",
-      "sources": ["设计 V5.0 §3.7.1", "设计 V5.0 §3.5.2"]
+      "sources": [
+        "设计 V5.0 §3.7.1",
+        "设计 V5.0 §3.5.2"
+      ]
     },
     {
       "code": "PENDING_REVIEW",
       "nameZh": "待复核",
-      "appliesToStates": ["PENDING_RELATION_ANNOTATION", "PENDING_RELATION_ADJUDICATION"],
+      "appliesToStates": [
+        "PENDING_RELATION_ANNOTATION",
+        "PENDING_RELATION_ADJUDICATION"
+      ],
       "meaning": "命题解冻/新冻结后，已建立的关系按差异迁移：可迁移者保留来源，无法迁移者作废并标记待复核，须重新确认。",
-      "sources": ["FR-F15-10", "FR-F5-11", "SR-F15-08", "设计 V5.0 §3.7.3"]
+      "sources": [
+        "FR-F15-10",
+        "FR-F5-11",
+        "SR-F15-08",
+        "设计 V5.0 §3.7.3"
+      ]
     },
     {
       "code": "PROPOSITION_REVISION_FLAG",
       "nameZh": "命题修订标记（回退修订）",
-      "appliesToStates": ["PENDING_PROPOSITION_ADJUDICATION"],
+      "appliesToStates": [
+        "PENDING_PROPOSITION_ADJUDICATION"
+      ],
       "meaning": "定稿前回退获批执行后，主状态回到待命题裁定并附此标记；关系写操作关闭直至重新冻结。",
-      "sources": ["设计 V5.0 §3.7.1", "设计 V5.0 §3.7.3", "FR-F7-12"]
+      "sources": [
+        "设计 V5.0 §3.7.1",
+        "设计 V5.0 §3.7.3",
+        "FR-F7-12"
+      ]
     }
   ],
   "transitions": [
@@ -157,26 +225,43 @@
         "生成每案工作项与初始切分",
         "阶段一配置锁定，人员只可增不可减（FR-F2-09）"
       ],
-      "sources": ["FR-F2-06", "FR-F2-09", "设计表 3-5"]
+      "sources": [
+        "FR-F2-06",
+        "FR-F2-09",
+        "设计表 3-5"
+      ]
     },
     {
       "id": "T02",
       "action": "START_CUT_VERIFY",
       "nameZh": "归集并发起切割校验",
-      "from": ["PENDING_CUT", "CUT_ALIGNING"],
+      "from": [
+        "PENDING_CUT",
+        "CUT_ALIGNING"
+      ],
       "to": "CUT_VERIFYING",
       "guards": [
         "已归集本轮有效命题标注员的切割提交（正式工作项默认须归集两位有效命题标注人员的切割结果，表 3-1）",
         "冻结本轮输入引用并生成比对报告；期间新增有效提交使旧报告成为历史"
       ],
-      "effects": ["保存校验参与快照、算法版本与参数"],
-      "sources": ["设计表 3-5", "设计表 3-1", "SR-F15-07", "FR-F3-08"]
+      "effects": [
+        "保存校验参与快照、算法版本与参数"
+      ],
+      "sources": [
+        "设计表 3-5",
+        "设计表 3-1",
+        "SR-F15-07",
+        "FR-F3-08"
+      ]
     },
     {
       "id": "T03",
       "action": "CUT_VERIFY_PASS",
       "nameZh": "切割校验通过或确认争议基准",
-      "from": ["CUT_VERIFYING", "CUT_ALIGNING"],
+      "from": [
+        "CUT_VERIFYING",
+        "CUT_ALIGNING"
+      ],
       "to": "PENDING_ELEMENT_ANNOTATION",
       "guards": [
         "常规路径（from CUT_VERIFYING）：差异率 ≤ 任务配置阈值（默认 10%，FR-F3-08/FR-F3-09），或仅有一份有效切割结果——不做比对，直接判定通过并标注「单份，无一致性数据」（FR-F3-11）；基准边界数为 0 时不得通过，须先完成切割（FR-F3-11）",
@@ -186,21 +271,41 @@
       "routes": [
         {
           "code": "PASS_DIFF_RATE",
-          "from": ["CUT_VERIFYING"],
+          "from": [
+            "CUT_VERIFYING"
+          ],
           "when": "SRS 差异率 ≤ 任务阈值且统一切割版已确定（差异为 0 取一致版；有差异由裁定者按四项原则确定并留痕）",
-          "sources": ["FR-F3-09", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2", "input/cut-consistency.json outcomes.PASS"]
+          "sources": [
+            "FR-F3-09",
+            "设计 V5.0 §3.2",
+            "设计 V5.0 §7.1",
+            "设计 V5.0 §10.4.2",
+            "input/cut-consistency.json outcomes.PASS"
+          ]
         },
         {
           "code": "PASS_SINGLE_RESULT",
-          "from": ["CUT_VERIFYING"],
+          "from": [
+            "CUT_VERIFYING"
+          ],
           "when": "仅有一份有效切割结果，不做比对，直接判定通过并在报告中标注「单份，无一致性数据」",
-          "sources": ["FR-F3-11", "设计 V5.0 §7.1"]
+          "sources": [
+            "FR-F3-11",
+            "设计 V5.0 §7.1"
+          ]
         },
         {
           "code": "PASS_PROPORTION_DISPUTE",
-          "from": ["CUT_ALIGNING"],
+          "from": [
+            "CUT_ALIGNING"
+          ],
           "when": "差异率超标、多轮重切仍未收敛（校验轮次 ≥2，以两次独立、有效的已完成校验报告为准，至少一次实际重切，各轮报告均超阈值；同一报告的重复请求或幂等重放不累计轮次；分母无效 m=0 的报告不得计入）并正式升级为颗粒度争议，由命题裁定者确认基准切割并留痕（争议升级原因、校验轮次与各轮报告、基准切割版本、裁定者）；基准切割即统一切割版，不再重复要求差异率 ≤ 阈值",
-          "sources": ["FR-F3-10", "设计 V5.0 表 3-1", "设计 V5.0 表 3-5（通过切割或确认争议：待切割校验或待对齐进入待要素标注）", "input/cut-consistency.json outcomes.PROPORTION_DISPUTE"]
+          "sources": [
+            "FR-F3-10",
+            "设计 V5.0 表 3-1",
+            "设计 V5.0 表 3-5（通过切割或确认争议：待切割校验或待对齐进入待要素标注）",
+            "input/cut-consistency.json outcomes.PROPORTION_DISPUTE"
+          ]
         }
       ],
       "effects": [
@@ -209,13 +314,24 @@
         "通知相关标注员"
       ],
       "note": "FR-F3-10 的颗粒度争议出口是终止「多轮重切仍不收敛」循环的唯一路径（设计表 3-5「确认争议」），不得以反复重新校验要求差异率 ≤ 阈值；反之，争议升级与裁定者确认基准必须留痕，未升级争议的一般统一版不得把 CUT_ALIGNING 直接推进到 PENDING_ELEMENT_ANNOTATION（v1.2 跨域对齐，NC-17）。v1.3 细化升级轮次口径（两次独立、有效的已完成校验报告，幂等重放不累计，m=0 报告不计入）并配对正向验收 NC-19。",
-      "sources": ["FR-F3-09", "FR-F3-10", "FR-F3-11", "设计表 3-1", "设计表 3-5", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2"]
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-10",
+        "FR-F3-11",
+        "设计表 3-1",
+        "设计表 3-5",
+        "设计 V5.0 §3.2",
+        "设计 V5.0 §7.1",
+        "设计 V5.0 §10.4.2"
+      ]
     },
     {
       "id": "T04",
       "action": "CUT_VERIFY_FAIL",
       "nameZh": "切割校验不通过",
-      "from": ["CUT_VERIFYING"],
+      "from": [
+        "CUT_VERIFYING"
+      ],
       "to": "CUT_ALIGNING",
       "guards": [
         "差异率 > 阈值（默认 10%）；或存在多份有效切割而中位分母 m=0——d/m 不可定义，自动校验不通过，不得以「差异率 > 阈值」的数值口径比较，也不得放行，须提示先完成切割（补齐有效切割后经 T02 重新校验，FR-F3-11、设计 V5.0 §7.1）",
@@ -226,31 +342,48 @@
         "分母无效（m=0）的报告不计算差异率、不满足 T03 任何 PASS 路径，且不得计入 P-06 颗粒度争议的升级轮次"
       ],
       "note": "m=0 零分母是独立失败出口（丙 2026-12-19 复核 v1.2 时提出、乙/丁附议，v1.3 补齐）：多份结果而中位分母 m=0 时 d/m 不可定义，不能靠数值比较卡在 CUT_VERIFYING，也不能冒充「差异率超阈值」的报告去凑 P-06 的升级轮次；按本迁移进入 CUT_ALIGNING 并提示先完成切割（NC-18）。",
-      "sources": ["FR-F3-09", "FR-F3-11", "SR-F15-07", "FR-F15-10", "设计 V5.0 §7.1"]
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-11",
+        "SR-F15-07",
+        "FR-F15-10",
+        "设计 V5.0 §7.1"
+      ]
     },
     {
       "id": "T05",
       "action": "ALL_PROPOSITION_SUBMISSIONS_IN",
       "nameZh": "命题轮全部提交",
-      "from": ["PENDING_ELEMENT_ANNOTATION"],
+      "from": [
+        "PENDING_ELEMENT_ANNOTATION"
+      ],
       "to": "PENDING_PROPOSITION_ADJUDICATION",
       "guards": [
         "同一轮次内全部有效命题标注员均已提交（以事务中当前有效分配计算，FR-F15-03；按「当前有效分配」计算全部提交，BR04）",
-        "推进方式为自动推进时满足条件即推进；为人工确认后推进（默认）时等待人工确认（FR-F15-07）"
+        "推进方式为自动推进时满足条件即推进；为人工确认后推进（默认）时等待人工确认（FR-F15-07）",
+        "提交人数按「工作项 + 轮次 + 有效标注员」去重归集：同一标注员多份草稿、不同幂等键只归集最新可靠提交并计 1 人（v1.6，NC-25）"
       ],
       "effects": [
         "生成提交集合摘要",
         "首份可靠提交时裁定员即可查看并起草（设置子标记 ADJUDICATION_DRAFT），但不推进主状态；其余本轮人员仍可独立提交",
-        "人工确认推进时显示待确认进度，确认前尚未进入裁定"
+        "人工确认推进时显示待确认进度，确认前尚未进入裁定",
+        "同一标注员再次提交不重复计入人数、不触发 AUTO 推进；提交草稿历史保留（v1.6）"
       ],
-      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "BR04"],
-      "note": "v1.5 细化触发方式：个人草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效标注员提交后——自动推进（AUTO）立即走本迁移；人工确认后推进（MANUAL，默认）由命题裁定者 POST /works/{w}/advance-confirm 确认后走本迁移（未齐备不得推进，NC-23；非本裁定者 403，NC-24）。"
+      "sources": [
+        "FR-F15-03",
+        "FR-F15-07",
+        "设计表 3-5",
+        "BR04"
+      ],
+      "note": "v1.5 细化触发方式：个人草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效标注员提交后——自动推进（AUTO）立即走本迁移；人工确认后推进（MANUAL，默认）由命题裁定者 POST /works/{w}/advance-confirm 确认后走本迁移（未齐备不得推进，NC-23；非本裁定者 403，NC-24）。 v1.6：提交按有效标注员去重（同人补交不重复计数，NC-25）。"
     },
     {
       "id": "T06",
       "action": "FREEZE_PROPOSITION",
       "nameZh": "确认命题裁定（冻结）",
-      "from": ["PENDING_PROPOSITION_ADJUDICATION"],
+      "from": [
+        "PENDING_PROPOSITION_ADJUDICATION"
+      ],
       "to": "PENDING_RELATION_ANNOTATION",
       "guards": [
         "当前有效分配中全部标注员均已提交且为合格草稿（BR04）",
@@ -262,37 +395,57 @@
         "确认请求携带的提交集合摘要与当前集合一致（设计 §3.5.2）"
       ],
       "effects": [
-        "同一事务写入 pRev（当前唯一活跃）、源版本清单、裁定依据与阶段记录",
-        "原命题版本转为只读（锁 L1）",
-        "置状态为待关系标注并通知关系标注员",
+        "同一事务写入新 pRev（新稳定标识，sequence 单调递增，当前唯一活跃；T09 解冻后重新冻结不得复用旧 pRev）与源版本清单、裁定依据及阶段记录",
+        "原命题版本转为只读（锁 L1）；此前被 T09 归档的旧 pRev 保留为历史（SUPERSEDED）",
+        "置状态为待关系标注并通知关系标注员；关系轮按新 pRev 重新归集有效关系提交",
         "写入版本记录与强制审计（FREEZE）"
       ],
-      "sources": ["FR-F5-07", "FR-F5-08", "FR-F5-09", "FR-F2-07", "设计表 3-1", "设计表 3-5", "BR04"]
+      "sources": [
+        "FR-F5-07",
+        "FR-F5-08",
+        "FR-F5-09",
+        "FR-F2-07",
+        "设计表 3-1",
+        "设计表 3-5",
+        "BR04"
+      ],
+      "note": "v1.6：每次成功冻结生成新的稳定 pRev（如 P-03 → P-04，sequence 递增）；T09 归档的旧 pRev 仅作历史，重新冻结不得复用旧基准（FR-F5-11、设计 §3.7.3、NC-29）。"
     },
     {
       "id": "T07",
       "action": "ALL_RELATION_SUBMISSIONS_IN",
       "nameZh": "关系轮全部提交",
-      "from": ["PENDING_RELATION_ANNOTATION"],
+      "from": [
+        "PENDING_RELATION_ANNOTATION"
+      ],
       "to": "PENDING_RELATION_ADJUDICATION",
       "guards": [
         "同一 pRev 上全部有效关系标注员均已提交（FR-F15-03，设计表 3-5）",
         "推进方式同 T05（自动推进 / 人工确认后推进）",
-        "各提交均绑定当前活跃 pRev（换 pRev 的旧提交保持历史状态，须新建或迁移草稿后重新提交）"
+        "各提交均绑定当前活跃 pRev（换 pRev 的旧提交保持历史状态，须新建或迁移草稿后重新提交）",
+        "提交人数按「工作项 + 当前 pRev + 有效关系标注员」去重归集：同一标注员多份草稿只计 1 人；旧 pRev 上的提交保留为历史（v1.6）"
       ],
       "effects": [
         "固定提交集合摘要",
         "零关系提交亦须人工确认",
         "首份可靠提交时关系裁定员可起草（子标记 ADJUDICATION_DRAFT）"
       ],
-      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "设计表 3-1", "BR04"],
-      "note": "v1.5 细化触发方式同 T05：关系草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效关系标注员提交后，AUTO 立即走本迁移，MANUAL（默认）由关系裁定者 POST /works/{w}/advance-confirm 确认后走本迁移；各提交须绑定当前活跃 pRev。"
+      "sources": [
+        "FR-F15-03",
+        "FR-F15-07",
+        "设计表 3-5",
+        "设计表 3-1",
+        "BR04"
+      ],
+      "note": "v1.5 细化触发方式同 T05：关系草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效关系标注员提交后，AUTO 立即走本迁移，MANUAL（默认）由关系裁定者 POST /works/{w}/advance-confirm 确认后走本迁移；各提交须绑定当前活跃 pRev。 v1.6：按有效关系标注员去重，关系轮计数绑定当前 pRev。"
     },
     {
       "id": "T08",
       "action": "FINALIZE_RELATION",
       "nameZh": "确认关系定稿",
-      "from": ["PENDING_RELATION_ADJUDICATION"],
+      "from": [
+        "PENDING_RELATION_ADJUDICATION"
+      ],
       "to": "FINALIZED",
       "guards": [
         "同一 pRev 上全部有效关系提交齐备（设计表 3-1）",
@@ -307,13 +460,24 @@
         "写入版本记录与强制审计（FINALIZE），通知创建者与有权导出者",
         "导出留痕不改变本状态"
       ],
-      "sources": ["设计表 3-1", "设计表 3-5", "FR-F7-08", "FR-F7-09", "FR-F7-10", "FR-F15-06", "BR13"]
+      "sources": [
+        "设计表 3-1",
+        "设计表 3-5",
+        "FR-F7-08",
+        "FR-F7-09",
+        "FR-F7-10",
+        "FR-F15-06",
+        "BR13"
+      ]
     },
     {
       "id": "T09",
       "action": "APPROVE_ROLLBACK_BEFORE_FINALIZE",
       "nameZh": "定稿前回退（命题解冻）批准并执行",
-      "from": ["PENDING_RELATION_ANNOTATION", "PENDING_RELATION_ADJUDICATION"],
+      "from": [
+        "PENDING_RELATION_ANNOTATION",
+        "PENDING_RELATION_ADJUDICATION"
+      ],
       "to": "PENDING_PROPOSITION_ADJUDICATION",
       "guards": [
         "关系裁定者提交回退申请（原因、目标工作项、原 pRev 及影响预览，FR-F7-12）",
@@ -321,13 +485,22 @@
         "执行前工作项未定稿且未更换基准；已定稿不可走本路径（须新建任务或结果再导入修订，FR-F7-11）"
       ],
       "effects": [
-        "保留旧 pRev 作为历史，清空活动关系基准指针，停写原关系草稿",
+        "保留旧 pRev 作为历史（archivedPRev，SUPERSEDED），清空活动关系基准指针，停写原关系草稿；旧 pRev 上的关系提交与计数保留为历史",
         "主状态回到待命题裁定并附加子标记 PROPOSITION_REVISION_FLAG",
-        "新冻结时生成新的 pRev；关系按差异迁移仅产生候选结构，无法迁移者作废并标记待复核（PENDING_REVIEW）",
-        "写入强制审计（UNFREEZE）与版本记录"
+        "重新冻结时由 T06 生成新的 pRev（新稳定标识、sequence 递增，不复用归档的旧 pRev）；关系按差异迁移仅产生候选结构，无法迁移者作废并标记待复核（PENDING_REVIEW）",
+        "关系轮提交人数随 pRev 清空重新归集（新 pRev 上须重新提交）",
+        "写入强制审计（UNFREEZE）与版本记录；回退申请记录申请提交时的工作项修订号（设计 §3.7.3）"
       ],
       "resolution": "P-03 已确认（2026-12-18）：主状态 = PENDING_PROPOSITION_ADJUDICATION（待命题裁定）+ 子标记 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW。",
-      "sources": ["FR-F7-12", "设计表 3-1", "设计 V5.0 §3.7.3", "SR-F15-08", "FR-F5-11", "FR-F15-10"]
+      "sources": [
+        "FR-F7-12",
+        "设计表 3-1",
+        "设计 V5.0 §3.7.3",
+        "SR-F15-08",
+        "FR-F5-11",
+        "FR-F15-10"
+      ],
+      "note": "v1.6 固化：旧 pRev 归档保留、重新冻结必生成新 pRev（不复用 P-03，NC-29）；回退申请记录 workItemRevision。"
     }
   ],
   "stateMachineRules": [
@@ -344,8 +517,20 @@
   ],
   "openQuestions": [],
   "resolvedQuestions": [
-    {"id": "P-03", "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW", "date": "2026-12-18"},
-    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态；appliesToStates 含 PENDING_ELEMENT_ANNOTATION、PENDING_PROPOSITION_ADJUDICATION、PENDING_RELATION_ANNOTATION、PENDING_RELATION_ADJUDICATION（丙 2026-12-19 签收确认，v1.1 补齐首份提交即可起草的两个标注状态）", "date": "2026-12-19"},
-    {"id": "P-06", "decision": "切割放行跨域口径（丙 2026-12-19 复核 01e91a0 时提出）：按设计表 3-1、表 3-5 与 FR-F3-10，保留 CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION，但仅限正式升级「颗粒度争议」且命题裁定者确定基准切割并留痕（routes.PASS_PROPORTION_DISPUTE）；未升级争议时裁定者按四项原则确定的统一版仅作对齐/重切基准，差异率仍超阈值的主状态保持 CUT_ALIGNING、须重切后走 T02→T03（NC-17）。input/cut-consistency.json 的 gateAuthority 与 PROPORTION_DISPUTE 同步补该例外，消除「平台放行、输入阻断」与无限循环两种风险。v1.2 经丙 2026-12-19 复核通过（同意轮次 ≥2 门槛与保留争议出口），乙 2026-12-19 确认、丁 2026-12-19 签收 input v1.2 时同意；v1.3 按丙复核建议补 T04 m=0 失败出口（NC-18）、升级轮次细化（两次独立有效报告、幂等重放不累计、m=0 报告不计入）与配对正向验收（NC-19），待丙复核；input 侧同步修订归乙", "date": "2026-12-19"}
+    {
+      "id": "P-03",
+      "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW",
+      "date": "2026-12-18"
+    },
+    {
+      "id": "P-05",
+      "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态；appliesToStates 含 PENDING_ELEMENT_ANNOTATION、PENDING_PROPOSITION_ADJUDICATION、PENDING_RELATION_ANNOTATION、PENDING_RELATION_ADJUDICATION（丙 2026-12-19 签收确认，v1.1 补齐首份提交即可起草的两个标注状态）",
+      "date": "2026-12-19"
+    },
+    {
+      "id": "P-06",
+      "decision": "切割放行跨域口径（丙 2026-12-19 复核 01e91a0 时提出）：按设计表 3-1、表 3-5 与 FR-F3-10，保留 CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION，但仅限正式升级「颗粒度争议」且命题裁定者确定基准切割并留痕（routes.PASS_PROPORTION_DISPUTE）；未升级争议时裁定者按四项原则确定的统一版仅作对齐/重切基准，差异率仍超阈值的主状态保持 CUT_ALIGNING、须重切后走 T02→T03（NC-17）。input/cut-consistency.json 的 gateAuthority 与 PROPORTION_DISPUTE 同步补该例外，消除「平台放行、输入阻断」与无限循环两种风险。v1.2 经丙 2026-12-19 复核通过（同意轮次 ≥2 门槛与保留争议出口），乙 2026-12-19 确认、丁 2026-12-19 签收 input v1.2 时同意；v1.3 按丙复核建议补 T04 m=0 失败出口（NC-18）、升级轮次细化（两次独立有效报告、幂等重放不累计、m=0 报告不计入）与配对正向验收（NC-19），待丙复核；input 侧同步修订归乙",
+      "date": "2026-12-19"
+    }
   ]
 }

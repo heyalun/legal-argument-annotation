@@ -85,6 +85,10 @@ final class ContractCaseSupport {
       if (dm.find()) {
         draftId = dm.group(1);
         seedDraft(work, g, draftId, roles, store);
+      } else if (path.endsWith("/submissions") && w.has("body") && w.get("body").hasNonNull("draftId")) {
+        // NC-25：提交请求体指向的草稿需先落入内存存储
+        draftId = w.get("body").get("draftId").asText();
+        seedDraft(work, g, draftId, roles, store);
       }
       if (g.hasNonNull("reopenRequest")) {
         String reqId = g.get("reopenRequest").asText();
@@ -92,13 +96,20 @@ final class ContractCaseSupport {
             g.hasNonNull("requestPRev") ? g.get("requestPRev").asText() : work.activePRev;
         ReopenRequest rr =
             new ReopenRequest(
-                reqId, workId, "u_rel_adj", "根因位于命题轮", workId, requestPRev, "受影响关系 2 条");
+                reqId, workId, "u_rel_adj", "根因位于命题轮", workId, requestPRev, "受影响关系 2 条", work.revision);
         rr.status = g.path("reopenRequestApproved").asBoolean(false) ? "APPROVED" : "SUBMITTED";
         store.putReopenRequest(rr);
       }
     }
 
     String body = (method.equals("POST") || method.equals("PUT")) ? "{\"case\":\"" + id + "\"}" : "";
+    if (w.has("body")) {
+      try {
+        body = mapper.writeValueAsString(w.get("body"));
+      } catch (Exception e) {
+        throw new IllegalStateException("无法序列化用例请求体：" + id, e);
+      }
+    }
     String url = (path.startsWith("/releases/") ? "/api/v1/teaching" : "/api/v1/annotation") + path;
 
     String idemKey = null;
@@ -268,6 +279,21 @@ final class ContractCaseSupport {
     work.requiredRelation = required;
     work.submittedProposition = submitted;
     work.submittedRelation = submitted;
+    if (g.has("archivedPRev") && !g.get("archivedPRev").isNull()) {
+      work.archivedPRev = g.get("archivedPRev").asText();
+    }
+    if (g.has("pRevSequence")) {
+      work.pRevSequence = g.get("pRevSequence").asInt();
+    }
+    if (g.has("priorSubmitter") && !g.get("priorSubmitter").isNull()) {
+      work.propositionSubmitters.add(g.get("priorSubmitter").asText());
+    }
+    if (g.has("priorRelationSubmitter") && !g.get("priorRelationSubmitter").isNull()) {
+      work.relationSubmitters.add(g.get("priorRelationSubmitter").asText());
+    }
+    if (g.has("priorSubmissionDraft") && !g.get("priorSubmissionDraft").isNull()) {
+      work.propositionSubmissionDrafts.add(g.get("priorSubmissionDraft").asText());
+    }
 
     if (g.has("activePRev")) {
       work.activePRev = g.get("activePRev").isNull() ? null : g.get("activePRev").asText();
@@ -348,7 +374,11 @@ final class ContractCaseSupport {
               : "ANNOTATE_RELATION";
     }
     Draft draft = new Draft(draftId, work.id, ACTOR_ID, kind, operation);
+    if (g.has("draftOwner") && !g.get("draftOwner").isNull()) {
+      draft.ownerId = g.get("draftOwner").asText();
+    }
     draft.revision = g.path("etagStale").asBoolean(false) ? 2 : 1;
+    draft.submitted = g.path("draftSubmitted").asBoolean(false);
     draft.content = "seed";
     store.putDraft(draft);
   }

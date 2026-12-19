@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.5",
+  "contractVersion": "v1.6",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -90,7 +90,12 @@
       "httpStatus": 409,
       "errorCode": "STAGE_CLOSED",
       "message": "命题集尚未冻结，关系标注未开放",
-      "sources": ["FR-F15-04", "SR-F15-02", "FR-F14-05", "UC V1.1 §2.3"]
+      "sources": [
+        "FR-F15-04",
+        "SR-F15-02",
+        "FR-F14-05",
+        "UC V1.1 §2.3"
+      ]
     },
     {
       "id": "G2",
@@ -103,7 +108,12 @@
       "httpStatus": 409,
       "errorCode": "STAGE_CLOSED",
       "message": "关系轮尚未定稿，暂不可导出",
-      "sources": ["FR-F15-06", "SR-F15-04", "CR-07", "UC V1.1 §2.3"]
+      "sources": [
+        "FR-F15-06",
+        "SR-F15-04",
+        "CR-07",
+        "UC V1.1 §2.3"
+      ]
     }
   ],
   "readonlyLocks": [
@@ -117,7 +127,14 @@
       "errorCode": "STAGE_CLOSED",
       "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本",
       "dbEnforcement": "数据库层拒绝更新与删除（约束/触发器；QR-06、IF-SW-05、设计 §6.6.2），不得只靠应用层判断",
-      "sources": ["FR-F15-05", "FR-F5-10", "FR-F4-11", "CR-03", "GR-3", "FR-F5-08"]
+      "sources": [
+        "FR-F15-05",
+        "FR-F5-10",
+        "FR-F4-11",
+        "CR-03",
+        "GR-3",
+        "FR-F5-08"
+      ]
     },
     {
       "id": "L2",
@@ -129,7 +146,12 @@
       "errorCode": "STAGE_CLOSED",
       "message": "关系已定稿，不可直接编辑；如需修订请新建任务或再导入",
       "dbEnforcement": "同 L1（数据库层拒绝更新与删除）",
-      "sources": ["FR-F7-11", "CR-03", "GR-3", "QR-06"]
+      "sources": [
+        "FR-F7-11",
+        "CR-03",
+        "GR-3",
+        "QR-06"
+      ]
     }
   ],
   "unlockPaths": [
@@ -140,14 +162,24 @@
       "precondition": "工作项处于关系轮且未定稿；执行前复核申请、审批、版本与权限（设计 §3.7.3）",
       "effect": "旧 pRev 保留为历史；清空活动关系基准指针、停写原关系草稿；主状态回到待命题裁定并附 PROPOSITION_REVISION_FLAG；重新冻结时生成新的 pRev，已建关系按差异迁移、无法迁移者作废并标记待复核",
       "httpStatusForNormalWrite": 409,
-      "sources": ["FR-F15-12", "FR-F5-11", "FR-F7-12", "设计表 3-1", "设计 V5.0 §3.7.3"]
+      "sources": [
+        "FR-F15-12",
+        "FR-F5-11",
+        "FR-F7-12",
+        "设计表 3-1",
+        "设计 V5.0 §3.7.3"
+      ]
     },
     {
       "id": "U2",
       "nameZh": "定稿关系",
       "who": "关系裁定者（T08 全部条件满足）",
       "effect": "写入 rRev 与 FinalSnapshot，此后关系集只读；已定稿不接受回退",
-      "sources": ["FR-F15-12", "FR-F7-11", "设计表 3-5"]
+      "sources": [
+        "FR-F15-12",
+        "FR-F7-11",
+        "设计表 3-5"
+      ]
     }
   ],
   "noBypass": [
@@ -159,13 +191,28 @@
   "rejectMessageRule": {
     "httpStatus": 409,
     "errorCode": "STAGE_CLOSED",
-    "mustContain": ["当前状态（state 中文名）", "缺失的前置条件", "可执行的下一步"],
+    "mustContain": [
+      "当前状态（state 中文名）",
+      "缺失的前置条件",
+      "可执行的下一步"
+    ],
     "example": "当前状态：待切割；缺少前置条件：命题轮全部提交并完成命题裁定冻结；下一步：完成切割校验后进入要素标注。",
-    "sources": ["FR-F15-09", "IF-UI-05"]
+    "sources": [
+      "FR-F15-09",
+      "IF-UI-05"
+    ]
   },
   "openQuestions": [],
   "resolvedQuestions": [
-    {"id": "P-04", "decision": "解冻审批链按三步链：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿（设计表 3-1、FR-F7-12）", "date": "2026-12-18"},
-    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态（丙 2026-12-19 签收确认；适用状态见 states.json）", "date": "2026-12-19"}
+    {
+      "id": "P-04",
+      "decision": "解冻审批链按三步链：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿（设计表 3-1、FR-F7-12）",
+      "date": "2026-12-18"
+    },
+    {
+      "id": "P-05",
+      "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态（丙 2026-12-19 签收确认；适用状态见 states.json）",
+      "date": "2026-12-19"
+    }
   ]
 }

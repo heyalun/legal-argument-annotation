@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.5",
+  "contractVersion": "v1.6",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -49,99 +49,225 @@
       "key": "gRev",
       "ownerDomain": "input",
       "fieldsSummary": "指南版本号、状态、内容哈希、规则配置、修正清单；文件使用 SHA-256（FileBlob(hash)）",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "Document / DocumentRevision",
       "key": "docId / dRev",
       "ownerDomain": "input",
       "fieldsSummary": "案号 UQ；dRev 有 docId FK、原文哈希、段落表、说理区间与来源元数据；生效指针关联同 docId",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "Task / WorkItem",
       "key": "taskId / workId",
       "ownerDomain": "platform",
       "fieldsSummary": "工作项存任务、文书、dRev、gRev、状态修订、活跃 pRev 和定稿指针；UQ(taskId, docId)；同工作项复合 FK 限制指针",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "RoleAssignment",
       "key": "assignmentId",
       "ownerDomain": "platform",
       "fieldsSummary": "workId、round、duty、userId、grantId、有效期；活跃职责按前四项唯一；每轮单裁定者；按 userId、workId 建索引",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "CutRevision",
       "key": "cRev",
       "ownerDomain": "input",
       "fieldsSummary": "绑定 workId、dRev、gRev、owner 与用途；子表以 (cRev, ordinal) 标识；个人提交与冻结版为追加快照",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "ElementRevision / Element",
       "key": "pOrDraftRev / (pOrDraftRev, elementId)",
       "ownerDomain": "proposition",
       "fieldsSummary": "startU16、endU16、displayNo、typeCode、quoteHash、reason；UQ(版, displayNo)；类型 FK(gRev, typeCode)；冻结时校验覆盖、顺序和类型；草稿有 rowVersion",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "RelationDraft / DraftChange",
       "key": "draftId / (draftId, seq)",
       "ownerDomain": "relation-render",
       "fieldsSummary": "所属工作项、编辑者、pRev 与 ETag；每次可靠写入按 seq 保存结构增量",
-      "sources": ["设计表 6-2", "设计 §6.1.2"]
+      "sources": [
+        "设计表 6-2",
+        "设计 §6.1.2"
+      ]
     },
     {
       "name": "RelationRevision / Relation",
       "key": "rRev / (rRev, relationId)",
       "ownerDomain": "relation-render",
       "fieldsSummary": "关系快照固定引用同工作项 pRev；保存类型、序号、签名与表达式；提交及定稿快照在 (版本, signature) 去重，布局另表",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "Operand",
       "key": "(rRev, relationId, position)",
       "ownerDomain": "relation-render",
       "fieldsSummary": "role 记录成员角色；pRev 沿用父关系绑定；elementId 与 childRelationId 恰填一项；复合 FK 指回同版关系或当前 pRev 要素",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "Submission / Decision / FinalSnapshot",
       "key": "submissionId / decisionId / finalId",
       "ownerDomain": "proposition（裁定与 pRev）/ relation-render（rRev 与 FinalSnapshot）",
       "fieldsSummary": "提交引用本人轮次和个人快照；裁定保存差异、依据、处理人与源提交；finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链",
-      "sources": ["设计表 6-2"]
+      "sources": [
+        "设计表 6-2"
+      ]
     },
     {
       "name": "AuditEvent / Receipt / Outbox / ExportJob",
       "key": "eventId / (actor, targetScope, action, key) / eventId / jobId",
       "ownerDomain": "platform（AuditEvent、Receipt、Outbox）/ relation-render（ExportJob 业务字段）",
       "fieldsSummary": "业务审计、幂等回执及通知同事务写入；回执唯一键 (actor, targetScope, action, key)，关系命令 targetScope 含 workId 与 draftId；作业记快照、哈希、分卷、租约、下载记录",
-      "sources": ["设计表 6-2", "设计 §6.1.2"]
+      "sources": [
+        "设计表 6-2",
+        "设计 §6.1.2"
+      ]
     }
   ],
   "teachingEntities": [
-    {"name": "ClassGroup / Member", "key": "groupId / (groupId, userId)", "fieldsSummary": "教师和有效学生；本地引用使用统一主体 ID", "sources": ["设计表 6-3"]},
-    {"name": "MaterialCopy / GuideCopy", "key": "copyId / gRev", "fieldsSummary": "独立快照、哈希与来源；正式编号只作来源，数据库连接与主外键限定在教学域", "sources": ["设计表 6-3"]},
-    {"name": "ContentRevision / Question / QuestionKnowledge", "key": "tRev / (tRev, qId) / (qId, kId)", "fieldsSummary": "一 T 多 Q；发布时每 Q 至少一 K", "sources": ["设计表 6-3"]},
-    {"name": "Standard / StandardSet / StandardBinding", "key": "sRev / setRev / (setRev, qId)", "fieldsSummary": "一个 Q 可有多个历史 S；每个 L 仅一个生效标准集版本，每 Q 至多一项", "sources": ["设计表 6-3"]},
-    {"name": "Release / Assignment", "key": "lId / dId", "fieldsSummary": "L 引用不可变 tRev，保存时间、次数政策版本及受众；UQ(lId, studentId)", "sources": ["设计表 6-3"]},
-    {"name": "Attempt / Answer", "key": "aId / (aId, qId)", "fieldsSummary": "一 D 多 A，每 A、每 Q 至多一 B；提交后锁定；UQ(dId, ordinal)，同一 D 最多一个活跃草稿", "sources": ["设计表 6-3"]},
-    {"name": "Comparison / Diff / DiffLocator", "key": "reportId / diffId", "fieldsSummary": "报告固定答案、标准集、题目标准、算法和参数；Diff 可定位到双方多个区间和节点", "sources": ["设计表 6-3"]},
-    {"name": "Evaluation / EvaluationItem / ReleasedFeedback", "key": "eId / (eId, kId)", "fieldsSummary": "每 B 一个现行 V，F 知识点唯一；发布记录固定 eId、操作者和时间", "sources": ["设计表 6-3"]}
+    {
+      "name": "ClassGroup / Member",
+      "key": "groupId / (groupId, userId)",
+      "fieldsSummary": "教师和有效学生；本地引用使用统一主体 ID",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "MaterialCopy / GuideCopy",
+      "key": "copyId / gRev",
+      "fieldsSummary": "独立快照、哈希与来源；正式编号只作来源，数据库连接与主外键限定在教学域",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "ContentRevision / Question / QuestionKnowledge",
+      "key": "tRev / (tRev, qId) / (qId, kId)",
+      "fieldsSummary": "一 T 多 Q；发布时每 Q 至少一 K",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "Standard / StandardSet / StandardBinding",
+      "key": "sRev / setRev / (setRev, qId)",
+      "fieldsSummary": "一个 Q 可有多个历史 S；每个 L 仅一个生效标准集版本，每 Q 至多一项",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "Release / Assignment",
+      "key": "lId / dId",
+      "fieldsSummary": "L 引用不可变 tRev，保存时间、次数政策版本及受众；UQ(lId, studentId)",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "Attempt / Answer",
+      "key": "aId / (aId, qId)",
+      "fieldsSummary": "一 D 多 A，每 A、每 Q 至多一 B；提交后锁定；UQ(dId, ordinal)，同一 D 最多一个活跃草稿",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "Comparison / Diff / DiffLocator",
+      "key": "reportId / diffId",
+      "fieldsSummary": "报告固定答案、标准集、题目标准、算法和参数；Diff 可定位到双方多个区间和节点",
+      "sources": [
+        "设计表 6-3"
+      ]
+    },
+    {
+      "name": "Evaluation / EvaluationItem / ReleasedFeedback",
+      "key": "eId / (eId, kId)",
+      "fieldsSummary": "每 B 一个现行 V，F 知识点唯一；发布记录固定 eId、操作者和时间",
+      "sources": [
+        "设计表 6-3"
+      ]
+    }
   ],
   "invariants": [
-    {"id": "INV-01", "ownerDomain": "platform", "text": "工作项主状态必为 states.json 的 8 个值之一；同一任务内 (taskId, docId) 唯一。"},
-    {"id": "INV-02", "ownerDomain": "platform", "text": "每轮单裁定者；活跃职责按 (workId, round, duty, userId) 唯一（RoleAssignment）。"},
-    {"id": "INV-03", "ownerDomain": "platform", "text": "工作项当前活跃 pRev 至多一个；已冻结/已定稿的快照表及子表拒绝 UPDATE 与 DELETE（数据库约束或触发器，QR-06、IF-SW-05）。"},
-    {"id": "INV-04", "ownerDomain": "platform", "text": "版本记录与审计日志仅追加，不提供修改/删除接口或权限（IF-SW-05、FR-F16-03）。"},
-    {"id": "INV-05", "ownerDomain": "platform", "text": "幂等回执唯一键为 (actor, targetScope, action, key)；关系命令 targetScope 含 workId 与 draftId。"},
-    {"id": "INV-06", "ownerDomain": "platform", "text": "正式库与教学库物理隔离、各自审计与发件箱；跨域不建数据库外键（isolation.json）。"},
-    {"id": "INV-07", "ownerDomain": "proposition", "text": "冻结命题版本内 displayNo 唯一且连续，按原文顺序排列；startU16/endU16 不截断代理对且不越出文书范围。"},
-    {"id": "INV-08", "ownerDomain": "relation-render", "text": "全部关系版本固定引用同一 pRev；定稿 FinalSnapshot 同时固定 pRev、rRev、gRev、dRev 及两轮裁定链。"},
-    {"id": "INV-09", "ownerDomain": "relation-render", "text": "Operand 的 elementId 与 childRelationId 恰填一项，且指回同版关系或当前 pRev 要素；拒绝悬空、跨归属与循环引用。"}
+    {
+      "id": "INV-01",
+      "ownerDomain": "platform",
+      "text": "工作项主状态必为 states.json 的 8 个值之一；同一任务内 (taskId, docId) 唯一。"
+    },
+    {
+      "id": "INV-02",
+      "ownerDomain": "platform",
+      "text": "每轮单裁定者；活跃职责按 (workId, round, duty, userId) 唯一（RoleAssignment）。"
+    },
+    {
+      "id": "INV-03",
+      "ownerDomain": "platform",
+      "text": "工作项当前活跃 pRev 至多一个；已冻结/已定稿的快照表及子表拒绝 UPDATE 与 DELETE（数据库约束或触发器，QR-06、IF-SW-05）。"
+    },
+    {
+      "id": "INV-04",
+      "ownerDomain": "platform",
+      "text": "版本记录与审计日志仅追加，不提供修改/删除接口或权限（IF-SW-05、FR-F16-03）。"
+    },
+    {
+      "id": "INV-05",
+      "ownerDomain": "platform",
+      "text": "幂等回执唯一键为 (actor, targetScope, action, key)；关系命令 targetScope 含 workId 与 draftId。"
+    },
+    {
+      "id": "INV-06",
+      "ownerDomain": "platform",
+      "text": "正式库与教学库物理隔离、各自审计与发件箱；跨域不建数据库外键（isolation.json）。"
+    },
+    {
+      "id": "INV-07",
+      "ownerDomain": "proposition",
+      "text": "冻结命题版本内 displayNo 唯一且连续，按原文顺序排列；startU16/endU16 不截断代理对且不越出文书范围。"
+    },
+    {
+      "id": "INV-08",
+      "ownerDomain": "relation-render",
+      "text": "全部关系版本固定引用同一 pRev；定稿 FinalSnapshot 同时固定 pRev、rRev、gRev、dRev 及两轮裁定链。"
+    },
+    {
+      "id": "INV-09",
+      "ownerDomain": "relation-render",
+      "text": "Operand 的 elementId 与 childRelationId 恰填一项，且指回同版关系或当前 pRev 要素；拒绝悬空、跨归属与循环引用。"
+    },
+    {
+      "id": "INV-10",
+      "ownerDomain": "platform",
+      "text": "个人草稿仅所有者本人可见可写；已提交（submitted=true）的草稿只读；提交人数按「工作项 + 轮次（关系轮绑定当前 pRev）+ 有效标注员」去重归集，同一标注员多份草稿/不同幂等键不重复计数，补交保留草稿历史。"
+    },
+    {
+      "id": "INV-11",
+      "ownerDomain": "platform",
+      "text": "每次成功冻结生成新的 pRev（sequence 单调递增）；T09 归档的旧 pRev 保留为历史且不得复用；回退申请记录申请提交时的工作项修订号（workItemRevision）。"
+    }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"
 }

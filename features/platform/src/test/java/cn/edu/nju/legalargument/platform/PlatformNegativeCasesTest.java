@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（19 条，含 NC-17/18/19）。
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.6 共 29 条，含 NC-17~19 切割放行、
+ * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -51,7 +52,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(24, cases.size(), "contracts/platform/negative-cases.json 应含 24 条用例（v1.5）");
+    assertEquals(29, cases.size(), "contracts/platform/negative-cases.json 应含 29 条用例（v1.6）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -72,8 +73,80 @@ class PlatformNegativeCasesTest {
     switch (kind) {
       case "REPLAY" -> assertReplay(c, p, status, body, raw);
       case "POSITIVE" -> assertPositive(c, p, expect, status, body, raw);
+      case "DEDUPE" -> assertDedupe(c, p, expect, status, body, raw);
+      case "REFREEZE" -> assertRefreeze(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
+  }
+
+  /** NC-25：同一标注员另一份草稿提交后仍计 1/2，AUTO 不得提前推进；提交草稿历史保留。 */
+  private void assertDedupe(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(
+        expect.path("submitted").asInt(), body.path("submitted").asInt(), "提交人数须按有效标注员去重：" + raw);
+    assertEquals(expect.path("required").asInt(), body.path("required").asInt(), raw);
+    assertFalse(body.path("submissionId").asText().isBlank(), "应生成新的提交回执：" + raw);
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state, "AUTO 不得因同人补交提前推进");
+    assertEquals(expect.path("submitted").asInt(), work.submittedProposition, "提交人数不得重复累计");
+    String noTransition = expect.path("noTransition").asText();
+    assertFalse(
+        store.transitions().stream().anyMatch(t -> t.action().equals(noTransition)),
+        "不得写入推进迁移：" + noTransition);
+    for (JsonNode draft : expect.path("submissionHistoryIncludes")) {
+      assertTrue(
+          work.propositionSubmissionDrafts.contains(draft.asText()),
+          "提交草稿历史应保留：" + draft.asText() + "，实际 " + work.propositionSubmissionDrafts);
+    }
+    String draftId = c.path("when").path("body").path("draftId").asText();
+    var draft = store.draft(draftId);
+    assertNotNull(draft, "草稿应存在");
+    assertTrue(draft.submitted, "补交草稿应标记为已提交（历史保留）：" + draftId);
+  }
+
+  /** NC-29：T09 解冻后重新冻结必须生成新 pRev（sequence 递增），旧 pRev 保留历史。 */
+  private void assertRefreeze(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    String newPRev = body.path("pRev").asText();
+    assertFalse(newPRev.isBlank(), "应返回新 pRev：" + raw);
+    assertFalse(
+        expect.path("pRevNot").asText().equals(newPRev),
+        "重新冻结不得复用被归档的旧 pRev：" + newPRev);
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state);
+    assertEquals(newPRev, work.activePRev, "活跃 pRev 应指向新版本");
+    assertEquals(expect.path("pRevSequence").asInt(), work.pRevSequence, "冻结序号应递增");
+    assertEquals(
+        expect.path("archivedRetained").asText(),
+        work.archivedPRev,
+        "T09 归档的旧 pRev 应保留为历史");
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t -> t.transitionId().equals("T06") && t.toState().equals(expect.path("stateAfter").asText())),
+        "应写入 T06 状态变更版本记录");
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(e -> e.action().equals("FREEZE_PROPOSITION") && e.objectId().equals(p.workId())),
+        "应写入 FREEZE 强制审计");
   }
 
   /** NC-14：同键同摘要重放返回原成功回执，不重复写业务记录、审计与回执（步骤 3 先于门禁/版本）。 */
@@ -187,6 +260,10 @@ class PlatformNegativeCasesTest {
       assertFalse(
           raw.contains(p.targetId()),
           "错误响应不得泄露对象是否存在（不得出现目标 ID）：" + raw);
+      if (p.draftId() != null) {
+        assertFalse(
+            raw.contains(p.draftId()), "错误响应不得泄露草稿 ID 是否存在：" + raw);
+      }
     }
   }
 }

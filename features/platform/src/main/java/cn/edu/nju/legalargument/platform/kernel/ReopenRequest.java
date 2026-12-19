@@ -15,6 +15,8 @@ public class ReopenRequest {
   /** 申请关联的原 pRev（审批只对该 pRev 有效）。 */
   public final String originalPRev;
   public final String impactPreview;
+  /** 申请提交时的工作项修订号（设计 §3.7.3；关联原 pRev、申请与批准动作）。 */
+  public final long workItemRevisionAtRequest;
 
   /** SUBMITTED | APPROVED | EXECUTED | CANCELLED */
   public String status = "SUBMITTED";
@@ -29,7 +31,8 @@ public class ReopenRequest {
       String reason,
       String targetWorkId,
       String originalPRev,
-      String impactPreview) {
+      String impactPreview,
+      long workItemRevisionAtRequest) {
     this.id = id;
     this.workId = workId;
     this.requestedBy = requestedBy;
@@ -37,5 +40,6 @@ public class ReopenRequest {
     this.targetWorkId = targetWorkId;
     this.originalPRev = originalPRev;
     this.impactPreview = impactPreview;
+    this.workItemRevisionAtRequest = workItemRevisionAtRequest;
   }
 }

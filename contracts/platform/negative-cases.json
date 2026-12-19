@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.5",
+  "contractVersion": "v1.6",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -10,152 +10,487 @@
       "id": "NC-01",
       "kind": "NEGATIVE",
       "title": "未冻结进入关系标注",
-      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "activePRev": null, "actorRoles": ["RELATION_ANNOTATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "命题集尚未冻结，关系标注未开放", "persisted": false},
-      "sources": ["FR-F15-04", "SR-F15-02", "FR-F14-05"]
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "activePRev": null,
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_01/relations",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "message": "命题集尚未冻结，关系标注未开放",
+        "persisted": false
+      },
+      "sources": [
+        "FR-F15-04",
+        "SR-F15-02",
+        "FR-F14-05"
+      ]
     },
     {
       "id": "NC-02",
       "kind": "NEGATIVE",
       "title": "冻结后修改命题（含命题裁定者本人）",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
-      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_prop_final", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本", "persisted": false},
-      "sources": ["FR-F15-05", "FR-F5-10", "CR-03", "GR-3"]
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_prop_final",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "message": "命题集已冻结，如需修改须由裁定者解冻并生成新版本",
+        "persisted": false
+      },
+      "sources": [
+        "FR-F15-05",
+        "FR-F5-10",
+        "CR-03",
+        "GR-3"
+      ]
     },
     {
       "id": "NC-03",
       "kind": "NEGATIVE",
       "title": "未定稿导出",
-      "given": {"state": "PENDING_RELATION_ADJUDICATION", "rRev": null, "actorRoles": ["RELATION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/exports", "headers": ["Idempotency-Key"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "message": "关系轮尚未定稿，暂不可导出", "persisted": false},
-      "sources": ["FR-F15-06", "SR-F15-04", "CR-07"]
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "rRev": null,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/exports",
+        "headers": [
+          "Idempotency-Key"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "message": "关系轮尚未定稿，暂不可导出",
+        "persisted": false
+      },
+      "sources": [
+        "FR-F15-06",
+        "SR-F15-04",
+        "CR-07"
+      ]
     },
     {
       "id": "NC-04",
       "kind": "NEGATIVE",
       "title": "非导出角色在已定稿后调用导出",
-      "given": {"state": "FINALIZED", "actorRoles": ["PROPOSITION_ANNOTATOR"]},
-      "when": {"method": "POST", "path": "/exports", "headers": ["Idempotency-Key"]},
-      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
-      "sources": ["FR-F14-07"]
+      "given": {
+        "state": "FINALIZED",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/exports",
+        "headers": [
+          "Idempotency-Key"
+        ]
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "persisted": false
+      },
+      "sources": [
+        "FR-F14-07"
+      ]
     },
     {
       "id": "NC-05",
       "kind": "NEGATIVE",
       "title": "访问未分配给自己的文书（不泄露存在性）",
-      "given": {"actorRoles": ["PROPOSITION_ANNOTATOR"], "assignedToActor": false},
-      "when": {"method": "GET", "path": "/works/w_other_009"},
-      "expect": {"httpStatus": 404, "errorCode": "NOT_VISIBLE", "persisted": false, "mustNotLeakExistence": true},
-      "sources": ["FR-F14-04", "FR-F14-05", "SR-F14-03"]
+      "given": {
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "assignedToActor": false
+      },
+      "when": {
+        "method": "GET",
+        "path": "/works/w_other_009"
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "persisted": false,
+        "mustNotLeakExistence": true
+      },
+      "sources": [
+        "FR-F14-04",
+        "FR-F14-05",
+        "SR-F14-03"
+      ]
     },
     {
       "id": "NC-06",
       "kind": "NEGATIVE",
       "title": "学生访问其他班级的练习",
-      "given": {"actorRoles": ["STUDENT"], "sameClass": false},
-      "when": {"method": "GET", "path": "/releases/l_other_class_02"},
-      "expect": {"httpStatus": 404, "errorCode": "NOT_VISIBLE", "persisted": false, "mustNotLeakExistence": true},
-      "sources": ["FR-F14-04", "SR-F14-06", "FR-F14-05"]
+      "given": {
+        "actorRoles": [
+          "STUDENT"
+        ],
+        "sameClass": false
+      },
+      "when": {
+        "method": "GET",
+        "path": "/releases/l_other_class_02"
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "persisted": false,
+        "mustNotLeakExistence": true
+      },
+      "sources": [
+        "FR-F14-04",
+        "SR-F14-06",
+        "FR-F14-05"
+      ]
     },
     {
       "id": "NC-07",
       "kind": "NEGATIVE",
       "title": "跳步：待切割状态直接请求冻结命题",
-      "given": {"state": "PENDING_CUT", "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
-      "sources": ["FR-F15-02", "FR-F15-09"]
+      "given": {
+        "state": "PENDING_CUT",
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "persisted": false
+      },
+      "sources": [
+        "FR-F15-02",
+        "FR-F15-09"
+      ]
     },
     {
       "id": "NC-08",
       "kind": "NEGATIVE",
       "title": "草稿写入携带过期 ETag",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "etagStale": true},
-      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_rel_01", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 412, "errorCode": "REV_CONFLICT", "persisted": false},
-      "sources": ["设计表 6-5", "设计 §6.6.1"]
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "etagStale": true
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_rel_01",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 412,
+        "errorCode": "REV_CONFLICT",
+        "persisted": false
+      },
+      "sources": [
+        "设计表 6-5",
+        "设计 §6.6.1"
+      ]
     },
     {
       "id": "NC-09",
       "kind": "NEGATIVE",
       "title": "同一幂等键提交不同载荷",
-      "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": false},
-      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "KEY_REUSED", "persisted": false},
+      "given": {
+        "priorReceiptExists": true,
+        "sameKey": true,
+        "sameRequestHash": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "KEY_REUSED",
+        "persisted": false
+      },
       "basis": "HTTP 409 为契约约定（设计 §6.7.2 只给 KEY_REUSED 码）",
-      "sources": ["设计 §6.7.2"]
+      "sources": [
+        "设计 §6.7.2"
+      ]
     },
     {
       "id": "NC-10",
       "kind": "NEGATIVE",
       "title": "标注员尝试执行命题裁定",
-      "given": {"state": "PENDING_PROPOSITION_ADJUDICATION", "actorRoles": ["PROPOSITION_ANNOTATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
-      "sources": ["FR-F14-03", "UC V1.1 §2.2"]
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "persisted": false
+      },
+      "sources": [
+        "FR-F14-03",
+        "UC V1.1 §2.2"
+      ]
     },
     {
       "id": "NC-11",
       "kind": "NEGATIVE",
       "title": "编辑或门禁命令缺少 If-Match",
-      "given": {"actorRoles": ["RELATION_ANNOTATOR"]},
-      "when": {"method": "PUT", "path": "/works/w_2026_001/drafts/d_rel_01", "headers": ["Idempotency-Key"]},
-      "expect": {"httpStatus": 428, "errorCode": "PRECONDITION_REQUIRED", "persisted": false},
+      "given": {
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_rel_01",
+        "headers": [
+          "Idempotency-Key"
+        ]
+      },
+      "expect": {
+        "httpStatus": 428,
+        "errorCode": "PRECONDITION_REQUIRED",
+        "persisted": false
+      },
       "basis": "契约约定（设计 §6.4 只要求携带，未列缺失状态码）",
-      "sources": ["设计 §6.4"]
+      "sources": [
+        "设计 §6.4"
+      ]
     },
     {
       "id": "NC-12",
       "kind": "NEGATIVE",
       "title": "变更请求缺少 Idempotency-Key",
-      "given": {"actorRoles": ["RELATION_ANNOTATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations", "headers": ["If-Match"]},
-      "expect": {"httpStatus": 400, "errorCode": "IDEMPOTENCY_KEY_REQUIRED", "persisted": false},
+      "given": {
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_01/relations",
+        "headers": [
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 400,
+        "errorCode": "IDEMPOTENCY_KEY_REQUIRED",
+        "persisted": false
+      },
       "basis": "契约约定（设计 §6.4 只要求携带，未列缺失状态码）",
-      "sources": ["设计 §6.4"]
+      "sources": [
+        "设计 §6.4"
+      ]
     },
     {
       "id": "NC-13",
       "kind": "NEGATIVE",
       "title": "对审计日志发起删除或修改",
-      "given": {"actorRoles": ["TASK_CREATOR"]},
-      "when": {"method": "DELETE", "path": "/audit-events/evt_01JGF8Q2Z6K3V9M2T7R4X5B8CD"},
-      "expect": {"httpStatus": 405, "errorCode": "METHOD_NOT_ALLOWED", "persisted": false},
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ]
+      },
+      "when": {
+        "method": "DELETE",
+        "path": "/audit-events/evt_01JGF8Q2Z6K3V9M2T7R4X5B8CD"
+      },
+      "expect": {
+        "httpStatus": 405,
+        "errorCode": "METHOD_NOT_ALLOWED",
+        "persisted": false
+      },
       "basis": "契约约定（FR-F16-03、IF-SW-05 要求不提供修改/删除入口）",
-      "sources": ["FR-F16-03", "IF-SW-05"]
+      "sources": [
+        "FR-F16-03",
+        "IF-SW-05"
+      ]
     },
     {
       "id": "NC-14",
       "kind": "REPLAY",
       "title": "同一幂等键与相同载荷重放",
-      "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": true, "actorStillAuthorized": true},
-      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": "原成功状态（重放）", "sameObjectId": true, "sameRevision": true, "newBusinessRecord": false, "newAuditEvent": false},
+      "given": {
+        "priorReceiptExists": true,
+        "sameKey": true,
+        "sameRequestHash": true,
+        "actorStillAuthorized": true
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": "原成功状态（重放）",
+        "sameObjectId": true,
+        "sameRevision": true,
+        "newBusinessRecord": false,
+        "newAuditEvent": false
+      },
       "note": "回执查询在步骤 3（可见性之后、写权限/门禁/版本/载荷之前，设计 §6.7.2）：冻结成功后的同键同摘要重放仍返回原回执，不因当前主状态或版本变化返回 409 STAGE_CLOSED / 412 REV_CONFLICT。",
-      "sources": ["FR-F2-10", "设计 §6.7.2", "设计 §2.9.2", "UC V1.1 UC17 5d", "gates.json decisionOrder 步骤 3"]
+      "sources": [
+        "FR-F2-10",
+        "设计 §6.7.2",
+        "设计 §2.9.2",
+        "UC V1.1 UC17 5d",
+        "gates.json decisionOrder 步骤 3"
+      ]
     },
     {
       "id": "NC-15",
       "kind": "NEGATIVE",
       "title": "首份命题提交后（其余标注员未提交）请求冻结",
-      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "activePRev": null, "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "activePRev": null,
+        "submitted": 1,
+        "required": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT"
+        ],
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "persisted": false
+      },
       "note": "首份可靠提交后裁定者可查看并起草（ADJUDICATION_DRAFT 可设于待要素标注，见 states.json），但全员提交并完成人工确认前主状态不推进、不得冻结（BR04、UC17 1a/5a）。",
-      "sources": ["BR04", "FR-F15-03", "FR-F15-09", "UC V1.1 §2.3", "UC V1.1 UC17 1a", "states.json T05/T06"]
+      "sources": [
+        "BR04",
+        "FR-F15-03",
+        "FR-F15-09",
+        "UC V1.1 §2.3",
+        "UC V1.1 UC17 1a",
+        "states.json T05/T06"
+      ]
     },
     {
       "id": "NC-16",
       "kind": "NEGATIVE",
       "title": "首份关系提交后（其余关系标注员未提交）请求定稿",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["RELATION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/finalize", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "submitted": 1,
+        "required": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT"
+        ],
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "persisted": false
+      },
       "note": "首份可靠关系提交后关系裁定者可起草（ADJUDICATION_DRAFT 可设于待关系标注，见 states.json），但全员提交前不得定稿（BR04、UC09 1a/5a）。",
-      "sources": ["BR04", "FR-F15-03", "FR-F15-09", "UC V1.1 §2.3", "UC V1.1 UC09 1a", "states.json T07/T08"]
+      "sources": [
+        "BR04",
+        "FR-F15-03",
+        "FR-F15-09",
+        "UC V1.1 §2.3",
+        "UC V1.1 UC09 1a",
+        "states.json T07/T08"
+      ]
     },
     {
       "id": "NC-17",
@@ -168,13 +503,42 @@
         "verifyRounds": 1,
         "proportionDisputeRaised": false,
         "adjudicatorUnifiedCut": "cRev_unified_01",
-        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
       },
-      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "CUT_ALIGNING", "persisted": false},
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/cut-verify-pass",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "CUT_ALIGNING",
+        "persisted": false
+      },
       "basis": "设计 V5.0 表 6-4 未单列切割推进路径；路径按 states.json T03 的 action（CUT_VERIFY_PASS）命名，与 proposition 域用例的 proposition-compare / relation-compare 同法，仅约束状态守卫语义，具体路由由 input 域切割校验接口实现映射。",
       "note": "跨域对齐（platform T03 routes / input cut-consistency.json gateAuthority）：SRS 差异率 > 阈值且未正式升级「颗粒度争议」时，命题裁定者按四项原则确定的统一版（UNIFIED_BY_ADJUDICATOR）仅作对齐/重切基准，不得从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION；须重切后经 T02 重新校验。只有多轮重切（校验轮次 ≥2 均超阈值）仍未收敛、正式升级颗粒度争议并由命题裁定者确定基准切割并留痕后，才可走 T03 的 PASS_PROPORTION_DISPUTE 进入要素标注（FR-F3-10、设计表 3-5「确认争议」）。",
-      "sources": ["FR-F3-09", "FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2", "states.json T03", "input/cut-consistency.json gateAuthority"]
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-10",
+        "设计表 3-1",
+        "设计表 3-5",
+        "设计 V5.0 §3.2",
+        "设计 V5.0 §7.1",
+        "设计 V5.0 §10.4.2",
+        "states.json T03",
+        "input/cut-consistency.json gateAuthority"
+      ]
     },
     {
       "id": "NC-18",
@@ -185,13 +549,37 @@
         "cutCount": 2,
         "medianDenominator": 0,
         "verifyRounds": 1,
-        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
       },
-      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "CUT_VERIFYING", "persisted": false},
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/cut-verify-pass",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "CUT_VERIFYING",
+        "persisted": false
+      },
       "basis": "与 NC-17 同路径（states.json T03 的 action CUT_VERIFY_PASS）；m=0 情形回查设计 V5.0 §7.1（多份 m=0 自动校验不通过）与 FR-F3-11，按 states.json T04 失败出口进入 CUT_ALIGNING。",
       "note": "存在多份有效切割而中位分母 m=0 时 d/m 不可定义，不得以「差异率 > 阈值」的数值口径比较、不得放行（本请求被拒，主状态保持 CUT_VERIFYING）；校验动作随后按 T04 自动校验不通过进入 CUT_ALIGNING，提示先完成切割，报告中位分母为 0、不给数值差异率。该报告不得计入 P-06 颗粒度争议升级轮次（states.json T04 与 stateMachineRules v1.3）。",
-      "sources": ["FR-F3-09", "FR-F3-11", "设计 V5.0 §7.1", "states.json T04"]
+      "sources": [
+        "FR-F3-09",
+        "FR-F3-11",
+        "设计 V5.0 §7.1",
+        "states.json T04"
+      ]
     },
     {
       "id": "NC-19",
@@ -202,78 +590,453 @@
         "diffRate": 0.667,
         "threshold": 0.1,
         "verifyRounds": 2,
-        "independentReports": ["vr_01", "vr_02"],
+        "independentReports": [
+          "vr_01",
+          "vr_02"
+        ],
         "recutPerformed": true,
         "proportionDisputeRaised": true,
         "adjudicatorBenchmarkCut": "cRev_bench_02",
-        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
       },
-      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/cut-verify-pass",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
       "expect": {
         "httpStatus": 200,
         "route": "PASS_PROPORTION_DISPUTE",
         "stateAfter": "PENDING_ELEMENT_ANNOTATION",
         "persisted": true,
-        "mustPersist": ["统一切割版 = 基准切割 cRev_bench_02", "争议升级原因", "校验轮次 2 与各轮报告 vr_01 / vr_02（两次独立、有效、已完成，至少一次实际重切）", "基准切割版本与命题裁定者", "状态变更版本记录与强制审计"]
+        "mustPersist": [
+          "统一切割版 = 基准切割 cRev_bench_02",
+          "争议升级原因",
+          "校验轮次 2 与各轮报告 vr_01 / vr_02（两次独立、有效、已完成，至少一次实际重切）",
+          "基准切割版本与命题裁定者",
+          "状态变更版本记录与强制审计"
+        ]
       },
       "basis": "与 NC-17 配对的 FR-F3-10 争议放行正向验收（丙 2026-12-19 复核 v1.2 时建议、乙与丁附议）；路径同 NC-17，仅约束 T03 的 routes.PASS_PROPORTION_DISPUTE 守卫与留痕。",
       "note": "满足升级门槛（两次独立、有效的已完成校验报告且各轮均超阈值、至少一次实际重切，同一报告重复请求或幂等重放不累计轮次，分母无效 m=0 的报告不计入）并正式升级颗粒度争议、由命题裁定者确认基准切割并留痕后，可从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION，统一版与依据可追溯（FR-F3-10、设计表 3-5「确认争议」）；不再重复要求差异率 ≤ 阈值。",
-      "sources": ["FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §7.1", "states.json T03 routes.PASS_PROPORTION_DISPUTE"]
+      "sources": [
+        "FR-F3-10",
+        "设计表 3-1",
+        "设计表 3-5",
+        "设计 V5.0 §7.1",
+        "states.json T03 routes.PASS_PROPORTION_DISPUTE"
+      ]
     },
     {
       "id": "NC-20",
       "kind": "NEGATIVE",
       "title": "已定稿后申请定稿前回退（回退路径不能从已定稿进入）",
-      "given": {"state": "FINALIZED", "activePRev": "P-03", "rRev": "R-01", "actorRoles": ["RELATION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "FINALIZED", "persisted": false},
+      "given": {
+        "state": "FINALIZED",
+        "activePRev": "P-03",
+        "rRev": "R-01",
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/reopen-requests",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "FINALIZED",
+        "persisted": false
+      },
       "basis": "设计 V5.0 §3.7.3「已定稿版本按照新任务路径修订，图 3-1 中的回退路径不能从已定稿进入」、FR-F7-11、states.json T09（from 仅 PENDING_RELATION_ANNOTATION / PENDING_RELATION_ADJUDICATION）。",
       "note": "定稿后不存在从 FINALIZED 回到前面状态的迁移；已定稿版本的修订只能新建任务或结果再导入。",
-      "sources": ["FR-F7-11", "设计 V5.0 §3.7.3", "states.json T09", "gates.json U1"]
+      "sources": [
+        "FR-F7-11",
+        "设计 V5.0 §3.7.3",
+        "states.json T09",
+        "gates.json U1"
+      ]
     },
     {
       "id": "NC-21",
       "kind": "NEGATIVE",
       "title": "未获任务创建者审批即执行回退（命题裁定者建立新稿）",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "reopenRequest": "rr_01", "reopenRequestApproved": false, "requestPRev": "P-03"},
-      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests/rr_01/execute", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "PENDING_RELATION_ANNOTATION", "persisted": false},
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ],
+        "reopenRequest": "rr_01",
+        "reopenRequestApproved": false,
+        "requestPRev": "P-03"
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/reopen-requests/rr_01/execute",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
       "basis": "gates.json U1（P-04）：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿三步链，缺审批不得执行 T09。",
       "note": "未审批的回退申请不触发解冻；主状态保持待关系标注，申请仍可被审批或撤销。",
-      "sources": ["FR-F15-12", "FR-F7-12", "gates.json U1", "states.json T09", "设计 V5.0 §3.7.3"]
+      "sources": [
+        "FR-F15-12",
+        "FR-F7-12",
+        "gates.json U1",
+        "states.json T09",
+        "设计 V5.0 §3.7.3"
+      ]
     },
     {
       "id": "NC-22",
       "kind": "NEGATIVE",
       "title": "审批后工作项基准已变化：执行回退（审批失效）",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-04", "actorRoles": ["PROPOSITION_ADJUDICATOR"], "reopenRequest": "rr_01", "reopenRequestApproved": true, "requestPRev": "P-03"},
-      "when": {"method": "POST", "path": "/works/w_2026_001/reopen-requests/rr_01/execute", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "BASE_CHANGED", "stateAfter": "PENDING_RELATION_ANNOTATION", "persisted": false},
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-04",
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ],
+        "reopenRequest": "rr_01",
+        "reopenRequestApproved": true,
+        "requestPRev": "P-03"
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/reopen-requests/rr_01/execute",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
       "basis": "设计 V5.0 §3.7.3「任何审批回执只对原申请的工作项、原 pRev 与已批准动作有效。若执行前工作项已定稿、已换基准或者申请被撤销，则审批失效」；基准变化用 errors.json 的 409 BASE_CHANGED（gates.json 步骤 6）。",
       "note": "审批关联原 pRev（P-03），当前活跃 pRev 已变为 P-04 → 审批失效，须基于新基准重新申请。",
-      "sources": ["设计 V5.0 §3.7.3", "errors.json BASE_CHANGED", "gates.json decisionOrder 步骤 6", "states.json T09"]
+      "sources": [
+        "设计 V5.0 §3.7.3",
+        "errors.json BASE_CHANGED",
+        "gates.json decisionOrder 步骤 6",
+        "states.json T09"
+      ]
     },
     {
       "id": "NC-23",
       "kind": "NEGATIVE",
       "title": "命题轮未全部提交时请求人工确认推进（T05 守卫）",
-      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/advance-confirm", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "PENDING_ELEMENT_ANNOTATION", "persisted": false},
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "submitted": 1,
+        "required": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT"
+        ],
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/advance-confirm",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": false
+      },
       "basis": "states.json T05 守卫「同一轮次内全部有效命题标注员均已提交（FR-F15-03、BR04）」；人工确认后推进（默认，FR-F15-07）须在齐备后由命题裁定者确认。",
       "note": "首份可靠提交后裁定者可起草（ADJUDICATION_DRAFT），但其余标注员未提交前不得推进到待命题裁定（BR04、UC17 1a）。",
-      "sources": ["FR-F15-03", "FR-F15-07", "FR-F15-09", "BR04", "states.json T05", "UC V1.1 UC17 1a"]
+      "sources": [
+        "FR-F15-03",
+        "FR-F15-07",
+        "FR-F15-09",
+        "BR04",
+        "states.json T05",
+        "UC V1.1 UC17 1a"
+      ]
     },
     {
       "id": "NC-24",
       "kind": "NEGATIVE",
       "title": "命题标注员尝试人工确认推进（非本裁定者）",
-      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "submitted": 2, "required": 2, "actorRoles": ["PROPOSITION_ANNOTATOR"]},
-      "when": {"method": "POST", "path": "/works/w_2026_001/advance-confirm", "headers": ["Idempotency-Key", "If-Match"]},
-      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "submitted": 2,
+        "required": 2,
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/advance-confirm",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "persisted": false
+      },
       "basis": "permissions.json：命题裁定操作 ADJUDICATE_PROPOSITION 仅 PROPOSITION_ADJUDICATOR；标注员 DENY → 403 SCOPE_DENIED（步骤 4 先于状态门禁）。",
       "note": "兼任不扩权（R-ROLE-02）：标注员即使已提交全部席位，也不能确认推进或冻结。",
-      "sources": ["FR-F14-03", "FR-F15-07", "permissions.json ADJUDICATE_PROPOSITION", "gates.json decisionOrder 步骤 4"]
+      "sources": [
+        "FR-F14-03",
+        "FR-F15-07",
+        "permissions.json ADJUDICATE_PROPOSITION",
+        "gates.json decisionOrder 步骤 4"
+      ]
+    },
+    {
+      "id": "NC-25",
+      "kind": "DEDUPE",
+      "title": "同一标注员用另一份草稿再次提交：按有效标注员去重仍计 1/2，AUTO 不得提前推进",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "advanceMode": "AUTO",
+        "required": 2,
+        "submitted": 1,
+        "priorSubmitter": "u_actor",
+        "priorSubmissionDraft": "d_prop_first",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "draftSubmitted": false,
+        "draftOwner": "u_actor"
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_prop_dup"
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "submitted": 1,
+        "required": 2,
+        "noTransition": "ALL_PROPOSITION_SUBMISSIONS_IN",
+        "submissionHistoryIncludes": [
+          "d_prop_first",
+          "d_prop_dup"
+        ],
+        "persisted": true
+      },
+      "basis": "FR-F15-03「同一轮次内全部有效命题标注员均已提交」按有效标注员去重归集（丙 2026-12-19 复核 v1.4/v1.5 提出，v1.6 落实）；BR04 全部有效标注员提交。",
+      "note": "同一标注员合法持有或补建多份草稿、以不同幂等键先后提交时，只归集其最新可靠提交并保留提交草稿历史；提交人数不重复增加，未达 2 名有效标注员前 AUTO 不推进。",
+      "sources": [
+        "FR-F15-03",
+        "FR-F15-07",
+        "BR04",
+        "FR-F4-10",
+        "UC V1.1 UC12、UC18",
+        "states.json T05"
+      ]
+    },
+    {
+      "id": "NC-26",
+      "kind": "NEGATIVE",
+      "title": "同轮另一标注员保存他人个人草稿（不泄露存在性）",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "draftOwner": "u_other"
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_prop_other",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": false,
+        "mustNotLeakExistence": true
+      },
+      "basis": "FR-F4-10 同轮标注员互不可见彼此结果（个人草稿仅本人可见可写）；设计 §6.7.2 可见性先于幂等与门禁（步骤 2）；错误外壳不泄露存在性。",
+      "note": "个人草稿仅所有者本人可读写；同轮其他标注员访问他人草稿与草稿不存在同为 404 NOT_VISIBLE，响应不得出现目标 ID。",
+      "sources": [
+        "FR-F4-10",
+        "UC V1.1 UC12、UC18",
+        "设计 §6.7.2",
+        "gates.json decisionOrder 步骤 2"
+      ]
+    },
+    {
+      "id": "NC-27",
+      "kind": "NEGATIVE",
+      "title": "已提交的命题个人草稿再次保存（只读锁定）",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "draftSubmitted": true,
+        "draftOwner": "u_actor"
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_prop_submitted",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "FR-F4-10 / FR-F6-12 提交后草稿只读；UC12、UC18 个人提交快照提交后不可再改。",
+      "note": "已提交（submitted=true）的个人草稿保持只读；本人再次保存不得改写原提交。",
+      "sources": [
+        "FR-F4-10",
+        "FR-F6-12",
+        "UC V1.1 UC12、UC18"
+      ]
+    },
+    {
+      "id": "NC-28",
+      "kind": "NEGATIVE",
+      "title": "已提交的关系草稿再次新增关系（只读锁定）",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftSubmitted": true,
+        "draftOwner": "u_actor"
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_submitted/relations",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "FR-F6-12 关系提交后草稿只读；UC18 关系提交后不可再改。",
+      "note": "已提交的关系草稿只读；同一 pRev 上需修订须重新起草后提交。",
+      "sources": [
+        "FR-F6-12",
+        "UC V1.1 UC18",
+        "states.json T07"
+      ]
+    },
+    {
+      "id": "NC-29",
+      "kind": "REFREEZE",
+      "title": "T09 解冻后再次冻结命题集：生成新 pRev（不复用旧基准），旧 pRev 保留历史",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "subFlags": [
+          "PROPOSITION_REVISION_FLAG"
+        ],
+        "archivedPRev": "P-03",
+        "pRevSequence": 1,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "pRevNot": "P-03",
+        "pRevSequence": 2,
+        "archivedRetained": "P-03",
+        "persisted": true
+      },
+      "basis": "FR-F5-11 解冻后修改须生成新版本；states.json T09/T06「新冻结时生成新的 pRev」；设计 §3.7.3。",
+      "note": "同一工作项每次成功冻结生成新的稳定 pRev（sequence 单调递增）；T09 归档的旧 pRev 保留为历史，重新冻结不得复用（丙 2026-12-19 复核建议，v1.6）。",
+      "sources": [
+        "FR-F5-09",
+        "FR-F5-11",
+        "设计 §3.7.3",
+        "states.json T06、T09"
+      ]
     }
   ]
 }

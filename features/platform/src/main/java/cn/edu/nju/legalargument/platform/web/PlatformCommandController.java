@@ -54,7 +54,7 @@ public class PlatformCommandController {
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
     WorkItem work = kernel.visibleWork(actor, workId);
-    Draft draft = kernel.visibleDraft(work, draftId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
     String action = "SAVE_DRAFT";
     String requestHash = RequestHasher.hash("PUT", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, draftId, idemKey, requestHash);
@@ -67,6 +67,10 @@ public class PlatformCommandController {
     } else {
       kernel.requireRelationOpen(work);
       kernel.requireRelationEditable(work);
+    }
+    if (draft.submitted) {
+      throw kernel.rejectStage(
+          work, "草稿处于未提交状态", "已提交的草稿只读，如需修改请重新起草或按流程处理");
     }
     kernel.requireIfMatch(ifMatch, draft.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
@@ -95,7 +99,7 @@ public class PlatformCommandController {
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
     WorkItem work = kernel.visibleWork(actor, workId);
-    Draft draft = kernel.visibleDraft(work, draftId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
     String action = "ADD_RELATION";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, draftId, idemKey, requestHash);
@@ -105,6 +109,10 @@ public class PlatformCommandController {
     kernel.requireWriteScope(actor, work, draft.operation);
     kernel.requireRelationOpen(work);
     kernel.requireRelationEditable(work);
+    if (draft.submitted) {
+      throw kernel.rejectStage(
+          work, "草稿处于未提交状态", "已提交的关系草稿只读，如需修改请重新起草或按流程处理");
+    }
     kernel.requireIfMatch(ifMatch, draft.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
@@ -156,21 +164,42 @@ public class PlatformCommandController {
     kernel.requireBasePRev(payload, work);
 
     String from = work.state;
+    // 每次成功冻结生成新的稳定 pRev（sequence 单调递增），不得复用 T09 归档的旧 pRev（FR-F5-11、设计 §3.7.3）
+    String newPRev = nextFreezePRev(work);
+    work.activePRev = newPRev;
     work.state = "PENDING_RELATION_ANNOTATION";
-    work.activePRev = "P-03";
+    // 关系轮在新 pRev 上重新归集有效关系提交（旧 pRev 的提交保留为历史）
+    work.relationSubmitters.clear();
+    work.relationSubmissionDrafts.clear();
+    work.submittedRelation = 0;
     work.revision++;
     kernel.recordTransition("T06", action, from, work.state, actor, "命题裁定确认冻结，生成 pRev");
-    kernel.recordAudit(actor, action, workId, "冻结命题集并生成 pRev");
+    kernel.recordAudit(actor, action, workId, "冻结命题集并生成 pRev " + newPRev);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
     resp.put("route", action);
     resp.put("state", work.state);
     resp.put("pRev", work.activePRev);
+    resp.put("pRevSequence", work.pRevSequence);
     resp.put("revision", work.revision);
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 生成新的冻结版本标识（v1.6 / NC-29）：每次冻结 sequence 递增；跳过已归档或历史出现过的 pRev，
+   * 保证 T09 解冻后重新冻结不复用旧基准。
+   */
+  private static String nextFreezePRev(WorkItem work) {
+    String candidate;
+    do {
+      work.pRevSequence++;
+      candidate = String.format("P-%02d", work.pRevSequence + 2);
+    } while (candidate.equals(work.archivedPRev) || work.pRevHistory.contains(candidate));
+    work.pRevHistory.add(candidate);
+    return candidate;
   }
 
   /** 确认关系定稿（T08）：全部关系提交 + 人工确认与复核后写 rRev 与 FinalSnapshot，关系集只读（L2）。 */
@@ -470,7 +499,7 @@ public class PlatformCommandController {
           "INVALID_OPERAND",
           List.of(new ErrorResponse.Detail("draftId", workId, "缺少要提交的草稿 ID", "draftId")));
     }
-    Draft draft = kernel.visibleDraft(work, draftId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
     String action = "SUBMIT_DRAFT";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
@@ -478,9 +507,6 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, draft.operation);
-    if (!draft.ownerId.equals(actor.id())) {
-      throw kernel.rejectStage(work, "提交人须为草稿所有者（仅本人版本）", "在本人草稿上提交修订");
-    }
     boolean propositionRound = "PROPOSITION".equals(draft.kind);
     if (propositionRound) {
       if (!"PENDING_ELEMENT_ANNOTATION".equals(work.state)
@@ -504,25 +530,35 @@ public class PlatformCommandController {
     String transitionId = null;
     String actionName = null;
     if (propositionRound) {
-      work.submittedProposition++;
-      if (work.submittedProposition == 1) {
-        work.subFlags.add("ADJUDICATION_DRAFT");
-      }
-      if (work.submittedProposition >= work.requiredProposition
-          && "AUTO".equals(work.advanceMode)) {
-        work.state = "PENDING_PROPOSITION_ADJUDICATION";
-        transitionId = "T05";
-        actionName = "ALL_PROPOSITION_SUBMISSIONS_IN";
+      // 按有效标注员去重归集：同一标注员多份草稿/不同幂等键只计 1 人，补交保留历史（v1.6 / NC-25）
+      work.propositionSubmissionDrafts.add(draft.id);
+      boolean newlyCounted = work.propositionSubmitters.add(actor.id());
+      if (newlyCounted) {
+        work.submittedProposition++;
+        if (work.submittedProposition == 1) {
+          work.subFlags.add("ADJUDICATION_DRAFT");
+        }
+        if (work.submittedProposition >= work.requiredProposition
+            && "AUTO".equals(work.advanceMode)) {
+          work.state = "PENDING_PROPOSITION_ADJUDICATION";
+          transitionId = "T05";
+          actionName = "ALL_PROPOSITION_SUBMISSIONS_IN";
+        }
       }
     } else {
-      work.submittedRelation++;
-      if (work.submittedRelation == 1) {
-        work.subFlags.add("ADJUDICATION_DRAFT");
-      }
-      if (work.submittedRelation >= work.requiredRelation && "AUTO".equals(work.advanceMode)) {
-        work.state = "PENDING_RELATION_ADJUDICATION";
-        transitionId = "T07";
-        actionName = "ALL_RELATION_SUBMISSIONS_IN";
+      work.relationSubmissionDrafts.add(draft.id);
+      boolean newlyCounted = work.relationSubmitters.add(actor.id());
+      if (newlyCounted) {
+        work.submittedRelation++;
+        if (work.submittedRelation == 1) {
+          work.subFlags.add("ADJUDICATION_DRAFT");
+        }
+        if (work.submittedRelation >= work.requiredRelation
+            && "AUTO".equals(work.advanceMode)) {
+          work.state = "PENDING_RELATION_ADJUDICATION";
+          transitionId = "T07";
+          actionName = "ALL_RELATION_SUBMISSIONS_IN";
+        }
       }
     }
     work.revision++;
@@ -681,7 +717,8 @@ public class PlatformCommandController {
             : "";
     String reqId = "rr_" + kernel.nextId("req");
     ReopenRequest reopenRequest =
-        new ReopenRequest(reqId, workId, actor.id(), reason, workId, work.activePRev, impact);
+        new ReopenRequest(
+            reqId, workId, actor.id(), reason, workId, work.activePRev, impact, work.revision);
     kernel.saveReopenRequest(reopenRequest);
     kernel.recordAudit(actor, action, workId, "提交定稿前回退申请 " + reqId);
 
@@ -690,6 +727,7 @@ public class PlatformCommandController {
     resp.put("workId", workId);
     resp.put("status", reopenRequest.status);
     resp.put("originalPRev", reopenRequest.originalPRev);
+    resp.put("workItemRevision", reopenRequest.workItemRevisionAtRequest);
     resp.put("revision", work.revision);
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
@@ -813,8 +851,15 @@ public class PlatformCommandController {
 
     String from = work.state;
     work.archivedPRev = work.activePRev;
+    if (work.archivedPRev != null && !work.pRevHistory.contains(work.archivedPRev)) {
+      work.pRevHistory.add(work.archivedPRev);
+    }
     work.activePRev = null;
     work.rRev = null;
+    // 旧 pRev 上的关系提交保留为历史，不再计入新一轮关系轮（新 pRev 上须重新提交）
+    work.relationSubmitters.clear();
+    work.relationSubmissionDrafts.clear();
+    work.submittedRelation = 0;
     work.state = "PENDING_PROPOSITION_ADJUDICATION";
     work.subFlags.add("PROPOSITION_REVISION_FLAG");
     work.relationsPendingReview = true;

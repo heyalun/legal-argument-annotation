@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.5",
+  "contractVersion": "v1.6",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -19,85 +19,138 @@
       "nameZh": "任务创建者",
       "side": "ANNOTATION",
       "summary": "新建任务并取得本任务配置权：导入指南与文书、逐案分配、指定各轮裁定者、设置推进方式并发布；可查看与导出；可清理与恢复本人任务（UC21，受回收站与历史保护约束）。",
-      "sources": ["FR-F14-07", "FR-F2-09", "UC V1.1 §2.2"]
+      "sources": [
+        "FR-F14-07",
+        "FR-F2-09",
+        "UC V1.1 §2.2"
+      ]
     },
     {
       "code": "PROPOSITION_ANNOTATOR",
       "nameZh": "命题标注员",
       "side": "ANNOTATION",
       "summary": "在命题轮（阶段 2）修正切割边界、标注要素与命题、独立提交本人命题版本；每案命题轮至少 2 人；冻结后只读查看。",
-      "sources": ["FR-F2-06", "FR-F3-06", "FR-F4-10", "FR-F14-03"]
+      "sources": [
+        "FR-F2-06",
+        "FR-F3-06",
+        "FR-F4-10",
+        "FR-F14-03"
+      ]
     },
     {
       "code": "PROPOSITION_ADJUDICATOR",
       "nameZh": "命题裁定者",
       "side": "ANNOTATION",
       "summary": "命题比对、认定差异、确认争议切割基准、冻结生成 pRev；冻结后对命题集同样只读；可查看与导出。",
-      "sources": ["FR-F5-05", "FR-F5-09", "FR-F14-07"]
+      "sources": [
+        "FR-F5-05",
+        "FR-F5-09",
+        "FR-F14-07"
+      ]
     },
     {
       "code": "RELATION_ANNOTATOR",
       "nameZh": "关系标注员",
       "side": "ANNOTATION",
       "summary": "在已冻结的 pRev 上标注关系、提交本人关系版本；命题集未冻结时入口不出现、接口拒绝。",
-      "sources": ["FR-F6-12", "FR-F15-04"]
+      "sources": [
+        "FR-F6-12",
+        "FR-F15-04"
+      ]
     },
     {
       "code": "RELATION_ADJUDICATOR",
       "nameZh": "关系裁定者",
       "side": "ANNOTATION",
       "summary": "关系比对、裁定、核对图示并定稿，生成 rRev 与 FinalSnapshot；可申请定稿前回退；可查看与导出。",
-      "sources": ["FR-F7-07", "FR-F7-10", "FR-F7-12", "FR-F14-07"]
+      "sources": [
+        "FR-F7-07",
+        "FR-F7-10",
+        "FR-F7-12",
+        "FR-F14-07"
+      ]
     },
     {
       "code": "TEACHER",
       "nameZh": "教师",
       "side": "TEACHING",
       "summary": "教学侧角色：在有效授予范围内配置题组/发布/布置、准备与公开标准、评价与查看学情；细粒度权限见教学域契约（F9–F13）。",
-      "sources": ["FR-F14-01", "UC V1.1 §2.2 教学支持权限"]
+      "sources": [
+        "FR-F14-01",
+        "UC V1.1 §2.2 教学支持权限"
+      ]
     },
     {
       "code": "STUDENT",
       "nameZh": "学生",
       "side": "TEACHING",
       "summary": "教学侧角色：仅限本人，对本人布置独立作答并提交、查看本人所在 L 已公开的标准与本人反馈；仅限本班。",
-      "sources": ["FR-F14-01", "FR-F14-04", "UC V1.1 §2.2 教学支持权限"]
+      "sources": [
+        "FR-F14-01",
+        "FR-F14-04",
+        "UC V1.1 §2.2 教学支持权限"
+      ]
     }
   ],
   "rules": [
     {
       "id": "R-ROLE-01",
       "text": "同一用户可同时持有多个角色；界面按其在该任务、该轮次中的实际分配角色呈现入口。",
-      "sources": ["FR-F14-02"]
+      "sources": [
+        "FR-F14-02"
+      ]
     },
     {
       "id": "R-ROLE-02",
       "text": "兼任不扩权：每次操作只按该操作对应的职责与分配判定，不因兼任而获得其他职责的写权限。",
-      "sources": ["UC V1.1 BR01"]
+      "sources": [
+        "UC V1.1 BR01"
+      ]
     },
     {
       "id": "R-ROLE-03",
       "text": "角色只是能力上限。实际放行还须同时满足：任务/轮次分配（或有效授予）、对象归属、工作项状态与版本条件；缺一即拒绝。",
-      "sources": ["设计 V5.0 §6.3", "UC V1.1 §2.2"]
+      "sources": [
+        "设计 V5.0 §6.3",
+        "UC V1.1 §2.2"
+      ]
     },
     {
       "id": "R-ROLE-04",
       "text": "角色/人员变更立即生效并写入审计日志（变更人、时间、对象、变更前后值）；撤销角色即时失去该资源的读写资格，但不删除其历史提交与审计。",
-      "sources": ["FR-F14-08", "设计 V5.0 §3.7.2", "UC V1.1 BR01"]
+      "sources": [
+        "FR-F14-08",
+        "设计 V5.0 §3.7.2",
+        "UC V1.1 BR01"
+      ]
     },
     {
       "id": "R-ROLE-05",
       "text": "管理员/受信任管理人员（建账号、查审计日志、全场备份恢复）不属于七类角色；按运维/系统权限单列，不入标注权限矩阵（P-01 于 2026-12-18 确认按暂定处理：不设第 8 个业务角色）。",
-      "sources": ["FR-F14-09", "FR-F16-04", "UC V1.1 UC31"]
+      "sources": [
+        "FR-F14-09",
+        "FR-F16-04",
+        "UC V1.1 UC31"
+      ]
     },
     {
       "id": "R-ROLE-06",
       "text": "同轮次内标注员互不可见彼此结果直至进入裁定；裁定者仅在首份可靠提交后可读取并起草，进入正式裁定阶段后才可见全部已提交快照。",
-      "sources": ["CR-05", "FR-F3-06", "FR-F4-10", "FR-F6-12", "设计 V5.0 §3.5.3"]
+      "sources": [
+        "CR-05",
+        "FR-F3-06",
+        "FR-F4-10",
+        "FR-F6-12",
+        "设计 V5.0 §3.5.3"
+      ]
     }
   ],
   "openQuestions": [],
   "resolvedQuestions": [
-    {"id": "P-01", "decision": "按暂定处理：管理员/受信任管理人员不设为第 8 个业务角色，按运维/系统权限单列", "date": "2026-12-18"}
+    {
+      "id": "P-01",
+      "decision": "按暂定处理：管理员/受信任管理人员不设为第 8 个业务角色，按运维/系统权限单列",
+      "date": "2026-12-18"
+    }
   ]
 }

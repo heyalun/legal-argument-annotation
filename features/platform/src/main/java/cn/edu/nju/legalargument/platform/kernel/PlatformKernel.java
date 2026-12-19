@@ -70,9 +70,13 @@ public class PlatformKernel {
     return work;
   }
 
-  public Draft visibleDraft(WorkItem work, String draftId) {
+  /**
+   * 个人草稿可见性：仅草稿所有者本人可见（同轮标注员互不可见彼此结果，FR-F4-10）；
+   * 他人草稿与不存在同为 404 NOT_VISIBLE，不泄露存在性（gates.json 步骤 2）。
+   */
+  public Draft visibleDraft(Actor actor, WorkItem work, String draftId) {
     Draft draft = store.draft(draftId);
-    if (draft == null || !draft.workId.equals(work.id)) {
+    if (draft == null || !draft.workId.equals(work.id) || !draft.ownerId.equals(actor.id())) {
       throw new ApiException("NOT_VISIBLE");
     }
     return draft;

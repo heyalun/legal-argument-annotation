@@ -158,7 +158,19 @@ public class PlatformStore {
               .append('|')
               .append(w.relationsPendingReview)
               .append('|')
-              .append(w.disputeReports);
+              .append(w.disputeReports)
+              .append('|')
+              .append(w.pRevSequence)
+              .append('|')
+              .append(w.pRevHistory)
+              .append('|')
+              .append(new java.util.TreeSet<>(w.propositionSubmitters))
+              .append('/')
+              .append(new java.util.TreeSet<>(w.relationSubmitters))
+              .append('|')
+              .append(w.propositionSubmissionDrafts)
+              .append('/')
+              .append(w.relationSubmissionDrafts);
           workSig.put(id, sb.toString());
         });
     Map<String, String> draftSig = new TreeMap<>();
@@ -168,7 +180,16 @@ public class PlatformStore {
                 id, d.revision + "|" + d.submitted + "|" + (d.content == null ? "" : d.content)));
     Map<String, String> reopenSig = new TreeMap<>();
     reopenRequests.forEach(
-        (id, r) -> reopenSig.put(id, r.status + "|" + r.originalPRev + "|" + r.approvedBy));
+        (id, r) ->
+            reopenSig.put(
+                id,
+                r.status
+                    + "|"
+                    + r.originalPRev
+                    + "|"
+                    + r.approvedBy
+                    + "|"
+                    + r.workItemRevisionAtRequest));
     return new Snapshot(
         workSig, draftSig, reopenSig, auditEvents.size(), transitions.size(), receipts.size());
   }

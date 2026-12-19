@@ -200,4 +200,63 @@ class PlatformReopenFlowTest {
     assertNotNull(store.work("w_flow"));
     assertEquals("PENDING_RELATION_ADJUDICATION", store.work("w_flow").state, "越权请求不得改变状态");
   }
+
+  @Test
+  void rollbackRecordsWorkItemRevisionAndRefreezeCreatesNewPRev() throws Exception {
+    String base = "/api/v1/annotation/works/w_flow/reopen-requests";
+    String body = "{\"reason\":\"根因位于命题轮\",\"impactPreview\":\"受影响关系 2 条\"}";
+
+    MvcResult submitted =
+        mvc.perform(
+                post(base)
+                    .header("X-Actor-Id", "u_rel")
+                    .header("Idempotency-Key", "k-ref-1")
+                    .header("If-Match", "\"1\"")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode submitBody =
+        mapper.readTree(submitted.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    String requestId = submitBody.path("requestId").asText();
+    assertEquals(1L, submitBody.path("workItemRevision").asLong(), "回退申请应记录申请时的工作项修订号");
+    assertEquals(1L, store.reopenRequest(requestId).workItemRevisionAtRequest);
+
+    mvc.perform(
+            post(base + "/" + requestId + "/approve")
+                .header("X-Actor-Id", "u_creator")
+                .header("Idempotency-Key", "k-ref-2")
+                .header("If-Match", "\"1\""))
+        .andExpect(status().isOk());
+    mvc.perform(
+            post(base + "/" + requestId + "/execute")
+                .header("X-Actor-Id", "u_prop")
+                .header("Idempotency-Key", "k-ref-3")
+                .header("If-Match", "\"1\""))
+        .andExpect(status().isOk());
+    WorkItem work = store.work("w_flow");
+    assertEquals("P-03", work.archivedPRev, "T09 后旧 pRev 应归档为历史");
+
+    // T09 解冻后再次冻结：全部命题提交齐备（模型注入），必须生成新 pRev，不得复用 P-03
+    work.submittedProposition = 2;
+    work.requiredProposition = 2;
+    MvcResult refrozen =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_flow/freeze")
+                    .header("X-Actor-Id", "u_prop")
+                    .header("Idempotency-Key", "k-ref-freeze")
+                    .header("If-Match", work.etag()))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode freezeBody =
+        mapper.readTree(refrozen.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    String newPRev = freezeBody.path("pRev").asText();
+    assertEquals("P-04", newPRev, "重新冻结应生成新 pRev（不复用旧 P-03）");
+    assertEquals(2, work.pRevSequence, "冻结序号应递增");
+    assertEquals(newPRev, work.activePRev, "活跃 pRev 指向新版本");
+    assertEquals("P-03", work.archivedPRev, "旧 pRev 继续保留为历史");
+    assertEquals("PENDING_RELATION_ANNOTATION", work.state);
+    assertEquals(0, work.submittedRelation, "新一轮关系轮按新 pRev 重新归集提交");
+    assertTrue(work.relationSubmitters.isEmpty());
+  }
 }
