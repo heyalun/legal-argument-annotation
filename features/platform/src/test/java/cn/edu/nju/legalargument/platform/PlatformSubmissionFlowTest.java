@@ -1,0 +1,198 @@
+package cn.edu.nju.legalargument.platform;
+
+import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 个人草稿提交与轮次推进（FR-F15-03/07、states.json T05/T07、BR04）：
+ * 首份提交设 ADJUDICATION_DRAFT；AUTO 全部提交即推进，MANUAL（默认）由对应轮次裁定者 advance-confirm 确认推进。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class PlatformSubmissionFlowTest {
+
+  @Autowired private MockMvc mvc;
+  @Autowired private PlatformStore store;
+  @Autowired private ObjectMapper mapper;
+
+  @BeforeEach
+  void reset() {
+    store.reset();
+    store.putActor(new Actor("u_p1", new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
+    store.putActor(new Actor("u_p2", new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
+    store.putActor(
+        new Actor("u_pa", new LinkedHashSet<>(Set.of("PROPOSITION_ADJUDICATOR")), null));
+    store.putActor(new Actor("u_r1", new LinkedHashSet<>(Set.of("RELATION_ANNOTATOR")), null));
+    store.putActor(new Actor("u_r2", new LinkedHashSet<>(Set.of("RELATION_ANNOTATOR")), null));
+    store.putActor(new Actor("u_ra", new LinkedHashSet<>(Set.of("RELATION_ADJUDICATOR")), null));
+  }
+
+  private WorkItem propositionWork(String id, String advanceMode) {
+    WorkItem work = new WorkItem(id, "PENDING_ELEMENT_ANNOTATION");
+    work.advanceMode = advanceMode;
+    work.requiredProposition = 2;
+    work.assigned("PROPOSITION_ANNOTATOR").add("u_p1");
+    work.assigned("PROPOSITION_ANNOTATOR").add("u_p2");
+    work.assigned("PROPOSITION_ADJUDICATOR").add("u_pa");
+    store.putWork(work);
+    store.putDraft(
+        new Draft("d_p1", id, "u_p1", "PROPOSITION", "ANNOTATE_PROPOSITION"));
+    store.putDraft(
+        new Draft("d_p2", id, "u_p2", "PROPOSITION", "ANNOTATE_PROPOSITION"));
+    return work;
+  }
+
+  private MvcResult submit(String workId, String actor, String key, String draftId)
+      throws Exception {
+    return mvc.perform(
+            post("/api/v1/annotation/works/" + workId + "/submissions")
+                .header("X-Actor-Id", actor)
+                .header("Idempotency-Key", key)
+                .header("If-Match", store.draft(draftId).etag())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"draftId\":\"" + draftId + "\"}"))
+        .andExpect(status().isOk())
+        .andReturn();
+  }
+
+  private JsonNode json(MvcResult result) throws Exception {
+    return mapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void autoModeAdvancesWhenAllSubmittedAndFirstSetsAdjudicationDraft() throws Exception {
+    propositionWork("w_auto", "AUTO");
+
+    JsonNode first = json(submit("w_auto", "u_p1", "s-1", "d_p1"));
+    assertEquals("PENDING_ELEMENT_ANNOTATION", first.path("state").asText());
+    assertEquals(1, first.path("submitted").asInt());
+    assertEquals(2, first.path("required").asInt());
+    assertTrue(first.path("subFlags").toString().contains("ADJUDICATION_DRAFT"));
+    String submissionId = first.path("submissionId").asText();
+    assertTrue(submissionId.startsWith("sub_"));
+
+    // 幂等重放：同键同摘要返回同一回执，不重复累计提交数、不重复写审计
+    int auditsAfterFirst = store.auditEvents().size();
+    long revisionsAfterFirst = store.work("w_auto").revision;
+    JsonNode replay =
+        json(
+            mvc.perform(
+                    post("/api/v1/annotation/works/w_auto/submissions")
+                        .header("X-Actor-Id", "u_p1")
+                        .header("Idempotency-Key", "s-1")
+                        .header("If-Match", "\"1\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"draftId\":\"d_p1\"}"))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertEquals(submissionId, replay.path("submissionId").asText());
+    assertEquals(1, store.work("w_auto").submittedProposition, "重放不得重复累计提交");
+    assertEquals(auditsAfterFirst, store.auditEvents().size(), "重放不得重复写审计");
+    assertEquals(revisionsAfterFirst, store.work("w_auto").revision, "重放不得推进修订号");
+
+    JsonNode second = json(submit("w_auto", "u_p2", "s-2", "d_p2"));
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", second.path("state").asText());
+    assertEquals(2, second.path("submitted").asInt());
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals("T05")
+                        && t.fromState().equals("PENDING_ELEMENT_ANNOTATION")
+                        && t.toState().equals("PENDING_PROPOSITION_ADJUDICATION")),
+        "AUTO 模式全部提交应自动走 T05");
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(e -> e.action().equals("ALL_PROPOSITION_SUBMISSIONS_IN")),
+        "推进应写入审计");
+  }
+
+  @Test
+  void manualModeWaitsForAdjudicatorConfirm() throws Exception {
+    propositionWork("w_manual", "MANUAL");
+
+    json(submit("w_manual", "u_p1", "m-1", "d_p1"));
+    JsonNode second = json(submit("w_manual", "u_p2", "m-2", "d_p2"));
+    assertEquals(
+        "PENDING_ELEMENT_ANNOTATION",
+        second.path("state").asText(),
+        "MANUAL 模式下全部提交后仍等待人工确认");
+    assertEquals("PENDING_ELEMENT_ANNOTATION", store.work("w_manual").state);
+
+    MvcResult confirmed =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_manual/advance-confirm")
+                    .header("X-Actor-Id", "u_pa")
+                    .header("Idempotency-Key", "m-confirm")
+                    .header("If-Match", store.work("w_manual").etag()))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode body = json(confirmed);
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", body.path("state").asText());
+    assertEquals("ALL_PROPOSITION_SUBMISSIONS_IN", body.path("route").asText());
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals("T05")
+                        && t.toState().equals("PENDING_PROPOSITION_ADJUDICATION")),
+        "人工确认应写入 T05 迁移记录");
+  }
+
+  @Test
+  void relationRoundManualConfirmAdvancesT07() throws Exception {
+    WorkItem work = new WorkItem("w_rel", "PENDING_RELATION_ANNOTATION");
+    work.activePRev = "P-03";
+    work.advanceMode = "MANUAL";
+    work.requiredRelation = 2;
+    work.assigned("RELATION_ANNOTATOR").add("u_r1");
+    work.assigned("RELATION_ANNOTATOR").add("u_r2");
+    work.assigned("RELATION_ADJUDICATOR").add("u_ra");
+    store.putWork(work);
+    store.putDraft(new Draft("d_r1", "w_rel", "u_r1", "RELATION", "ANNOTATE_RELATION"));
+    store.putDraft(new Draft("d_r2", "w_rel", "u_r2", "RELATION", "ANNOTATE_RELATION"));
+
+    json(submit("w_rel", "u_r1", "r-1", "d_r1"));
+    JsonNode second = json(submit("w_rel", "u_r2", "r-2", "d_r2"));
+    assertEquals("PENDING_RELATION_ANNOTATION", second.path("state").asText());
+    assertTrue(store.work("w_rel").subFlags.contains("ADJUDICATION_DRAFT"));
+
+    MvcResult confirmed =
+        mvc.perform(
+                post("/api/v1/annotation/works/w_rel/advance-confirm")
+                    .header("X-Actor-Id", "u_ra")
+                    .header("Idempotency-Key", "r-confirm")
+                    .header("If-Match", store.work("w_rel").etag()))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertEquals("PENDING_RELATION_ADJUDICATION", json(confirmed).path("state").asText());
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals("T07")
+                        && t.fromState().equals("PENDING_RELATION_ANNOTATION")
+                        && t.toState().equals("PENDING_RELATION_ADJUDICATION")),
+        "关系轮人工确认应写入 T07 迁移记录");
+  }
+}

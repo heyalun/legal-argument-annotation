@@ -448,6 +448,198 @@ public class PlatformCommandController {
   }
 
   /**
+   * 提交个人草稿修订（POST /works/{w}/submissions）：生成回执；首份可靠提交设置子标记 ADJUDICATION_DRAFT；
+   * 全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待
+   * `advance-confirm`（FR-F15-03/07、BR04）。
+   */
+  @PostMapping("/works/{workId}/submissions")
+  public ResponseEntity<?> submitDraft(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    JsonNode payload = kernel.validatePayload(rawBody);
+    String draftId =
+        payload != null && payload.hasNonNull("draftId") ? payload.get("draftId").asText() : null;
+    if (draftId == null || draftId.isBlank()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(new ErrorResponse.Detail("draftId", workId, "缺少要提交的草稿 ID", "draftId")));
+    }
+    Draft draft = kernel.visibleDraft(work, draftId);
+    String action = "SUBMIT_DRAFT";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, draft.operation);
+    if (!draft.ownerId.equals(actor.id())) {
+      throw kernel.rejectStage(work, "提交人须为草稿所有者（仅本人版本）", "在本人草稿上提交修订");
+    }
+    boolean propositionRound = "PROPOSITION".equals(draft.kind);
+    if (propositionRound) {
+      if (!"PENDING_ELEMENT_ANNOTATION".equals(work.state)
+          && !"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
+        throw kernel.rejectStage(
+            work, "命题阶段开放（待要素标注 / 待命题裁定）且命题集未冻结", "命题集冻结后只读，如需修改须由裁定者解冻并生成新版本");
+      }
+    } else {
+      kernel.requireRelationOpen(work);
+      kernel.requireRelationEditable(work);
+    }
+    if (draft.submitted) {
+      throw kernel.rejectStage(work, "草稿处于未提交状态", "已提交的草稿不可重复提交；如需修订请新建草稿或按流程处理");
+    }
+    kernel.requireIfMatch(ifMatch, draft.etag());
+    kernel.requireBasePRev(payload, work);
+
+    draft.submitted = true;
+    draft.revision++;
+    String from = work.state;
+    String transitionId = null;
+    String actionName = null;
+    if (propositionRound) {
+      work.submittedProposition++;
+      if (work.submittedProposition == 1) {
+        work.subFlags.add("ADJUDICATION_DRAFT");
+      }
+      if (work.submittedProposition >= work.requiredProposition
+          && "AUTO".equals(work.advanceMode)) {
+        work.state = "PENDING_PROPOSITION_ADJUDICATION";
+        transitionId = "T05";
+        actionName = "ALL_PROPOSITION_SUBMISSIONS_IN";
+      }
+    } else {
+      work.submittedRelation++;
+      if (work.submittedRelation == 1) {
+        work.subFlags.add("ADJUDICATION_DRAFT");
+      }
+      if (work.submittedRelation >= work.requiredRelation && "AUTO".equals(work.advanceMode)) {
+        work.state = "PENDING_RELATION_ADJUDICATION";
+        transitionId = "T07";
+        actionName = "ALL_RELATION_SUBMISSIONS_IN";
+      }
+    }
+    work.revision++;
+    if (transitionId != null) {
+      kernel.recordTransition(
+          transitionId,
+          actionName,
+          from,
+          work.state,
+          actor,
+          "全部有效标注员提交（自动推进 " + work.advanceMode + "）");
+      kernel.recordAudit(actor, actionName, workId, "自动推进：" + from + " → " + work.state);
+    }
+    kernel.recordAudit(actor, action, workId, "提交个人草稿 " + draft.id);
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("submissionId", "sub_" + kernel.nextId("sub"));
+    resp.put("draftId", draft.id);
+    resp.put("workId", workId);
+    resp.put("state", work.state);
+    resp.put("submitted", propositionRound ? work.submittedProposition : work.submittedRelation);
+    resp.put("required", propositionRound ? work.requiredProposition : work.requiredRelation);
+    resp.put("subFlags", new ArrayList<>(work.subFlags));
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 人工确认推进（FR-F15-07，默认 MANUAL）：命题轮裁定者确认 T05、关系轮裁定者确认 T07。
+   * 全部有效标注员已提交前不得推进（NC-23）；非本裁定者 403（NC-24）。
+   */
+  @PostMapping("/works/{workId}/advance-confirm")
+  public ResponseEntity<?> confirmAdvance(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "ADVANCE_CONFIRM";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    boolean propositionRound;
+    String operation;
+    if ("PENDING_ELEMENT_ANNOTATION".equals(work.state)) {
+      propositionRound = true;
+      operation = "ADJUDICATE_PROPOSITION";
+    } else if ("PENDING_RELATION_ANNOTATION".equals(work.state)) {
+      propositionRound = false;
+      operation = "ADJUDICATE_RELATION";
+    } else {
+      throw kernel.rejectStage(
+          work, "工作项处于待要素标注或待关系标注（等待全部有效标注员提交）", "当前阶段无需人工确认推进；冻结/定稿请使用对应命令");
+    }
+    kernel.requireWriteScope(actor, work, operation);
+    if (propositionRound) {
+      if (work.submittedProposition < work.requiredProposition) {
+        throw kernel.rejectStage(
+            work,
+            "命题轮全部有效标注员提交（当前 "
+                + work.submittedProposition
+                + "/"
+                + work.requiredProposition
+                + "）",
+            "等待其余命题标注员提交后再确认推进");
+      }
+    } else {
+      if (work.submittedRelation < work.requiredRelation) {
+        throw kernel.rejectStage(
+            work,
+            "关系轮全部有效关系标注员提交（当前 "
+                + work.submittedRelation
+                + "/"
+                + work.requiredRelation
+                + "）",
+            "等待其余关系标注员提交后再确认推进");
+      }
+    }
+    kernel.requireIfMatch(ifMatch, work.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+
+    String from = work.state;
+    String transitionId;
+    String actionName;
+    if (propositionRound) {
+      work.state = "PENDING_PROPOSITION_ADJUDICATION";
+      transitionId = "T05";
+      actionName = "ALL_PROPOSITION_SUBMISSIONS_IN";
+    } else {
+      work.state = "PENDING_RELATION_ADJUDICATION";
+      transitionId = "T07";
+      actionName = "ALL_RELATION_SUBMISSIONS_IN";
+    }
+    work.revision++;
+    kernel.recordTransition(
+        transitionId, actionName, from, work.state, actor, "人工确认推进（" + work.advanceMode + "）");
+    kernel.recordAudit(actor, actionName, workId, "人工确认推进：" + from + " → " + work.state);
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("workId", workId);
+    resp.put("route", actionName);
+    resp.put("state", work.state);
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
    * 定稿前回退申请（U1 第一步，P-04 三步链）：关系裁定者提交，记录原因、目标工作项、原 pRev 与影响预览；
    * 返回申请号，不改变主状态。已定稿不能走回退路径（FR-F7-11、设计 §3.7.3）。
    */

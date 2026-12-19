@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.4",
+  "contractVersion": "v1.5",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -243,7 +243,8 @@
         "首份可靠提交时裁定员即可查看并起草（设置子标记 ADJUDICATION_DRAFT），但不推进主状态；其余本轮人员仍可独立提交",
         "人工确认推进时显示待确认进度，确认前尚未进入裁定"
       ],
-      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "BR04"]
+      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "BR04"],
+      "note": "v1.5 细化触发方式：个人草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效标注员提交后——自动推进（AUTO）立即走本迁移；人工确认后推进（MANUAL，默认）由命题裁定者 POST /works/{w}/advance-confirm 确认后走本迁移（未齐备不得推进，NC-23；非本裁定者 403，NC-24）。"
     },
     {
       "id": "T06",
@@ -284,7 +285,8 @@
         "零关系提交亦须人工确认",
         "首份可靠提交时关系裁定员可起草（子标记 ADJUDICATION_DRAFT）"
       ],
-      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "设计表 3-1", "BR04"]
+      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "设计表 3-1", "BR04"],
+      "note": "v1.5 细化触发方式同 T05：关系草稿提交（POST /works/{w}/submissions）累加有效提交；全部有效关系标注员提交后，AUTO 立即走本迁移，MANUAL（默认）由关系裁定者 POST /works/{w}/advance-confirm 确认后走本迁移；各提交须绑定当前活跃 pRev。"
     },
     {
       "id": "T08",

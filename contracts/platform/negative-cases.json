@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.4",
+  "contractVersion": "v1.5",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -252,6 +252,28 @@
       "basis": "设计 V5.0 §3.7.3「任何审批回执只对原申请的工作项、原 pRev 与已批准动作有效。若执行前工作项已定稿、已换基准或者申请被撤销，则审批失效」；基准变化用 errors.json 的 409 BASE_CHANGED（gates.json 步骤 6）。",
       "note": "审批关联原 pRev（P-03），当前活跃 pRev 已变为 P-04 → 审批失效，须基于新基准重新申请。",
       "sources": ["设计 V5.0 §3.7.3", "errors.json BASE_CHANGED", "gates.json decisionOrder 步骤 6", "states.json T09"]
+    },
+    {
+      "id": "NC-23",
+      "kind": "NEGATIVE",
+      "title": "命题轮未全部提交时请求人工确认推进（T05 守卫）",
+      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/advance-confirm", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "PENDING_ELEMENT_ANNOTATION", "persisted": false},
+      "basis": "states.json T05 守卫「同一轮次内全部有效命题标注员均已提交（FR-F15-03、BR04）」；人工确认后推进（默认，FR-F15-07）须在齐备后由命题裁定者确认。",
+      "note": "首份可靠提交后裁定者可起草（ADJUDICATION_DRAFT），但其余标注员未提交前不得推进到待命题裁定（BR04、UC17 1a）。",
+      "sources": ["FR-F15-03", "FR-F15-07", "FR-F15-09", "BR04", "states.json T05", "UC V1.1 UC17 1a"]
+    },
+    {
+      "id": "NC-24",
+      "kind": "NEGATIVE",
+      "title": "命题标注员尝试人工确认推进（非本裁定者）",
+      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "submitted": 2, "required": 2, "actorRoles": ["PROPOSITION_ANNOTATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/advance-confirm", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 403, "errorCode": "SCOPE_DENIED", "persisted": false},
+      "basis": "permissions.json：命题裁定操作 ADJUDICATE_PROPOSITION 仅 PROPOSITION_ADJUDICATOR；标注员 DENY → 403 SCOPE_DENIED（步骤 4 先于状态门禁）。",
+      "note": "兼任不扩权（R-ROLE-02）：标注员即使已提交全部席位，也不能确认推进或冻结。",
+      "sources": ["FR-F14-03", "FR-F15-07", "permissions.json ADJUDICATE_PROPOSITION", "gates.json decisionOrder 步骤 4"]
     }
   ]
 }

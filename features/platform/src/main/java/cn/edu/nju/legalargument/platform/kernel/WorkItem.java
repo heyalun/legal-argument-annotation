@@ -27,6 +27,9 @@ public class WorkItem {
   public int submittedRelation;
   public int requiredRelation = 2;
 
+  /** 阶段推进方式（FR-F2-05、FR-F15-07）：AUTO 条件满足即推进；MANUAL 人工确认后推进（默认）。 */
+  public String advanceMode = "MANUAL";
+
   public final Set<String> subFlags = new LinkedHashSet<>();
 
   /** 角色 → 被分配到本工作项/轮次的用户 ID（权限第二层：分配/有效授予）。 */

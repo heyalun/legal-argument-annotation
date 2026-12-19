@@ -190,6 +190,9 @@ final class ContractCaseSupport {
     if (path.contains("/finalize")) {
       return List.of("RELATION_ADJUDICATOR");
     }
+    if (path.contains("/advance-confirm")) {
+      return List.of("PROPOSITION_ADJUDICATOR");
+    }
     if (path.contains("/reopen-requests")) {
       if (path.endsWith("/approve")) {
         return List.of("TASK_CREATOR");
@@ -281,6 +284,9 @@ final class ContractCaseSupport {
 
     for (JsonNode f : g.path("subFlags")) {
       work.subFlags.add(f.asText());
+    }
+    if (g.has("advanceMode")) {
+      work.advanceMode = g.get("advanceMode").asText();
     }
 
     boolean assignedToActor = !g.has("assignedToActor") || g.get("assignedToActor").asBoolean();
