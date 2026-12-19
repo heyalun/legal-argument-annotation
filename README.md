@@ -2,6 +2,8 @@
 
 《软件工程（二）》课程项目。对裁判文书「裁判理由」部分做法律论证结构化标注（命题类型 + 关系类型）与论证图示，支持多人独立标注、分轮裁定、结果导出；另含教学支持模式。
 
+> **动手前先读**：`AGENTS.md`（规则）→ `STATUS.md`（当前阶段、每人下一步、顺序）→ 你域的 `features/<域>/README.md` 与 `contracts/<域>/README.md`。
+
 ## 远程仓库
 
 - 地址：<https://github.com/heyalun/legal-argument-annotation.git>（**公开库**，默认分支 `main`；可直接 clone，要推送需被加为 Collaborator，走 HTTPS + PAT，不配 SSH，用 NO_REPLY 邮箱提交）
