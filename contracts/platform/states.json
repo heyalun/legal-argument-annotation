@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.1",
+  "contractVersion": "v1.2",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -31,6 +31,8 @@
     "设计 V5.0 表 3-5",
     "设计 V5.0 §3.7.1",
     "设计 V5.0 §3.7.3",
+    "设计 V5.0 §7.1",
+    "设计 V5.0 §10.4.2",
     "设计 V5.0 附录 A（首份可靠提交允许起草）"
   ],
   "codeNote": "状态代码（code）是本契约定义的机器可读编码；中文名与 8 个取值直接来自 FR-F15-01，不得增删。子标记（subFlags）是工作项主状态之外的附注，不改变主状态取值。",
@@ -59,8 +61,8 @@
       "order": 3,
       "stage": 2,
       "stageNameZh": "命题标注",
-      "meaning": "非正常态之一：差异率超阈值，列出逐处差异（标注员、字符区间、原文片段），等待重切、升级颗粒度争议或裁定者确认基准切割。",
-      "sources": ["FR-F15-01", "FR-F15-10", "FR-F3-09", "FR-F3-10"]
+      "meaning": "非正常态之一：差异率超阈值，列出逐处差异（标注员、字符区间、原文片段），等待重切后重新校验（T02），或多轮重切仍未收敛时升级「颗粒度争议」并由命题裁定者确定基准切割（FR-F3-10）。未升级颗粒度争议时，裁定者按四项原则确定的统一版仅作对齐/重切基准，主状态保持本状态。",
+      "sources": ["FR-F15-01", "FR-F15-10", "FR-F3-09", "FR-F3-10", "设计 V5.0 §7.1"]
     },
     {
       "code": "PENDING_ELEMENT_ANNOTATION",
@@ -177,17 +179,37 @@
       "from": ["CUT_VERIFYING", "CUT_ALIGNING"],
       "to": "PENDING_ELEMENT_ANNOTATION",
       "guards": [
-        "差异率 ≤ 任务配置阈值（默认 10%，FR-F3-08/FR-F3-09），或",
-        "仅有一份有效切割结果：不做比对，直接判定通过并标注「单份，无一致性数据」（FR-F3-11），或",
-        "多轮重切仍超阈值升级为「颗粒度争议」后，由命题裁定者确认基准切割（FR-F3-10）",
-        "基准边界数为 0 时不得通过，须先完成切割（FR-F3-11）"
+        "常规路径（from CUT_VERIFYING）：差异率 ≤ 任务配置阈值（默认 10%，FR-F3-08/FR-F3-09），或仅有一份有效切割结果——不做比对，直接判定通过并标注「单份，无一致性数据」（FR-F3-11）；基准边界数为 0 时不得通过，须先完成切割（FR-F3-11）",
+        "争议路径（from CUT_ALIGNING，仅 FR-F3-10）：差异率超标且多轮重切仍未收敛（校验轮次 ≥2 且各轮报告均超阈值并已尝试重切），已正式升级为「颗粒度争议」，由命题裁定者确定基准切割并记录争议依据与各轮报告，以基准切割作为统一切割版放行",
+        "未升级颗粒度争议时，命题裁定者按四项原则确定的统一版（input/cut-consistency.json 的 UNIFIED_BY_ADJUDICATOR）只是对齐/重切基准，不是放行依据；差异率仍 > 阈值时不得进入本迁移，主状态保持 CUT_ALIGNING，须重切后经 T02 重新校验"
+      ],
+      "routes": [
+        {
+          "code": "PASS_DIFF_RATE",
+          "from": ["CUT_VERIFYING"],
+          "when": "SRS 差异率 ≤ 任务阈值且统一切割版已确定（差异为 0 取一致版；有差异由裁定者按四项原则确定并留痕）",
+          "sources": ["FR-F3-09", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2", "input/cut-consistency.json outcomes.PASS"]
+        },
+        {
+          "code": "PASS_SINGLE_RESULT",
+          "from": ["CUT_VERIFYING"],
+          "when": "仅有一份有效切割结果，不做比对，直接判定通过并在报告中标注「单份，无一致性数据」",
+          "sources": ["FR-F3-11", "设计 V5.0 §7.1"]
+        },
+        {
+          "code": "PASS_PROPORTION_DISPUTE",
+          "from": ["CUT_ALIGNING"],
+          "when": "差异率超标、多轮重切仍未收敛并正式升级为颗粒度争议，由命题裁定者确认基准切割并留痕（争议升级原因、校验轮次与各轮报告、基准切割版本、裁定者）；基准切割即统一切割版，不再重复要求差异率 ≤ 阈值",
+          "sources": ["FR-F3-10", "设计 V5.0 表 3-1", "设计 V5.0 表 3-5（通过切割或确认争议：待切割校验或待对齐进入待要素标注）", "input/cut-consistency.json outcomes.PROPORTION_DISPUTE"]
+        }
       ],
       "effects": [
-        "保存统一切割版、校验依据与操作记录",
+        "保存统一切割版（常规路径取一致版或裁定者按四项原则确定的统一版；争议路径取裁定者确定的基准切割）、校验依据与操作记录",
         "开放要素标注（未经本迁移不得创建可写命题草稿）",
         "通知相关标注员"
       ],
-      "sources": ["FR-F3-09", "FR-F3-10", "FR-F3-11", "设计表 3-5", "设计表 3-1"]
+      "note": "FR-F3-10 的颗粒度争议出口是终止「多轮重切仍不收敛」循环的唯一路径（设计表 3-5「确认争议」），不得以反复重新校验要求差异率 ≤ 阈值；反之，争议升级与裁定者确认基准必须留痕，未升级争议的一般统一版不得把 CUT_ALIGNING 直接推进到 PENDING_ELEMENT_ANNOTATION（v1.2 跨域对齐，NC-17）。",
+      "sources": ["FR-F3-09", "FR-F3-10", "FR-F3-11", "设计表 3-1", "设计表 3-5", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2"]
     },
     {
       "id": "T04",
@@ -306,11 +328,14 @@
     "拒绝跳步或门禁未满足时，须告知当前状态、缺失的前置条件与可执行的下一步（FR-F15-09）。",
     "失败或延迟的一案不阻止同任务其他文书推进（设计 §3.7.1）；推进以事务中当前有效分配计算（设计 §3.1.1）。",
     "已定稿版本只能通过新建任务或结果再导入路径修订，不存在从已定稿回到前面状态的迁移（FR-F7-11，设计 §3.7.3）。",
-    "子标记 ADJUDICATION_DRAFT 可随首份可靠提交设置于主状态尚未推进的待要素标注 / 待关系标注，仅说明当前允许起草，不改变主状态、不视为跳步；全员提交并满足推进条件前不得冻结或定稿（BR04、UC17 1a、UC09 1a）。"
+    "子标记 ADJUDICATION_DRAFT 可随首份可靠提交设置于主状态尚未推进的待要素标注 / 待关系标注，仅说明当前允许起草，不改变主状态、不视为跳步；全员提交并满足推进条件前不得冻结或定稿（BR04、UC17 1a、UC09 1a）。",
+    "T03 的放行依据只有三类（routes）：常规差异率路径（≤ 阈值）、合法单份切割（FR-F3-11）、FR-F3-10 颗粒度争议路径（多轮重切未收敛 → 正式升级争议 → 命题裁定者确定基准切割并留痕）。未升级颗粒度争议时，裁定者按四项原则确定的统一版（input/cut-consistency.json 的 UNIFIED_BY_ADJUDICATOR）仅作对齐/重切基准，不得从 CUT_ALIGNING 推进到 PENDING_ELEMENT_ANNOTATION；颗粒度争议一经按 FR-F3-10 确认基准切割即完成放行，不得再以重新校验无限循环（设计表 3-5「确认争议」）。",
+    "跨域一致（v1.2）：本文件 T03 的 routes 与 input/cut-consistency.json 的 gateAuthority、outcomes（PASS / FAIL_ALIGNING / PROPORTION_DISPUTE / UNIFIED_BY_ADJUDICATOR）及 proportionDisputeRule 为同一口径；两域任一侧修订须同步另一侧并跑两域负向用例（platform NC-17 为跨域守卫用例）。"
   ],
   "openQuestions": [],
   "resolvedQuestions": [
     {"id": "P-03", "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW", "date": "2026-12-18"},
-    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态；appliesToStates 含 PENDING_ELEMENT_ANNOTATION、PENDING_PROPOSITION_ADJUDICATION、PENDING_RELATION_ANNOTATION、PENDING_RELATION_ADJUDICATION（丙 2026-12-19 签收确认，v1.1 补齐首份提交即可起草的两个标注状态）", "date": "2026-12-19"}
+    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态；appliesToStates 含 PENDING_ELEMENT_ANNOTATION、PENDING_PROPOSITION_ADJUDICATION、PENDING_RELATION_ANNOTATION、PENDING_RELATION_ADJUDICATION（丙 2026-12-19 签收确认，v1.1 补齐首份提交即可起草的两个标注状态）", "date": "2026-12-19"},
+    {"id": "P-06", "decision": "切割放行跨域口径（丙 2026-12-19 复核 01e91a0 时提出）：按设计表 3-1、表 3-5 与 FR-F3-10，保留 CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION，但仅限正式升级「颗粒度争议」且命题裁定者确定基准切割并留痕（routes.PASS_PROPORTION_DISPUTE）；未升级争议时裁定者按四项原则确定的统一版仅作对齐/重切基准，差异率仍超阈值的主状态保持 CUT_ALIGNING、须重切后走 T02→T03（NC-17）。input/cut-consistency.json 的 gateAuthority 与 PROPORTION_DISPUTE 同步补该例外，消除「平台放行、输入阻断」与无限循环两种风险；待丙复核、乙确认", "date": "2026-12-19"}
   ]
 }

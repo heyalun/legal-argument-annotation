@@ -1,6 +1,6 @@
-# contracts/platform/ — 平台域契约 v1.1（甲：何亚伦）
+# contracts/platform/ — 平台域契约 v1.2（甲：何亚伦）
 
-**状态：v1 已签收（丙 修源 2026-12-19，issue #2）；v1.1 按签收意见修订（2026-12-19，待丙复核）**。本目录对所有人与所有 AI 只读；只有 owner（甲）能改，改动走 PR + 契约测试。
+**状态：v1 已签收（丙 修源 2026-12-19，issue #2）；v1.1 按签收意见修订并获丙复核通过；v1.2 按丙复核 01e91a0 时提出的 T03 跨域冲突修订（2026-12-19，待丙复核）。** 本目录对所有人与所有 AI 只读；只有 owner（甲）能改，改动走 PR + 契约测试。
 
 本域把四份基线里「横切所有阶段」的公共约束落成机读文件：7 类角色、11 项操作权限矩阵、8 状态与 9 条迁移、两处门禁与只读锁、统一判定顺序、错误码表、请求头约定、审计与状态迁移 Schema、两库隔离、核心实体与不变量。教学 F9–F13 的细粒度（T/Q/S/L/D/A/B/V/F）权限矩阵不在 v1 范围，由教学域契约按本文档的判定顺序补齐（见 P-02，已确认按领域补齐）。
 
@@ -15,7 +15,7 @@
 |---|---|---|
 | `roles.json` | 7 类角色（code / 中文名 / 侧别 / 摘要）+ 角色规则 R-ROLE-01~06 | SRS FR-F14-01/02/04/07/09；UC V1.1 §2.1–2.2、BR01 |
 | `permissions.json` | 标注侧 5 角色 × 11 操作权限矩阵；可见性规则 V-01~06；教学 2 角色范围摘要 | SRS FR-F14-03~07、FR-F14-10；UC V1.1 §2.2；设计 §6.3 |
-| `states.json` | 8 主状态、4 个子标记（`ADJUDICATION_DRAFT` 适用 4 个裁定/标注状态，含首份提交可起草的待要素标注、待关系标注）、9 条迁移 T01–T09（守卫 / 效果 / 来源）、状态机规则 | SRS FR-F15-01~11、FR-F3-09~11、FR-F5-07/08、FR-F7-08~12；设计表 3-1/3-5、§3.7.1、§3.7.3、附录 A；UC V1.1 §2.3、BR04、UC17 1a、UC09 1a |
+| `states.json` | 8 主状态、4 个子标记（`ADJUDICATION_DRAFT` 适用 4 个裁定/标注状态，含首份提交可起草的待要素标注、待关系标注）、9 条迁移 T01–T09（守卫 / 效果 / 来源 / T03 三条放行 routes）、状态机规则 | SRS FR-F15-01~11、FR-F3-09~11、FR-F5-07/08、FR-F7-08~12；设计表 3-1/3-5、§3.2、§3.7.1、§3.7.3、§7.1、§10.4.2、附录 A；UC V1.1 §2.3、BR04、UC17 1a、UC09 1a |
 | `gates.json` | 判定顺序（7 步：认证 → 可见性 → 幂等回执 → 写权限 → 状态门禁 → 版本 → 载荷）、两处门禁 G1/G2、只读锁 L1/L2、解除门禁两条路径 U1/U2、拒绝文案规则 | SRS FR-F14-10、FR-F15-04~09/12、CR-03/07、QR-06；设计表 6-5、§6.6.2、§6.7.1、§6.7.2；UC V1.1 UC17 1a/5d、UC09 1a、BR04 |
 | `errors.json` | 错误码表（服务端 13 个 + 客户端 1 个）、错误响应外壳、`details` 结构 | 设计表 6-5、§6.7.2/6.7.3；SRS IF-UI-05、QR-12 |
 | `api-conventions.json` | `/api/v1/annotation|teaching`、请求头（Idempotency-Key / If-Match / ETag / X-Correlation-Id）、响应约定、平台层路由清单、只读资源 | 设计 §6.4~6.7、§2.9.2；SRS FR-F2-10、IF-SW-03 |
@@ -23,10 +23,10 @@
 | `data-model.json` | ID/版本/请求标识约定（U/P/R、gRev/dRev/cRev/pRev/rRev/finalId…）、正式库 11 组实体、教学库 8 组实体、不变量 INV-01~09、实体归属默认落点 | 设计表 6-2/6-3、§6.1–6.2、§6.6；UC V1.1 §2.1、BR03/BR13 |
 | `audit-event.schema.json` | 审计事件 JSON Schema（draft 2020-12）：四项必备要素 + 五类强制审计类别 + 版本/关联字段 | SRS FR-F16-01~04；设计 §2.9.2、§6.1.2；IF-SW-05 |
 | `state-transition.schema.json` | 状态变更版本记录 Schema：变更前后状态、触发人、时间、触发原因、状态修订号 | SRS FR-F15-11、CR-04；设计 §6.1.2 |
-| `negative-cases.json` | 16 条机读用例：15 条负向（门禁 / 越权 / 不可见 / 跳步 / 版本冲突 / 幂等键 / 只读资源 / 首份提交后未全员提交不得冻结或定稿）+ 1 条幂等重放 | 见各条 `sources` |
+| `negative-cases.json` | 17 条机读用例：16 条负向（门禁 / 越权 / 不可见 / 跳步 / 版本冲突 / 幂等键 / 只读资源 / 首份提交后未全员提交不得冻结或定稿 / 差异率超阈值且未升级颗粒度争议不得放行）+ 1 条幂等重放 | 见各条 `sources` |
 | `samples/*.json` | `audit-event.freeze.sample.json`、`state-transition.freeze.sample.json`、`work-item.sample.json` | 同上 |
 
-## 速查（实现时先看这六条）
+## 速查（实现时先看这七条）
 
 1. **判定顺序**（`gates.json` → `decisionOrder`，7 步，fail closed）：认证 401 `UNAUTHENTICATED` → 可见性（含回执读取资格）404 `NOT_VISIBLE` → 幂等回执（缺键 400 `IDEMPOTENCY_KEY_REQUIRED`；同键同摘要直接重放原回执、不再走后续步骤；同键异摘要 409 `KEY_REUSED`）→ 写权限 403 `SCOPE_DENIED` → 状态门禁 409 `STAGE_CLOSED` → 版本（缺 If-Match 428 `PRECONDITION_REQUIRED`；过期 412 `REV_CONFLICT`；基准 409 `BASE_CHANGED`）→ 载荷 422/413。依据设计 §6.7.2：回执查询先于写权限、门禁、版本与载荷校验；冻结成功后的同键重放返回原回执，不因当前状态或版本变化返回 409/412。
 2. **两道门禁**（G1 冻结：无 pRev 不得进关系标注，409「命题集尚未冻结，关系标注未开放」；G2 定稿：未定稿不得导出，409「关系轮尚未定稿，暂不可导出」）；门禁按状态判定不按角色，优先于角色权限；只有 U1 解冻、U2 定稿两条解除路径，无管理员旁路。
@@ -34,6 +34,7 @@
 4. **权限三层缺一不可**：角色上限（`permissions.json` 矩阵）∩ 任务/轮次分配或有效授予 ∩ 状态门禁与版本。兼任不扩权。
 5. **导出**：仅 `TASK_CREATOR`、`PROPOSITION_ADJUDICATOR`、`RELATION_ADJUDICATOR`；须已定稿；须携 gRev/pRev/rRev（及 finalId）；留痕不改状态。
 6. **首份提交即可起草**：首份可靠提交后裁定者即可查看并起草；子标记 `ADJUDICATION_DRAFT` 可设于待要素标注 / 待命题裁定 / 待关系标注 / 待关系裁定，主状态不变、不视为跳步；全员提交并满足推进条件（含人工确认）前不得冻结 / 定稿（BR04、UC17 1a/5a、UC09 1a/5a）。
+7. **切割放行三道合法依据**（`states.json` T03 `routes`，与 `input/cut-consistency.json` v1.2 同口径）：① `PASS_DIFF_RATE`（待切割校验）：SRS 差异率 ≤ 任务阈值且统一切割版已确定；② `PASS_SINGLE_RESULT`（待切割校验）：单份合法切割，报告标「单份，无一致性数据」（FR-F3-11）；③ `PASS_PROPORTION_DISPUTE`（待对齐）：差异率超标、多轮重切仍未收敛（校验轮次 ≥2 且各轮报告均超阈值）并正式升级「颗粒度争议」，由命题裁定者确定基准切割并留痕，基准切割即统一切割版，按设计表 3-5「确认争议」进入要素标注（FR-F3-10）。**未升级颗粒度争议时，裁定者按四项原则确定的统一版（UNIFIED_BY_ADJUDICATOR）仅作对齐/重切基准，差异率仍超阈值不得从待对齐放行（主状态保持 `CUT_ALIGNING`，NC-17）**；争议出口也不得再以重新校验无限循环。
 
 ## 契约约定（基线未写死，由本契约补，签收确认）
 
@@ -47,6 +48,8 @@
 | `availableActions` 字段名、`work-item.sample.json` 字段 | 取自设计 §6.7.1 与表 6-2 的最小投影，供四域对齐；正式结构以各域契约为准 |
 | `data-model.json` 的 `ownerDomain` 落点 | 按 AGENTS.md 目录归属给出的默认归属，签收时确认 |
 | `422 VALIDATION_FAILED` 领域校验未通过 | 由输入域 I-05 提出、2026-12-18 确认补充：字段本身合法但业务规则校验不通过（版本重名、案号重复、发布缺项、兼任未记录、取消必备子类未确认等）用此码；字段/操作数本身不合法仍用 `422 INVALID_OPERAND` |
+| 切割放行 `T03` 三条 routes 与颗粒度争议升级门槛 | 基线 FR-F3-10 只写「多轮重切仍未收敛时升级颗粒度争议，转由命题裁定者确定基准切割，不得无限循环」，设计表 3-1/3-5 允许「确认争议：待切割校验或待对齐 → 待要素标注」但未写机读条件。本契约定义（v1.2）：`PASS_DIFF_RATE` / `PASS_SINGLE_RESULT` / `PASS_PROPORTION_DISPUTE` 三条放行依据；争议升级门槛为校验轮次 ≥2 且各轮报告均超阈值并已尝试重切，须由命题裁定者确定基准切割并留痕（升级原因、轮次、各轮报告、基准切割版本、裁定者）；未升级争议的统一版不作放行依据（NC-17） |
+| 跨域用例 `NC-17` 的路径 | 设计表 6-4 未单列切割推进路由，路径按 T03 的 action `CUT_VERIFY_PASS` 命名（`POST /works/{w}/cut-verify-pass`），仅约束 T03 守卫与拒绝语义，具体路由由 input 域切割校验接口实现映射 |
 
 ## 待确认（P 编号；不改基线，只登记）
 
@@ -57,12 +60,13 @@
 | P-03 | 定稿前回退/解冻后目标状态：设计 §3.7.3 写「主状态放回待命题裁定」；SR-F15-08 只写出口「待复核」；FR-F15-10 又把「待复核」列为非正常态 | **已确认（2026-12-18）**：T09 目标 = `PENDING_PROPOSITION_ADJUDICATION`（待命题裁定）+ 子标记 `PROPOSITION_REVISION_FLAG`；关系迁移后受影响关系置 `PENDING_REVIEW`（待复核，不占据主状态） | 已确认 | `states.json` T09、F5/F7/F15 |
 | P-04 | 解冻审批链：FR-F15-12 写「由裁定者解冻命题」；设计表 3-1 与 FR-F7-12 写「关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿」 | **已确认（2026-12-18）**：按三步链执行——关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿；SRS FR-F15-12 的「由裁定者解冻」为概括表述，不另设单人直解通道 | 已确认 | `gates.json` U1、`states.json` T09 |
 | P-05 | FR-F15-10 把「裁定中」列为非正常态，但 FR-F15-01 的 8 状态无此值 | **已确认（2026-12-19）**：以子标记 `ADJUDICATION_DRAFT`（裁定草稿）表达，保留 8 个主状态（设计 §3.7.1）；v1.1 补齐 appliesToStates = 待要素标注 / 待命题裁定 / 待关系标注 / 待关系裁定（首份可靠提交即可起草）；若要独立状态须改 FR-F15-01 的 8 状态封闭枚举 | 已确认（丙 2026-12-19） | `states.json` subFlags、T05/T07 |
+| P-06 | 切割放行跨域口径：丙 2026-12-19 复核 01e91a0 时指出，平台 T03 允许「多轮重切仍超阈值升级颗粒度争议，由命题裁定者确认基准切割」后从 `CUT_ALIGNING` 直接进入待要素标注，而 input v1.1 的 `gateAuthority` 写放行只看 SRS 差异率、`UNIFIED_BY_ADJUDICATOR` 不是放行出口 → 平台已放行、输入域仍阻断；且若争议确认后仍要求 ≤ 阈值将无限循环 | **已按基线裁定（2026-12-19）**：回查设计表 3-1（「超阈值进入待对齐，可重切或升级争议，由命题裁定者确认基准……满足条件才开放要素标注」）、表 3-5（「通过切割或确认争议：待切割校验或待对齐进入待要素标注」）与 FR-F3-10（「不得无限循环」），保留 `CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION` 路径，但收紧为仅 `routes.PASS_PROPORTION_DISPUTE`（正式升级颗粒度争议 + 命题裁定者确定基准切割并留痕）可用；未升级争议时裁定者的统一版仅作对齐/重切基准，差异率超阈值不放行（NC-17）。input v1.2 的 `gateAuthority`、`PROPORTION_DISPUTE`、`UNIFIED_BY_ADJUDICATOR`、`proportionDisputeRule` 同步同一口径；两域不得单侧再改 | 已按基线裁定（2026-12-19），待丙复核、乙确认 | `states.json` T03/`routes`、`negative-cases.json` NC-17、input `cut-consistency.json` |
 
 ## 签收记录
 
 | 域（owner） | 版本 | 起草 | 签收人 | 签收日期 | 结论 / 备注 |
 |---|---|---|---|---|---|
-| platform/（甲） | v1 → v1.1 | 甲（何亚伦） | 丙（修源） | 2026-12-19 | 已签收 v1（丙 2026-12-19，issue #2；P-02、P-05 已确认）；附 3 条边界意见：第 1、2 项已纳入 v1.1（2026-12-19，待丙复核），第 3 项归丙在命题域修订 |
+| platform/（甲） | v1 → v1.2 | 甲（何亚伦） | 丙（修源） | 2026-12-19 | 已签收 v1（丙 2026-12-19，issue #2；P-02、P-05 已确认）；v1.1 复核通过（丙 2026-12-19：判定顺序、ADJUDICATION_DRAFT、NC-15/16、16 条用例静态核对一致）；v1.2 按丙复核提出的 T03 跨域冲突修订（2026-12-19，待丙复核） |
 | input/（乙） | v1 | 甲（何亚伦） | 丁（王贵晨） | 待签收 | 待丁核对后填写（顺带确认 I-01~I-04） |
 | proposition/（丙） | v1 | 甲（何亚伦） | 甲（何亚伦） | 2026-12-19（视同已签） | 已认领（丙 2026-12-19）；Q-01~Q-04 已确认；第 3 项（权重 0 除零）由丙在命题域修订 |
 | relation-render/（丁） | v1 | 甲（何亚伦） | 乙（徐凡） | 2026-12-19 | 已签收（乙）：核对 v1 与 19 条用例无异议；同意 RR-01~RR-03、D-04 按 v1（issue #2） |
@@ -75,3 +79,4 @@
 | v1 修订 | 2026-12-18 | 甲（何亚伦） | 按确认更新待确认项：P-01 管理员按暂定处理（不设第 8 角色）；P-03 回退/解冻后主状态 = 待命题裁定；P-04 解冻按三步链。同步 roles/states/gates/permissions 的 resolvedQuestions | P-01/P-03/P-04 |
 | v1 修订 | 2026-12-18 | 甲（何亚伦） | 按输入域 I-05 补充错误码 `422 VALIDATION_FAILED`（领域校验未通过）；输入域 17 条用例中 9 条由 `INVALID_OPERAND` 改为该码 | QR-12、IF-UI-05 |
 | v1.1 | 2026-12-19 | 甲（何亚伦） | 按丙 2026-12-19 签收意见修订：① `gates.json` decisionOrder 由 6 步改 7 步——认证 → 可见性（含回执读取资格）→ **幂等回执查询**（缺键 400 `IDEMPOTENCY_KEY_REQUIRED`；同键同摘要直接重放原回执，不再进入后续步骤；异摘要 409 `KEY_REUSED`）→ 写权限 403 → 状态门禁 409 → 版本（缺 If-Match 428 / 过期 412 / 基准 409）→ 载荷（422/413，补 422 `VALIDATION_FAILED`）；依据设计 §6.7.2、UC17 5d、NC-14、NC-P-07。② `states.json`：`ADJUDICATION_DRAFT` 的 appliesToStates 补 `PENDING_ELEMENT_ANNOTATION`、`PENDING_RELATION_ANNOTATION`（首份可靠提交即可起草，主状态不变）；`negative-cases.json` 增 NC-15、NC-16（首份提交后未全员不得冻结 / 定稿，BR04、UC17 1a、UC09 1a），共 16 条。③ P-02、P-05 标记已确认。全部平台 JSON 的 contractVersion 升 v1.1 | FR-F2-10、FR-F15-03/09、FR-F5-07/08、FR-F7-08、F14、F15；UC17 1a/5a/5d、UC09 1a/5a；设计 §6.7.2、§3.7.1 |
+| v1.2 | 2026-12-19 | 甲（何亚伦） | 按丙 2026-12-19 复核 01e91a0 提出的 T03 跨域冲突修订（P-06）：① `states.json` T03 由三条混合守卫改为结构化 `routes`（`PASS_DIFF_RATE` / `PASS_SINGLE_RESULT` / `PASS_PROPORTION_DISPUTE`）：保留 `CUT_ALIGNING → PENDING_ELEMENT_ANNOTATION`（设计表 3-5「确认争议」、FR-F3-10），但仅限差异率超标且多轮重切（校验轮次 ≥2）仍未收敛、正式升级颗粒度争议且命题裁定者确定基准切割并留痕；未升级争议时裁定者按四项原则确定的统一版（UNIFIED_BY_ADJUDICATOR）仅为对齐/重切基准，差异率超阈值不得从 `CUT_ALIGNING` 放行；争议出口不得再以重新校验无限循环。`CUT_ALIGNING` 含义与 stateMachineRules 同步；登记 P-06。② `negative-cases.json` 增 NC-17（跨域守卫：差异率仍超阈值且未升级争议，裁定者确认统一版后请求进入要素标注 → 409 `STAGE_CLOSED`，主状态保持 `CUT_ALIGNING`），共 17 条。③ 同批修订 `contracts/input/cut-consistency.json` v1.2（甲代起草，input 尚未签收）：`gateAuthority` 改两类合法依据（常规差异率 / FR-F3-10 争议出口）、`PROPORTION_DISPUTE` 明确升级条件与放行效果、`UNIFIED_BY_ADJUDICATOR` 补非放行说明、新增 `proportionDisputeRule`；全部 platform / input JSON 的 contractVersion 升 v1.2 | FR-F3-09/10/11、FR-F15-02；设计表 3-1/3-5、§3.2、§7.1、§10.4.2 |

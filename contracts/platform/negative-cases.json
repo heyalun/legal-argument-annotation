@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.1",
+  "contractVersion": "v1.2",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -156,6 +156,25 @@
       "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
       "note": "首份可靠关系提交后关系裁定者可起草（ADJUDICATION_DRAFT 可设于待关系标注，见 states.json），但全员提交前不得定稿（BR04、UC09 1a/5a）。",
       "sources": ["BR04", "FR-F15-03", "FR-F15-09", "UC V1.1 §2.3", "UC V1.1 UC09 1a", "states.json T07/T08"]
+    },
+    {
+      "id": "NC-17",
+      "kind": "NEGATIVE",
+      "title": "差异率仍超阈值且未升级颗粒度争议：裁定者确认统一版后请求进入要素标注（跨域）",
+      "given": {
+        "state": "CUT_ALIGNING",
+        "diffRate": 0.667,
+        "threshold": 0.1,
+        "verifyRounds": 1,
+        "proportionDisputeRaised": false,
+        "adjudicatorUnifiedCut": "cRev_unified_01",
+        "actorRoles": ["PROPOSITION_ADJUDICATOR"]
+      },
+      "when": {"method": "POST", "path": "/works/w_2026_001/cut-verify-pass", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "stateAfter": "CUT_ALIGNING", "persisted": false},
+      "basis": "设计 V5.0 表 6-4 未单列切割推进路径；路径按 states.json T03 的 action（CUT_VERIFY_PASS）命名，与 proposition 域用例的 proposition-compare / relation-compare 同法，仅约束状态守卫语义，具体路由由 input 域切割校验接口实现映射。",
+      "note": "跨域对齐（platform T03 routes / input cut-consistency.json gateAuthority）：SRS 差异率 > 阈值且未正式升级「颗粒度争议」时，命题裁定者按四项原则确定的统一版（UNIFIED_BY_ADJUDICATOR）仅作对齐/重切基准，不得从 CUT_ALIGNING 进入 PENDING_ELEMENT_ANNOTATION；须重切后经 T02 重新校验。只有多轮重切（校验轮次 ≥2 均超阈值）仍未收敛、正式升级颗粒度争议并由命题裁定者确定基准切割并留痕后，才可走 T03 的 PASS_PROPORTION_DISPUTE 进入要素标注（FR-F3-10、设计表 3-5「确认争议」）。",
+      "sources": ["FR-F3-09", "FR-F3-10", "设计表 3-1", "设计表 3-5", "设计 V5.0 §3.2", "设计 V5.0 §7.1", "设计 V5.0 §10.4.2", "states.json T03", "input/cut-consistency.json gateAuthority"]
     }
   ]
 }
