@@ -58,13 +58,15 @@
 - 版本：`contractVersion` 由 v1 升 v1.1 / v2，并在该域 README「变更记录」写日期 / 修改人 / 影响 FR / UC。
 - owner 变更：PR 写「域 owner 交接：甲 → 乙 日期」，由甲合并并更新 `contracts/README.md` 的签收状态表。
 
-## 7. 当前状态（2026-12-18）
+## 7. 当前状态（2026-12-19）
 
 | 域 | 状态 |
 |---|---|
-| `platform/` | v1 已落（`feat/contracts-platform-v1`，提交 6355b66），待丙签收 |
-| `input/` | v1 待甲起草 |
-| `proposition/` | v1 待甲起草 |
-| `relation-render/` | v1 待甲起草 |
+| `platform/` | v1 已入 `main`，待丙（修源）签收（顺带确认 P-02、P-05） |
+| `input/` | v1 已入 `main`，待丁（王贵晨）签收（顺带确认 I-01~I-04） |
+| `proposition/` | v1 已入 `main`（甲视同已签），待丙（修源）以 owner 身份认领（顺带确认 Q-01~Q-04） |
+| `relation-render/` | **已签收**（乙 徐凡 2026-12-19，issue #2）：核对全文与 19 条用例无异议；同意 RR-01~RR-03、D-04 按 v1；本域归丁独占 |
+
+回执未齐前不用等：各 owner 可同步在 `features/<域>/` 先写本域 `negative-cases.json` 的契约测试（先红）再实现。
 
 一句话记法：**签收 = 「这版我认，按它验收，有问题我改我负责」，不是「我看过了」。**
