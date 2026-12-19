@@ -1,6 +1,6 @@
 {
   "contract": "proposition",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "丙（修源）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -16,7 +16,8 @@
     "configRules": [
       "权重由教师配置（FR-F12-04）；配置值必须在报告中显式呈现（报告概览展示权重）。",
       "两项权重均取 [0, 1]，且 element + relation = 1；不满足则拒绝保存（422 INVALID_OPERAND）。",
-      "未配置时用默认 60% / 40%（Q18）。"
+      "未配置时用默认 60% / 40%（Q18）。",
+      "报告保留教师原始配置权重；适用维度的有效权重按 formula.overall 确定，重归一不改写配置值（Q-05）。"
     ],
     "sources": ["FR-F12-04", "Q18", "设计 §7.5.2"]
   },
@@ -34,10 +35,10 @@
     }
   },
   "formula": {
-    "dimensionScore": "score_d = 一致数_d ÷ 可比较单位数_d（d ∈ {element, relation}）",
-    "overall": "一致率 = Σ(w_d × score_d) ÷ Σ(w_d)，仅对「可比较」的维度求和",
+    "dimensionScore": "仅当可比较单位数_d > 0 时，score_d = 一致数_d ÷ 可比较单位数_d（d ∈ {element, relation}）；可比较单位数为 0 时标 N/A，不计算除法。",
+    "overall": "两维均可比：一致率 = w_element × score_element + w_relation × score_relation（配置权重和为 1，允许任一权重为 0）；仅一维可比：该维度有效权重固定为 1，一致率直接等于该维 score_d，即使其配置权重为 0；两维均不可比：不计算数值，overallRate = null，显示「无可比数据」。",
     "rounding": "报告保留 4 位小数或百分数两位（如 0.6500 / 65.00%），展示时四舍五入；复算以原始分数与分母为准。",
-    "notComparable": "某维度无任何可比较单位（没有关系或全部不可比）→ 该维度标 N/A，不参与分母，其余权重重新归一；两个维度都不可比 → 显示「无可比数据」。",
+    "notComparable": "无可比较单位的维度标 N/A，不参与总一致率；仅一维可比时将该维有效权重置 1、不可比维不适用，无需以配置权重之和作除数；仅当两个维度都不可比时总一致率为「无可比数据」（overallRate = null），不得以 0% 表示。维度是否可比仅由可比较单位数决定，合法的 0 权重不使可比维度变为 N/A。",
     "sources": ["设计 §7.3 表 7-1", "设计 §7.5.2", "FR-F12-04"]
   },
   "workedExamples": [
@@ -63,6 +64,46 @@
       "result": "67.50%",
       "note": "权重为配置输入；变更输出须显式记录权重。",
       "sources": ["FR-F12-04"]
+    },
+    {
+      "name": "仅要素可比且要素配置权重为 0（Q-05）",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 0, "relationConsistent": 0, "weights": {"element": 0, "relation": 1}},
+      "calc": "关系维度 N/A；要素有效权重取 1 → 6/8",
+      "result": "75.00%（关系维度 N/A）",
+      "note": "报告仍呈现配置权重 0/1，无需除以有效配置权重和 0。",
+      "sources": ["设计 §7.5.2", "FR-F12-04", "Q-05"]
+    },
+    {
+      "name": "仅关系可比且关系配置权重为 0（Q-05）",
+      "input": {"elementComparable": 0, "elementConsistent": 0, "relationComparable": 4, "relationConsistent": 2, "weights": {"element": 1, "relation": 0}},
+      "calc": "要素维度 N/A；关系有效权重取 1 → 2/4",
+      "result": "50.00%（要素维度 N/A）",
+      "note": "独立检验一致率公式的单维输入边界；保留配置权重 1/0。",
+      "sources": ["设计 §7.5.2", "FR-F12-04", "Q-05"]
+    },
+    {
+      "name": "两维均不可比（Q-05）",
+      "input": {"elementComparable": 0, "elementConsistent": 0, "relationComparable": 0, "relationConsistent": 0, "weights": {"element": 0, "relation": 1}},
+      "calc": "两维均 N/A，不计算数值",
+      "result": "无可比数据",
+      "note": "overallRate = null；无数值得分，不显示为 0%。",
+      "sources": ["设计 §7.5.2", "Q-05"]
+    },
+    {
+      "name": "两维均可比且要素配置权重为 0（Q-05）",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 4, "relationConsistent": 2, "weights": {"element": 0, "relation": 1}},
+      "calc": "0×(6/8) + 1×(2/4) = 0.50",
+      "result": "50.00%",
+      "note": "要素仍为可比维度并呈现 75.00% 维度得分。",
+      "sources": ["设计 §7.5.2", "FR-F12-04", "Q-05"]
+    },
+    {
+      "name": "两维均可比且关系配置权重为 0（Q-05）",
+      "input": {"elementComparable": 8, "elementConsistent": 6, "relationComparable": 4, "relationConsistent": 2, "weights": {"element": 1, "relation": 0}},
+      "calc": "1×(6/8) + 0×(2/4) = 0.75",
+      "result": "75.00%",
+      "note": "关系仍为可比维度并呈现 50.00% 维度得分。",
+      "sources": ["设计 §7.5.2", "FR-F12-04", "Q-05"]
     }
   ],
   "aggregation": [
@@ -73,14 +114,17 @@
     {"id": "AGG-05", "text": "不同标准集或不同权重产生的数字不得直接汇总成「提升值」；整班统计须在同一现行计量口径下比较。", "sources": ["设计 §7.5.3"]}
   ],
   "algorithmInputs": {
-    "note": "每次生成报告保存以下参数与算法标识（algorithmVersion）；跨阶段复算须使用同一参数集；历史报告可回读旧权重（设计 §7.5.3）。",
+    "note": "每次生成报告保存以下参数与算法标识（algorithmVersion）；v1.1 的算法标识为 consistency-v1.1。跨阶段复算须使用同一参数集；历史报告可回读其原算法标识与原配置权重（设计 §7.5.3）。",
     "parameters": ["alignmentScoreThreshold（默认 0.50）", "boundaryToleranceChars（默认 2，按题目/任务配置）", "countingGranularity（element / relation 独立单位）", "weights（element / relation，可配）", "algorithmVersion（算法版本标识）"],
     "determinism": "相同输入、相同参数、相同算法版本下，重复比对结果完全一致（FR-F12-07）。"
   },
   "report": {
-    "parts": ["概览（总一致率、各维度得分、权重、可比较单位数、N/A 维度）", "差异清单（按影响度排序，含类别、原文片段、双方取值）", "逐要素（逐关系）对照表"],
+    "parts": ["概览（总一致率、各维度得分、原配置权重、可比较单位数、N/A 维度；仅一维可比时说明该维有效权重为 1）", "差异清单（按影响度排序，含类别、原文片段、双方取值）", "逐要素（逐关系）对照表"],
     "fields": ["reportId", "standardSetId / sRev", "answerId / attemptId", "algorithmVersion", "weights", "dimensions[{dimension, comparable, consistent, score, excluded?}]", "overallRate", "notComparable[]", "generatedAt"],
     "sources": ["FR-F12-05", "设计 §7.4.2"]
   },
-  "openQuestions": []
+  "openQuestions": [],
+  "resolvedQuestions": [
+    {"id": "Q-05", "decision": "仅一维可比时直接取该维一致率，有效权重为 1；两维均可比按配置加权；两维均不可比时 overallRate = null，显示无可比数据。保留原配置权重（设计 §7.5.2、FR-F12-04；甲在 issue #2 同意 2026-12-19）。", "date": "2026-12-19"}
+  ]
 }
