@@ -35,12 +35,12 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(ApiException.class)
   public ResponseEntity<ErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-    return build(ex.code(), ex.details(), request);
+    return build(ex.code(), ex.messageOverride(), ex.details(), request);
   }
 
   @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
   public ResponseEntity<ErrorResponse> handleMethodNotAllowed(HttpServletRequest request) {
-    return build("METHOD_NOT_ALLOWED", List.of(), request);
+    return build("METHOD_NOT_ALLOWED", null, List.of(), request);
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -53,26 +53,31 @@ public class ApiExceptionHandler {
             fe ->
                 details.add(
                     new ErrorResponse.Detail(fe.getField(), null, fe.getDefaultMessage(), null)));
-    return build("INVALID_OPERAND", details, request);
+    return build("INVALID_OPERAND", null, details, request);
   }
 
   @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
   public ResponseEntity<ErrorResponse> handleNotFound(HttpServletRequest request) {
-    return build("NOT_VISIBLE", List.of(), request);
+    return build("NOT_VISIBLE", null, List.of(), request);
   }
 
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
     log.error("未处理异常", ex);
-    return build("INTERNAL_ERROR", List.of(), request);
+    return build("INTERNAL_ERROR", null, List.of(), request);
   }
 
   private ResponseEntity<ErrorResponse> build(
-      String code, List<ErrorResponse.Detail> details, HttpServletRequest request) {
+      String code,
+      String messageOverride,
+      List<ErrorResponse.Detail> details,
+      HttpServletRequest request) {
     ErrorCatalog.Code spec = catalog.code(code);
     String correlationId = CorrelationIdFilter.currentCorrelationId(request);
+    String message =
+        (messageOverride == null || messageOverride.isBlank()) ? spec.message() : messageOverride;
     ErrorResponse body =
-        new ErrorResponse(new ErrorResponse.ApiError(spec.code(), spec.message(), correlationId, details));
+        new ErrorResponse(new ErrorResponse.ApiError(spec.code(), message, correlationId, details));
     // 契约 envelope.contentType = application/json; charset=utf-8；X-Correlation-Id 由过滤器统一设置，此处不再重复加头
     return ResponseEntity.status(spec.httpStatus())
         .contentType(MediaType.parseMediaType("application/json; charset=UTF-8"))

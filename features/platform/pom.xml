@@ -53,12 +53,12 @@
       <resource>
         <directory>src/main/resources</directory>
       </resource>
-      <!-- 错误码表单一来源：构建时把 contracts/platform/errors.json 打进 classpath，避免实现里另抄一份枚举 -->
+      <!-- 契约单一来源：构建时把 contracts/platform/*.json 打进 classpath，实现与契约测试都读同一份，避免另抄枚举 -->
       <resource>
         <directory>${project.basedir}/../../contracts/platform</directory>
         <targetPath>contracts/platform</targetPath>
         <includes>
-          <include>errors.json</include>
+          <include>*.json</include>
         </includes>
       </resource>
     </resources>

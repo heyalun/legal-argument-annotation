@@ -1,0 +1,30 @@
+package cn.edu.nju.legalargument.platform.kernel;
+
+/** 个人草稿（命题轮或关系轮）；ETag 标识可写草稿的并发修订（设计 §6.6.1）。 */
+public class Draft {
+
+  public final String id;
+  public final String workId;
+  public String ownerId;
+  /** PROPOSITION | RELATION */
+  public final String kind;
+
+  /** 写该草稿所需操作（permissions.json 的 annotationOperations 编码）。 */
+  public String operation;
+
+  public long revision = 1;
+  public String content = "";
+  public boolean submitted = false;
+
+  public Draft(String id, String workId, String ownerId, String kind, String operation) {
+    this.id = id;
+    this.workId = workId;
+    this.ownerId = ownerId;
+    this.kind = kind;
+    this.operation = operation;
+  }
+
+  public String etag() {
+    return "\"" + revision + "\"";
+  }
+}

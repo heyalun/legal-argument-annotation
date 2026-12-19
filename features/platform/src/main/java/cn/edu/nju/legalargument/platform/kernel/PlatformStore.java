@@ -1,0 +1,161 @@
+package cn.edu.nju.legalargument.platform.kernel;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.stereotype.Component;
+
+/**
+ * 平台内核的内存态存储（契约测试与骨架阶段）。
+ *
+ * <p>正式实现接 PostgreSQL 时，本类接口（工作项、草稿、回执、审计、迁移记录）即持久化边界；
+ * 语义以 contracts/platform/ 为准。线程安全容器 + 单进程内足够支撑契约测试与冒烟。
+ */
+@Component
+public class PlatformStore {
+
+  private final Map<String, Actor> actors = new ConcurrentHashMap<>();
+  private final Map<String, WorkItem> works = new ConcurrentHashMap<>();
+  private final Map<String, Draft> drafts = new ConcurrentHashMap<>();
+  private final Map<String, Release> releases = new ConcurrentHashMap<>();
+  private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
+  private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
+  private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
+  private final AtomicLong seq = new AtomicLong();
+
+  public void reset() {
+    actors.clear();
+    works.clear();
+    drafts.clear();
+    releases.clear();
+    receipts.clear();
+    auditEvents.clear();
+    transitions.clear();
+    seq.set(0);
+  }
+
+  public void putActor(Actor actor) {
+    actors.put(actor.id(), actor);
+  }
+
+  public Optional<Actor> findActor(String id) {
+    return Optional.ofNullable(id == null ? null : actors.get(id));
+  }
+
+  public void putWork(WorkItem work) {
+    works.put(work.id, work);
+  }
+
+  public WorkItem work(String id) {
+    return id == null ? null : works.get(id);
+  }
+
+  public Map<String, WorkItem> works() {
+    return works;
+  }
+
+  public void putDraft(Draft draft) {
+    drafts.put(draft.id, draft);
+  }
+
+  public Draft draft(String id) {
+    return id == null ? null : drafts.get(id);
+  }
+
+  public Map<String, Draft> drafts() {
+    return drafts;
+  }
+
+  public void putRelease(Release release) {
+    releases.put(release.id(), release);
+  }
+
+  public Release release(String id) {
+    return id == null ? null : releases.get(id);
+  }
+
+  public Receipt findReceipt(String principal, String action, String objectId, String key) {
+    return receipts.get(Receipt.mapKey(principal, action, objectId, key));
+  }
+
+  public void putReceipt(Receipt receipt) {
+    receipts.put(
+        Receipt.mapKey(
+            receipt.principal(), receipt.action(), receipt.objectId(), receipt.key()),
+        receipt);
+  }
+
+  public int receiptCount() {
+    return receipts.size();
+  }
+
+  public void appendAudit(AuditEvent event) {
+    auditEvents.add(event);
+  }
+
+  public List<AuditEvent> auditEvents() {
+    return List.copyOf(auditEvents);
+  }
+
+  public void appendTransition(TransitionRecord record) {
+    transitions.add(record);
+  }
+
+  public List<TransitionRecord> transitions() {
+    return List.copyOf(transitions);
+  }
+
+  public String nextId(String prefix) {
+    return prefix + "_" + seq.incrementAndGet();
+  }
+
+  /** 无副作用校验用的状态签名：任何业务写入都会改变它。 */
+  public Snapshot snapshot() {
+    Map<String, String> workSig = new TreeMap<>();
+    works.forEach(
+        (id, w) -> {
+          StringBuilder sb = new StringBuilder();
+          sb.append(w.state)
+              .append('|')
+              .append(w.revision)
+              .append('|')
+              .append(w.activePRev)
+              .append('|')
+              .append(w.rRev)
+              .append('|')
+              .append(w.unifiedCutVersion)
+              .append('|')
+              .append(w.submittedProposition)
+              .append('/')
+              .append(w.requiredProposition)
+              .append('|')
+              .append(w.submittedRelation)
+              .append('/')
+              .append(w.requiredRelation)
+              .append('|')
+              .append(new java.util.TreeSet<>(w.subFlags))
+              .append('|')
+              .append(w.disputeReports);
+          workSig.put(id, sb.toString());
+        });
+    Map<String, String> draftSig = new TreeMap<>();
+    drafts.forEach(
+        (id, d) ->
+            draftSig.put(
+                id, d.revision + "|" + d.submitted + "|" + (d.content == null ? "" : d.content)));
+    return new Snapshot(workSig, draftSig, auditEvents.size(), transitions.size(), receipts.size());
+  }
+
+  /** 状态签名（不可变）。 */
+  public record Snapshot(
+      Map<String, String> works,
+      Map<String, String> drafts,
+      int audits,
+      int transitions,
+      int receipts) {}
+}

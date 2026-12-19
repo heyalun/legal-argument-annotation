@@ -11,7 +11,7 @@
 |---|---|
 | 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙 2026-12-19）；`platform/` 已签收（丙），v1.1、v1.2 复核通过，**v1.3**（T04 m=0 失败出口、升级轮次细化、NC-19 正向配对）待丙复核；`input/` **已签收 v1.2**（丁 2026-12-19，原 5 项异议解决，I-04/I-06/I-07 确认，同意 P-06 口径）；`proposition/` 已认领（丙），Q-05 v1.1 本地完成待 PR 由甲复核 |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
-| 各域契约测试（`negative-cases.json` → 自动化） | **下一步（各 owner 在自己 `features/<域>/` 第一件事，先红再实现）**：platform 19 条（v1.3 增 NC-18/19）、proposition 14 条、relation-render 19 条、input 18 条 |
+| 各域契约测试（`negative-cases.json` → 自动化） | **platform 已完成（2026-12-19）**：`features/platform` 的 `PlatformNegativeCasesTest` 逐条跑 19 条（先红后绿），与冒烟共 23 条全绿；并落地平台内核第一版（7 步判定顺序、权限矩阵、幂等回执、If-Match、门禁/只读锁、T03 三条 routes + T04 m=0，内存态，见 `features/platform/README.md`）。其余域未开始：proposition 14 条、relation-render 19 条、input 18 条 |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始 |
 | 闸门 1（第 6 周：文书→两人标注→裁定→冻结） | 未到 |
 | 闸门 2（第 10 周：建任务→导出图示） | 未到 |
@@ -37,9 +37,13 @@
 - **四域签收回执齐（4/4）**：① 丙（修源）07:49 复核 **platform v1.2 通过**（同意 P-06 口径；同意校验轮次 ≥2 门槛，建议以两次独立、有效的已完成校验报告为准、幂等重放不累计，并配对正向验收；另提 **T04 m=0 零分母**独立边界——多份结果且中位分母 m=0 时 d/m 不可定义，不能用「差异率 > 阈值」比较进 CUT_ALIGNING，须补失败出口，且 m=0 报告不得计入 P-06 升级轮次；Q-05 已在本地完成 v1.1，8 算例复算通过，待 PR 请甲复核）；② 乙（徐凡）07:57 确认 input v1.2 口径（同意 T03 三路径与一般统一版阻断，附议丙的两条细化与 T04 m=0，声明在 `features/input/` 先写 18 条契约测试）；③ 丁（王贵晨）08:48 **签收 input v1.2**（原 5 项异议均已解决；I-04/I-06/I-07 确认；同意 P-06 跨域处理；附议 T04 m=0 作为后续完善项、不阻塞签收）。
 - **甲登记签收并出 platform v1.3**（2026-12-19）：`states.json` T04 补 m=0 失败出口（自动校验不通过进入 `CUT_ALIGNING`、提示先完成切割、不计算差异率、不放行）；T03 守卫 / `routes.PASS_PROPORTION_DISPUTE` / stateMachineRules 细化升级轮次（两次独立、有效的已完成校验报告，至少一次实际重切，同一报告重复请求或幂等重放不累计，m=0 报告不计入）；`negative-cases.json` 增 **NC-18**（m=0 请求校验通过 → 409 `STAGE_CLOSED`，主状态保持 `CUT_VERIFYING`）与 **NC-19**（与 NC-17 配对的正向验收：满足门槛 + 正式升级 + 确认有效基准 → 200 进入 `PENDING_ELEMENT_ANNOTATION`，统一版与依据可追溯），共 **19 条**；全部 platform JSON 升 v1.3；`contracts/README.md`、`SIGNOFF.md`、platform/input README、本文件同步。input 侧 m=0/轮次同步修订归乙（input owner）在 PR 完成。
 
+## 上次进展（2026-12-19 续四）
+
+- **甲：platform 契约测试先红后绿 + 内核第一版落地**（`features/platform/`）。① 新增 `PlatformNegativeCasesTest`（动态测试逐条执行 `contracts/platform/negative-cases.json` 19 条：HTTP 状态、唯一错误码、固定文案、mustReport 三项、stateAfter、无持久化副作用、不泄露存在性、NC-14 重放原回执且不重复写、NC-19 放行留痕可追溯）与 `ContractCaseSupport`（把 given/when 落成初始状态与请求）；首轮 17 条失败（端点未实现 → 404），实现后 19/19 绿。② 平台内核：`ContractCatalog`（读 classpath 下 states/roles/permissions/gates 契约）、`PlatformKernel`（7 步判定顺序：认证 401 → 可见性 404 → 幂等回执 400/重放/409 → 写权限 403 → 状态门禁/只读锁/跳步 409 → 版本 428/412/409 → 载荷 422）、`PlatformStore`（内存态 + `snapshot()` 副作用断言）、`RequestHasher`（SHA-256 规范化摘要）、`PlatformCommandController`（draft 保存/新增关系/freeze/finalize/cut-verify-pass/exports）、`PlatformReadController`（works/releases/audit-events 只读 405）；`pom.xml` 把 `contracts/platform/*.json` 全部打进 classpath；`ApiException` 支持 gates.json 固定文案覆盖。③ `mvn test` 全模块 BUILD SUCCESS（core 3 + platform 23）。认证暂为请求头 `X-Actor-Id` 占位、存储为内存态，接正式认证/数据库时只替换来源，判定顺序不变。
+
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：① 在 **issue #2** 回复签收 4/4 完成并请丙复核 **platform v1.3**（T04 m=0、轮次细化、NC-18/19）；② 开工平台域实现——在 `features/platform/` 先写 `contracts/platform/negative-cases.json`（19 条，含 NC-17/18/19）的契约测试（先红），再按 v1.3 的 7 步判定顺序实现认证 + 7 类角色 + 权限矩阵 + `Idempotency-Key` / `If-Match` + 状态门禁 + T03 三条 routes 与 T04 m=0 守卫；Docker 就绪后验证 `compose.yaml`。
+1. **甲（何亚伦）**：platform 契约测试与内核第一版已落（19/19 绿）；等丙复核 **platform v1.3**。下一步在 `features/platform/` 按 SRS/用例继续补平台域命令（任务配置/审计查询/解冻 T09、U1 等）与数据库迁移；保持与各域契约一致。
 2. **乙（徐凡）**：`input/` 已签收归你独占。① 在 `features/input/` 先写 18 条 `contracts/input/negative-cases.json` 的契约测试（先红），再实现指南导入 / 文书导入 / 切分（含 `caseNo` 统一主键）；② 在 input 域 PR 中同步 platform v1.3 的细化口径——`cut-consistency.json` 的 `proportionDisputeRule` / `outcomes.PROPORTION_DISPUTE` / `gateAuthority` 补「两次独立有效报告、幂等重放不累计、m=0 报告不计入升级轮次」（升 v1.3）。
 3. **丙（修源）**：① 在 **issue #2** 复核 **platform v1.3**；② 把本地已完成的 proposition v1.1（Q-05：单维可比有效权重归一为 1、两维均不可比 `overallRate=null`、8 算例）提交 PR 请甲复核；③ 在 `features/proposition/` 先写 14 条契约测试（先红）再实现命题标注 / 比对裁定 / 冻结。
 4. **丁（王贵晨）**：`relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。

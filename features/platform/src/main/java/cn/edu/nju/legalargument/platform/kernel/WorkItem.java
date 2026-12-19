@@ -1,0 +1,68 @@
+package cn.edu.nju.legalargument.platform.kernel;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 工作项（设计表 6-2 / states.json 8 主状态 + 4 子标记）。平台内核阶段以内存态承载，接口与语义按契约。 */
+public class WorkItem {
+
+  public final String id;
+  public String state;
+
+  /** 当前活跃 pRev；未冻结为 null。 */
+  public String activePRev;
+
+  /** 定稿后写入的 rRev；未定稿为 null。 */
+  public String rRev;
+
+  public String gRev = "G-01";
+  public String dRev = "D-01";
+
+  public int submittedProposition;
+  public int requiredProposition = 2;
+  public int submittedRelation;
+  public int requiredRelation = 2;
+
+  public final Set<String> subFlags = new LinkedHashSet<>();
+
+  /** 角色 → 被分配到本工作项/轮次的用户 ID（权限第二层：分配/有效授予）。 */
+  public final Map<String, Set<String>> assignments = new LinkedHashMap<>();
+
+  public CutContext cut = new CutContext();
+
+  /** 统一切割版（T03 三条 routes 放行后保存）。 */
+  public String unifiedCutVersion;
+
+  public String unifiedCutBy;
+
+  public String disputeEscalationReason;
+  public List<String> disputeReports = new ArrayList<>();
+  public String disputeBenchmarkCut;
+  public String disputeDecidedBy;
+  public int verifyRounds;
+
+  /** 工作项级并发修订（门禁命令的 ETag）。 */
+  public long revision = 1;
+
+  public WorkItem(String id, String state) {
+    this.id = id;
+    this.state = state;
+  }
+
+  public String etag() {
+    return "\"" + revision + "\"";
+  }
+
+  public Set<String> assigned(String role) {
+    return assignments.computeIfAbsent(role, r -> new LinkedHashSet<>());
+  }
+
+  /** 可见性（V-01）：被分配到本工作项任一角色即视为可读。 */
+  public boolean visibleTo(Actor actor) {
+    return assignments.values().stream().anyMatch(set -> set.contains(actor.id()));
+  }
+}
