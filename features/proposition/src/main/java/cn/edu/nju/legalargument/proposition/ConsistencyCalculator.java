@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /** Q-05 and FR-F12-04: pure calculation shared by formal and teaching comparisons. */
 public final class ConsistencyCalculator {
-  public static final String ALGORITHM_VERSION = "consistency-v1.1";
+  public static final String ALGORITHM_VERSION = "consistency-v1.2";
   private static final int SCALE = 4;
 
   public record Weights(BigDecimal element, BigDecimal relation) {
