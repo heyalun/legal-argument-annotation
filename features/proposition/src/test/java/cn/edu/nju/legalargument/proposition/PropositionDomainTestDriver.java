@@ -170,7 +170,7 @@ public final class PropositionDomainTestDriver implements PropositionContractDri
 
   private static PropositionWorkspace.FreezePayload freezePayload(JsonNode body) {
     return new PropositionWorkspace.FreezePayload(body.path("confirmed").asBoolean(),
-        body.path("submissionDigest").asText(), body.path("reason").asText(),
+        body.path("submissionDigest").asText(null), body.path("reason").asText(),
         strings(body.path("guideClauses")));
   }
 
