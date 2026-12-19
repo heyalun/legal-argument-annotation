@@ -23,7 +23,7 @@ class ConsistencyExamplesTest {
     JsonNode examples = contract.path("workedExamples");
     String algorithmVersion = read("contracts/proposition/samples/consistency-report.sample.json")
         .path("algorithmVersion").asText();
-    assertEquals("v1.1", contract.path("contractVersion").asText());
+    assertEquals("v1.2", contract.path("contractVersion").asText());
     assertEquals(8, examples.size(), "应执行 v1.1 全部一致率算例");
 
     return StreamSupport.stream(examples.spliterator(), false)
