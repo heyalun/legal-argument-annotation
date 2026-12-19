@@ -1,0 +1,43 @@
+# 本地开发环境：两套独立 PostgreSQL 实例（契约 contracts/platform/isolation.json：物理隔离、凭据隔离）
+# 用法：cp .env.example .env 并填口令 → docker compose up -d
+# 说明：本机尚未安装 Docker Desktop 时此文件未经验证；起库后后端接入数据源前先确认两实例互不共享凭据。
+name: legal-argument
+
+services:
+  db-formal:
+    image: postgres:16
+    container_name: la-db-formal
+    environment:
+      POSTGRES_DB: formal
+      POSTGRES_USER: formal_app
+      POSTGRES_PASSWORD: ${FORMAL_DB_PASSWORD:?请在 .env 中设置 FORMAL_DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - formal-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U formal_app -d formal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  db-teaching:
+    image: postgres:16
+    container_name: la-db-teaching
+    environment:
+      POSTGRES_DB: teaching
+      POSTGRES_USER: teaching_app
+      POSTGRES_PASSWORD: ${TEACHING_DB_PASSWORD:?请在 .env 中设置 TEACHING_DB_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - teaching-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teaching_app -d teaching"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  formal-db-data:
+  teaching-db-data:

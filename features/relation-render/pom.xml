@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>cn.edu.nju.legalargument</groupId>
+    <artifactId>legal-argument-system</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>relation-render</artifactId>
+  <packaging>jar</packaging>
+  <name>features/relation-render</name>
+  <description>关系与渲染域（owner 丁）：五类关系文法与嵌套、渲染输入 Schema、布局规则、导出规范</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>cn.edu.nju.legalargument</groupId>
+      <artifactId>argument-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

@@ -1,0 +1,4 @@
+# Maven Wrapper 脚本在 Windows/Unix 下的换行保持稳定（Git Bash 的 ./mvnw 需要 LF）
+/mvnw text eol=lf
+/mvnwDebug text eol=lf
+*.cmd text eol=crlf
