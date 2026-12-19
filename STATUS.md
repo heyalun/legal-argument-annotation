@@ -5,11 +5,11 @@
 
 ## 当前阶段
 
-第 1 周：**契约签收 4/4 完成（2026-12-19）**——`platform/`（丙复核 v1.2 通过，v1.3 待复核）、`input/`（丁签收 v1.2）、`proposition/`（丙认领，Q-05 v1.1 本地完成待 PR）、`relation-render/`（乙签收 v1）全部到位。四域归各自 owner 独占，进入**各域契约测试先红 → 端到端空壳 → 填功能**；业务实现按域开工。
+第 1 周：**契约签收 4/4 完成且现行版本全部复核通过（2026-12-19）**——`platform/`（丙复核 v1.3 通过）、`input/`（丁签收 v1.2）、`proposition/`（丙认领，**v1.1 Q-05 甲复核通过、PR #3 已合并 `c1b59e6`**）、`relation-render/`（乙签收 v1）全部到位。四域归各自 owner 独占，进入**各域契约测试先红 → 端到端空壳 → 填功能**；platform 19 条契约测试已绿，其余三域开工。
 
 | 事项 | 状态 |
 |---|---|
-| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙 2026-12-19）；`platform/` 已签收（丙），v1.1、v1.2 复核通过，**v1.3**（T04 m=0 失败出口、升级轮次细化、NC-19 正向配对）待丙复核；`input/` **已签收 v1.2**（丁 2026-12-19，原 5 项异议解决，I-04/I-06/I-07 确认，同意 P-06 口径）；`proposition/` 已认领（丙），Q-05 v1.1 本地完成待 PR 由甲复核 |
+| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成、现行版本复核通过**，回执见 **issue #2**：`relation-render/` 已签收（乙 2026-12-19）；`platform/` 已签收（丙），v1.1、v1.2、**v1.3 复核通过**（丙 2026-12-19：T04/T03、NC-18/19、P-06 记录一致，19 条静态核对通过）；`input/` **已签收 v1.2**（丁 2026-12-19；input 侧 v1.3 口径同步归乙 PR）；`proposition/` 已认领，**v1.1 复核通过（甲 2026-12-19，PR #3 合并 `c1b59e6`：8 算例独立复算一致、12 种组合无除零、14 条用例未改）** |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
 | 各域契约测试（`negative-cases.json` → 自动化） | **platform 已完成（2026-12-19）**：`features/platform` 的 `PlatformNegativeCasesTest` 逐条跑 19 条（先红后绿），与冒烟共 23 条全绿；并落地平台内核第一版（7 步判定顺序、权限矩阵、幂等回执、If-Match、门禁/只读锁、T03 三条 routes + T04 m=0，内存态，见 `features/platform/README.md`）。其余域未开始：proposition 14 条、relation-render 19 条、input 18 条 |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始 |
@@ -41,11 +41,17 @@
 
 - **甲：platform 契约测试先红后绿 + 内核第一版落地**（`features/platform/`）。① 新增 `PlatformNegativeCasesTest`（动态测试逐条执行 `contracts/platform/negative-cases.json` 19 条：HTTP 状态、唯一错误码、固定文案、mustReport 三项、stateAfter、无持久化副作用、不泄露存在性、NC-14 重放原回执且不重复写、NC-19 放行留痕可追溯）与 `ContractCaseSupport`（把 given/when 落成初始状态与请求）；首轮 17 条失败（端点未实现 → 404），实现后 19/19 绿。② 平台内核：`ContractCatalog`（读 classpath 下 states/roles/permissions/gates 契约）、`PlatformKernel`（7 步判定顺序：认证 401 → 可见性 404 → 幂等回执 400/重放/409 → 写权限 403 → 状态门禁/只读锁/跳步 409 → 版本 428/412/409 → 载荷 422）、`PlatformStore`（内存态 + `snapshot()` 副作用断言）、`RequestHasher`（SHA-256 规范化摘要）、`PlatformCommandController`（draft 保存/新增关系/freeze/finalize/cut-verify-pass/exports）、`PlatformReadController`（works/releases/audit-events 只读 405）；`pom.xml` 把 `contracts/platform/*.json` 全部打进 classpath；`ApiException` 支持 gates.json 固定文案覆盖。③ `mvn test` 全模块 BUILD SUCCESS（core 3 + platform 23）。认证暂为请求头 `X-Actor-Id` 占位、存储为内存态，接正式认证/数据库时只替换来源，判定顺序不变。
 
+## 上次进展（2026-12-19 续五）
+
+- **丙（修源）复核 platform v1.3 通过**（issue #2，2026-12-19）：T04 覆盖多份有效切割 m=0 独立失败出口（报告不给数值差异率、按 T04 进入 `CUT_ALIGNING`）；T03 争议升级轮次明确为两次独立有效已完成校验报告、至少一次实际重切、幂等重放与 m=0 报告均不计入；NC-19 已补齐与 NC-17 对应的正向验收；P-06 记录一致，19 条机读用例静态核对通过；input 侧 v1.3 同步细化归乙。
+- **丙提交 PR #3（提交 `c39c460`）：命题域 v1.1（Q-05）**——两维可比按配置权重加权；仅一维可比直接取该维一致率、有效权重为 1（即使配置权重为 0）；两维均不可比 `overallRate = null`、显示「无可比数据」；报告保留原配置权重，算法标识 `consistency-v1.1`；原 3 算例 + 5 个边界算例（共 8 个）；其余 6 个契约 JSON 仅 `contractVersion` 升 v1.1、报告样例 `algorithmVersion` 升 `consistency-v1.1`；14 条机读用例未改。
+- **甲复核 PR #3 通过并合并（`c1b59e6`）**：独立复算 8 个算例全部一致（65.00 / 75.00 / 67.50 / 75.00 / 50.00 / 无可比数据 / 50.00 / 75.00），12 种可比维度 × 权重组合无除零、配置权重不被改写；PR 已 APPROVE 并合并；`contracts/proposition/README.md`、`contracts/README.md`、`SIGNOFF.md`、platform README、本文件同步（platform v1.3 复核通过、proposition v1.1 复核通过为现行契约）。
+
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：platform 契约测试与内核第一版已落（19/19 绿）；等丙复核 **platform v1.3**。下一步在 `features/platform/` 按 SRS/用例继续补平台域命令（任务配置/审计查询/解冻 T09、U1 等）与数据库迁移；保持与各域契约一致。
+1. **甲（何亚伦）**：platform 契约测试与内核第一版已落（19/19 绿），platform v1.3 已获丙复核通过。下一步在 `features/platform/` 按 SRS/用例继续补平台域命令（任务配置/审计查询/解冻 T09、U1 等）与数据库迁移；保持与各域契约一致。
 2. **乙（徐凡）**：`input/` 已签收归你独占。① 在 `features/input/` 先写 18 条 `contracts/input/negative-cases.json` 的契约测试（先红），再实现指南导入 / 文书导入 / 切分（含 `caseNo` 统一主键）；② 在 input 域 PR 中同步 platform v1.3 的细化口径——`cut-consistency.json` 的 `proportionDisputeRule` / `outcomes.PROPORTION_DISPUTE` / `gateAuthority` 补「两次独立有效报告、幂等重放不累计、m=0 报告不计入升级轮次」（升 v1.3）。
-3. **丙（修源）**：① 在 **issue #2** 复核 **platform v1.3**；② 把本地已完成的 proposition v1.1（Q-05：单维可比有效权重归一为 1、两维均不可比 `overallRate=null`、8 算例）提交 PR 请甲复核；③ 在 `features/proposition/` 先写 14 条契约测试（先红）再实现命题标注 / 比对裁定 / 冻结。
+3. **丙（修源）**：① proposition v1.1 已复核通过并合并（PR #3），本域现行契约生效；② 在 `features/proposition/` 先写 14 条契约测试（先红）再实现命题标注 / 比对裁定 / 冻结；一致率实现须带 8 个算例与单维/零权重自动化断言。
 4. **丁（王贵晨）**：`relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
 
 ## 顺序（硬依赖，不许颠倒）

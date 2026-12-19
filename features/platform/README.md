@@ -1,7 +1,7 @@
 # features/platform — 平台域与骨架（owner：甲 / 何亚伦）
 
 - **职责**：公共支撑与唯一可执行制品：`/api/v1` 路由壳、`X-Correlation-Id`、统一错误外壳（读 `contracts/platform/errors.json`）、健康检查、认证 / 权限 / 门禁 / 审计 / 两库隔离的接入点。
-- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1、v1.2 复核通过；v1.3 按丙复核建议补 T04 m=0 失败出口、升级轮次细化与 NC-19 正向配对，2026-12-19 待丙复核）。
+- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1、v1.2 复核通过；**v1.3 复核通过（丙 2026-12-19：T04 m=0 失败出口、升级轮次细化与 NC-19 正向配对，19 条机读用例静态核对通过）**）。
 - **边界**：其他域只在自己的 `features/<域>` 目录写代码；共享内核（路由、认证、迁移、`contracts/`）只有甲能合并（`AGENTS.md` §3）。
 - **现状（2026-12-19）**：契约测试先红后绿——`PlatformNegativeCasesTest` 逐条执行 `contracts/platform/negative-cases.json`（19 条，含 NC-17/18/19），与 `HealthSmokeTest` 共 23 条全绿；`./mvnw test` 全模块 BUILD SUCCESS。
 
