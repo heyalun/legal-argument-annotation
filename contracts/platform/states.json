@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "SRS v4.0 FR-F15-01",
     "SRS v4.0 FR-F15-02",
@@ -24,9 +24,14 @@
     "SRS v4.0 FR-F2-06",
     "SRS v4.0 FR-F2-07",
     "UC V1.1 §2.3",
+    "UC V1.1 BR04",
+    "UC V1.1 UC09（分支 1a）",
+    "UC V1.1 UC17（分支 1a）",
     "设计 V5.0 表 3-1",
     "设计 V5.0 表 3-5",
-    "设计 V5.0 §3.7.3"
+    "设计 V5.0 §3.7.1",
+    "设计 V5.0 §3.7.3",
+    "设计 V5.0 附录 A（首份可靠提交允许起草）"
   ],
   "codeNote": "状态代码（code）是本契约定义的机器可读编码；中文名与 8 个取值直接来自 FR-F15-01，不得增删。子标记（subFlags）是工作项主状态之外的附注，不改变主状态取值。",
   "states": [
@@ -107,9 +112,9 @@
     {
       "code": "ADJUDICATION_DRAFT",
       "nameZh": "裁定草稿",
-      "appliesToStates": ["PENDING_PROPOSITION_ADJUDICATION", "PENDING_RELATION_ADJUDICATION"],
-      "meaning": "裁定过程已保存中的草稿或认定结果（可长期停留、自动保存）；用于说明当前允许的动作，不改变主状态。",
-      "sources": ["设计 V5.0 §3.7.1", "FR-F5-12", "FR-F15-10"]
+      "appliesToStates": ["PENDING_ELEMENT_ANNOTATION", "PENDING_PROPOSITION_ADJUDICATION", "PENDING_RELATION_ANNOTATION", "PENDING_RELATION_ADJUDICATION"],
+      "meaning": "裁定过程已保存中的草稿或认定结果（可长期停留、自动保存）；首份可靠提交后即可设置（含主状态尚未推进的待要素标注、待关系标注，其余本轮人员仍可独立提交），用于说明当前允许的动作，不改变主状态。",
+      "sources": ["设计 V5.0 §3.7.1", "设计 V5.0 附录 A（首份可靠提交允许起草）", "FR-F5-12", "FR-F15-10", "UC V1.1 §2.3", "UC V1.1 BR04", "UC V1.1 UC17 1a", "UC V1.1 UC09 1a"]
     },
     {
       "code": "PENDING_RECHECK",
@@ -250,7 +255,7 @@
         "零关系提交亦须人工确认",
         "首份可靠提交时关系裁定员可起草（子标记 ADJUDICATION_DRAFT）"
       ],
-      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "设计表 3-1"]
+      "sources": ["FR-F15-03", "FR-F15-07", "设计表 3-5", "设计表 3-1", "BR04"]
     },
     {
       "id": "T08",
@@ -300,10 +305,12 @@
     "每次状态变更写入版本记录（变更前后状态、触发人、时间、触发原因等，见 state-transition.schema.json），并通知受影响角色（FR-F15-11）。",
     "拒绝跳步或门禁未满足时，须告知当前状态、缺失的前置条件与可执行的下一步（FR-F15-09）。",
     "失败或延迟的一案不阻止同任务其他文书推进（设计 §3.7.1）；推进以事务中当前有效分配计算（设计 §3.1.1）。",
-    "已定稿版本只能通过新建任务或结果再导入路径修订，不存在从已定稿回到前面状态的迁移（FR-F7-11，设计 §3.7.3）。"
+    "已定稿版本只能通过新建任务或结果再导入路径修订，不存在从已定稿回到前面状态的迁移（FR-F7-11，设计 §3.7.3）。",
+    "子标记 ADJUDICATION_DRAFT 可随首份可靠提交设置于主状态尚未推进的待要素标注 / 待关系标注，仅说明当前允许起草，不改变主状态、不视为跳步；全员提交并满足推进条件前不得冻结或定稿（BR04、UC17 1a、UC09 1a）。"
   ],
-  "openQuestions": ["P-05"],
+  "openQuestions": [],
   "resolvedQuestions": [
-    {"id": "P-03", "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW", "date": "2026-12-18"}
+    {"id": "P-03", "decision": "定稿前回退/解冻后主状态 = 待命题裁定（PENDING_PROPOSITION_ADJUDICATION），附 PROPOSITION_REVISION_FLAG；受影响关系迁移后置 PENDING_REVIEW", "date": "2026-12-18"},
+    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态；appliesToStates 含 PENDING_ELEMENT_ANNOTATION、PENDING_PROPOSITION_ADJUDICATION、PENDING_RELATION_ANNOTATION、PENDING_RELATION_ADJUDICATION（丙 2026-12-19 签收确认，v1.1 补齐首份提交即可起草的两个标注状态）", "date": "2026-12-19"}
   ]
 }

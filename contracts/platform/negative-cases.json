@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。",
   "cases": [
     {
@@ -134,7 +134,28 @@
       "given": {"priorReceiptExists": true, "sameKey": true, "sameRequestHash": true, "actorStillAuthorized": true},
       "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
       "expect": {"httpStatus": "原成功状态（重放）", "sameObjectId": true, "sameRevision": true, "newBusinessRecord": false, "newAuditEvent": false},
-      "sources": ["FR-F2-10", "设计 §6.7.2", "设计 §2.9.2"]
+      "note": "回执查询在步骤 3（可见性之后、写权限/门禁/版本/载荷之前，设计 §6.7.2）：冻结成功后的同键同摘要重放仍返回原回执，不因当前主状态或版本变化返回 409 STAGE_CLOSED / 412 REV_CONFLICT。",
+      "sources": ["FR-F2-10", "设计 §6.7.2", "设计 §2.9.2", "UC V1.1 UC17 5d", "gates.json decisionOrder 步骤 3"]
+    },
+    {
+      "id": "NC-15",
+      "kind": "NEGATIVE",
+      "title": "首份命题提交后（其余标注员未提交）请求冻结",
+      "given": {"state": "PENDING_ELEMENT_ANNOTATION", "activePRev": null, "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["PROPOSITION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/freeze", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
+      "note": "首份可靠提交后裁定者可查看并起草（ADJUDICATION_DRAFT 可设于待要素标注，见 states.json），但全员提交并完成人工确认前主状态不推进、不得冻结（BR04、UC17 1a/5a）。",
+      "sources": ["BR04", "FR-F15-03", "FR-F15-09", "UC V1.1 §2.3", "UC V1.1 UC17 1a", "states.json T05/T06"]
+    },
+    {
+      "id": "NC-16",
+      "kind": "NEGATIVE",
+      "title": "首份关系提交后（其余关系标注员未提交）请求定稿",
+      "given": {"state": "PENDING_RELATION_ANNOTATION", "activePRev": "P-03", "submitted": 1, "required": 2, "subFlags": ["ADJUDICATION_DRAFT"], "actorRoles": ["RELATION_ADJUDICATOR"]},
+      "when": {"method": "POST", "path": "/works/w_2026_001/finalize", "headers": ["Idempotency-Key", "If-Match"]},
+      "expect": {"httpStatus": 409, "errorCode": "STAGE_CLOSED", "mustReport": ["当前状态", "缺失的前置条件", "可执行的下一步"], "persisted": false},
+      "note": "首份可靠关系提交后关系裁定者可起草（ADJUDICATION_DRAFT 可设于待关系标注，见 states.json），但全员提交前不得定稿（BR04、UC09 1a/5a）。",
+      "sources": ["BR04", "FR-F15-03", "FR-F15-09", "UC V1.1 §2.3", "UC V1.1 UC09 1a", "states.json T07/T08"]
     }
   ]
 }

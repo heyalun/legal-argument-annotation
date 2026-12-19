@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "SRS v4.0 FR-F14-05",
     "SRS v4.0 FR-F14-06",
@@ -26,7 +26,12 @@
     "设计 V5.0 §3.7",
     "设计 V5.0 表 6-5",
     "设计 V5.0 §6.6.2",
-    "设计 V5.0 §6.7.1"
+    "设计 V5.0 §6.7.1",
+    "设计 V5.0 §6.7.2",
+    "UC V1.1 §2.3",
+    "UC V1.1 BR04",
+    "UC V1.1 UC09（分支 1a）",
+    "UC V1.1 UC17（分支 1a/5d）"
   ],
   "decisionOrder": [
     {
@@ -37,36 +42,42 @@
     },
     {
       "step": 2,
-      "code": "VISIBILITY_AND_SCOPE",
-      "rule": "对目标无读取权限 → 404 NOT_VISIBLE，不泄露对象是否存在（FR-F14-05，设计表 6-5）；可读但当前操作的角色/分配/授予不足 → 403 SCOPE_DENIED",
-      "errorCode": "NOT_VISIBLE | SCOPE_DENIED"
+      "code": "VISIBILITY",
+      "rule": "对目标无读取权限（含读取既有成功回执的资格）→ 404 NOT_VISIBLE，不泄露对象是否存在（FR-F14-05，设计表 6-5、设计 §6.7.2）",
+      "errorCode": "NOT_VISIBLE"
     },
     {
       "step": 3,
+      "code": "IDEMPOTENCY",
+      "rule": "变更请求缺 Idempotency-Key → 400 IDEMPOTENCY_KEY_REQUIRED；同一主体、动作、对象、键与请求摘要此前已成功提交 → 直接返回原成功回执（不重复执行、不重复写审计，且不再进入步骤 4–7，即使当前状态或版本已变化）；同键不同摘要 → 409 KEY_REUSED。回执查询先于当前写权限、门禁、版本与载荷校验（设计 §6.7.2：先确认读取回执资格，再查既有成功回执，没有回执的命令才校验写权限、门禁、版本与合法性）",
+      "errorCode": "IDEMPOTENCY_KEY_REQUIRED | KEY_REUSED"
+    },
+    {
+      "step": 4,
+      "code": "WRITE_SCOPE",
+      "rule": "无既有成功回执的命令：可读但当前操作的角色、分配或有效授予不足 → 403 SCOPE_DENIED",
+      "errorCode": "SCOPE_DENIED"
+    },
+    {
+      "step": 5,
       "code": "STATE_GATE",
       "rule": "工作项/发布对象状态不满足门禁，或命中只读锁，或跳步 → 409 STAGE_CLOSED（未冻结进关系轮、未定稿导出、冻结后写命题、定稿后写关系，同用此码）",
       "errorCode": "STAGE_CLOSED"
     },
     {
-      "step": 4,
-      "code": "VERSION",
-      "rule": "If-Match/ETag 过期 → 412 REV_CONFLICT；请求基准 pRev 与当前活跃 pRev 不同 → 409 BASE_CHANGED",
-      "errorCode": "REV_CONFLICT | BASE_CHANGED"
-    },
-    {
-      "step": 5,
-      "code": "PAYLOAD",
-      "rule": "操作数、字段或结构不合法 → 422 INVALID_OPERAND；文件格式不支持 → 422 FORMAT_UNSUPPORTED；文件超限 → 413 FILE_TOO_LARGE",
-      "errorCode": "INVALID_OPERAND | FORMAT_UNSUPPORTED | FILE_TOO_LARGE"
-    },
-    {
       "step": 6,
-      "code": "IDEMPOTENCY",
-      "rule": "同一主体、动作、对象与幂等键此前已成功提交：摘要一致 → 直接返回原回执，不重复执行、不重复写审计；摘要不同 → 409 KEY_REUSED。成功回执的查询先于写权限判定（设计 §6.7.2）",
-      "errorCode": "KEY_REUSED"
+      "code": "VERSION",
+      "rule": "编辑或门禁命令缺 If-Match → 428 PRECONDITION_REQUIRED；If-Match/ETag 过期 → 412 REV_CONFLICT；请求基准 pRev 与当前活跃 pRev 不同 → 409 BASE_CHANGED",
+      "errorCode": "PRECONDITION_REQUIRED | REV_CONFLICT | BASE_CHANGED"
+    },
+    {
+      "step": 7,
+      "code": "PAYLOAD",
+      "rule": "操作数、字段或结构不合法 → 422 INVALID_OPERAND；业务规则校验未通过 → 422 VALIDATION_FAILED；文件格式不支持 → 422 FORMAT_UNSUPPORTED；文件超限 → 413 FILE_TOO_LARGE",
+      "errorCode": "INVALID_OPERAND | VALIDATION_FAILED | FORMAT_UNSUPPORTED | FILE_TOO_LARGE"
     }
   ],
-  "decisionOrderNote": "任一步失败即拒绝，不继续后续步骤（fail closed）。FR-F14-10 规定门禁优先于角色权限：即使角色具备写权限，状态不满足时功能仍不可用；本顺序的 2→3 表示先鉴权、再门禁，但两者任一不满足都拒绝。本顺序为契约约定，四域签收。",
+  "decisionOrderNote": "任一步失败即拒绝，不继续后续步骤（fail closed）；唯一例外是步骤 3 命中同键同摘要的成功回执时直接返回原回执，不再执行后续校验。顺序依据设计 §6.7.2：先确认读取目标回执的资格（步骤 2）→ 查既有成功回执（步骤 3）→ 没有回执的命令才校验当前写权限（步骤 4）、门禁（步骤 5）、版本（步骤 6）与合法性（步骤 7）。FR-F14-10 规定门禁优先于角色权限：即使角色具备写权限，状态不满足时功能仍不可用；本顺序的 4→5 表示先鉴权、再门禁，但两者任一不满足都拒绝。本顺序为契约约定，四域签收。v1.1（2026-12-19）按丙签收意见调整：IDEMPOTENCY 由步骤 6 前移至步骤 3（可见性之后、写权限与门禁之前），原步骤 2 拆为 VISIBILITY 与 WRITE_SCOPE。",
   "gates": [
     {
       "id": "G1",
@@ -152,8 +163,9 @@
     "example": "当前状态：待切割；缺少前置条件：命题轮全部提交并完成命题裁定冻结；下一步：完成切割校验后进入要素标注。",
     "sources": ["FR-F15-09", "IF-UI-05"]
   },
-  "openQuestions": ["P-05"],
+  "openQuestions": [],
   "resolvedQuestions": [
-    {"id": "P-04", "decision": "解冻审批链按三步链：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿（设计表 3-1、FR-F7-12）", "date": "2026-12-18"}
+    {"id": "P-04", "decision": "解冻审批链按三步链：关系裁定者申请 → 任务创建者审批 → 命题裁定者建立新稿（设计表 3-1、FR-F7-12）", "date": "2026-12-18"},
+    {"id": "P-05", "decision": "「裁定中」用子标记 ADJUDICATION_DRAFT 表达，保留 8 个主状态（丙 2026-12-19 签收确认；适用状态见 states.json）", "date": "2026-12-19"}
   ]
 }

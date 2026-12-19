@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1",
+  "contractVersion": "v1.1",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-19",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
