@@ -25,16 +25,15 @@ import org.junit.jupiter.api.Test;
 /**
  * 输入域契约测试（18 条机读用例，来源：{@code contracts/input/negative-cases.json} v1.2）。
  *
- * <p>遵循仓库 TDD 顺序「各域契约测试先红 → 业务实现变绿」：
- * 当前阶段注入 {@link UnimplementedInputDomainService}，18 条行为用例应全部先红；
- * 仅清单守卫测试 {@link #contractNegativeCasesInventoryMatchesAll18Cases()} 应先绿，用于保证与契约文件 1:1 覆盖。
+ * <p>由提交 {@code 924aa30} 的先红阶段演进至实现阶段：现注入 {@link DefaultInputDomainService}，
+ * 18 条行为用例与 1 条清单守卫应全部绿灯通过。
  */
 class InputNegativeCasesContractTest {
 
   private static final Set<String> ALL_THREE_SECTIONS =
       Set.of("ELEMENT_TYPES", "RELATION_TYPES", "DIAGRAM_SYMBOLS");
 
-  private final InputDomainService service = new UnimplementedInputDomainService();
+  private final InputDomainService service = new DefaultInputDomainService();
 
   @Test
   @DisplayName("契约清单守卫：contracts/input/negative-cases.json 共 18 条用例与本测试类 1:1 覆盖")
