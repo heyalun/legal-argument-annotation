@@ -61,6 +61,14 @@
           <include>*.json</include>
         </includes>
       </resource>
+      <!-- 任务配置契约（只读引用）：标签编码枚举、阈值/容差区间、文书上限从 task-config.schema.json 读取（v1.8） -->
+      <resource>
+        <directory>${project.basedir}/../../contracts/input</directory>
+        <targetPath>contracts/input</targetPath>
+        <includes>
+          <include>task-config.schema.json</include>
+        </includes>
+      </resource>
     </resources>
     <plugins>
       <plugin>

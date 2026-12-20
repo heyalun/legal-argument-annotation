@@ -7,6 +7,8 @@ import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
+import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +46,7 @@ final class ContractCaseSupport {
   private static final Pattern WORK_IN_PATH = Pattern.compile("^/works/([^/]+)");
   private static final Pattern DRAFT_IN_PATH = Pattern.compile("^/works/[^/]+/drafts/([^/]+)");
   private static final Pattern RELEASE_IN_PATH = Pattern.compile("^/releases/([^/]+)");
+  private static final Pattern TASK_IN_PATH = Pattern.compile("^/tasks/([^/]+)");
 
   private ContractCaseSupport() {}
 
@@ -51,6 +54,7 @@ final class ContractCaseSupport {
       String workId,
       String draftId,
       String targetId,
+      String taskId,
       MockHttpServletRequestBuilder request,
       PlatformStore.Snapshot before,
       String seededResponseJson) {}
@@ -70,12 +74,23 @@ final class ContractCaseSupport {
     String workId = null;
     String draftId = null;
     String targetId = null;
+    String taskId = null;
 
     Matcher rm = RELEASE_IN_PATH.matcher(path);
+    Matcher tm = TASK_IN_PATH.matcher(path);
     if (rm.find()) {
       String releaseId = rm.group(1);
       targetId = releaseId;
       store.putRelease(new Release(releaseId, sameClass ? "CLASS_A" : "CLASS_B", "练习"));
+    } else if (path.equals("/tasks") || path.startsWith("/tasks/")) {
+      // 任务配置与发布用例（v1.8 / T01）：不生成工作项（由发布命令生成）
+      if (tm.find()) {
+        taskId = tm.group(1);
+        targetId = taskId;
+        seedTask(g, taskId, store);
+      } else {
+        targetId = "tasks";
+      }
     } else {
       Matcher wm = WORK_IN_PATH.matcher(path);
       workId = wm.find() ? wm.group(1) : DEFAULT_WORK_ID;
@@ -120,30 +135,38 @@ final class ContractCaseSupport {
     }
 
     String seededResponseJson = null;
-    if (g.path("priorReceiptExists").asBoolean(false) && workId != null) {
+    if (g.path("priorReceiptExists").asBoolean(false) && (workId != null || taskId != null)) {
       idemKey = "idem-" + id;
       String key = idemKey;
+      String receiptObjectId = taskId != null ? taskId : workId;
+      String receiptAction = taskId != null ? "PUBLISH_TASK" : "FREEZE_PROPOSITION";
       boolean sameHash = g.path("sameRequestHash").asBoolean(false);
       String hash =
           sameHash
               ? RequestHasher.hash(method, url, body)
               : RequestHasher.hash(method, url, "{\"different\":true}");
-      seededResponseJson =
-          sameHash
-              ? "{\"workId\":\""
-                  + workId
-                  + "\",\"state\":\"PENDING_RELATION_ANNOTATION\",\"pRev\":\"P-03\",\"revision\":7}"
-              : "{}";
+      if (sameHash) {
+        seededResponseJson =
+            taskId != null
+                ? "{\"taskId\":\""
+                    + taskId
+                    + "\",\"taskStatus\":\"PUBLISHED\",\"configLocked\":true,\"transition\":\"T01\",\"revision\":7}"
+                : "{\"workId\":\""
+                    + workId
+                    + "\",\"state\":\"PENDING_RELATION_ANNOTATION\",\"pRev\":\"P-03\",\"revision\":7}";
+      } else {
+        seededResponseJson = "{}";
+      }
       store.putReceipt(
           new Receipt(
               ACTOR_ID,
-              "FREEZE_PROPOSITION",
-              workId,
+              receiptAction,
+              receiptObjectId,
               key,
               hash,
               200,
               seededResponseJson,
-              workId,
+              receiptObjectId,
               7));
     } else if (declaredHeaders.contains("Idempotency-Key")) {
       idemKey = "idem-" + id;
@@ -153,6 +176,8 @@ final class ContractCaseSupport {
       if (id.equals("NC-14")) {
         // 故意用过期 ETag：若回执重放发生在步骤 6 之后就会 412，用例要求步骤 3 直接重放
         ifMatch = "stale-etag";
+      } else if (taskId != null && store.task(taskId) != null) {
+        ifMatch = g.path("etagStale").asBoolean(false) ? "\"v1\"" : store.task(taskId).etag();
       } else if (draftId != null && store.draft(draftId) != null) {
         ifMatch = g.path("etagStale").asBoolean(false) ? "\"v1\"" : store.draft(draftId).etag();
       } else if (workId != null && store.work(workId) != null) {
@@ -181,7 +206,60 @@ final class ContractCaseSupport {
       builder.contentType(MediaType.APPLICATION_JSON).content(body.getBytes(StandardCharsets.UTF_8));
     }
 
-    return new Prepared(workId, draftId, targetId, builder, store.snapshot(), seededResponseJson);
+    return new Prepared(workId, draftId, targetId, taskId, builder, store.snapshot(), seededResponseJson);
+  }
+
+  /** 任务用例的初始状态（v1.8）：直接落配置，绕过草稿保存校验（例如故意缺兼任确认的 NC-36）。 */
+  private static void seedTask(JsonNode g, String taskId, PlatformStore store) {
+    Task task = new Task(taskId);
+    task.createdBy = g.hasNonNull("taskCreatedBy") ? g.get("taskCreatedBy").asText() : ACTOR_ID;
+    JsonNode cfg = g.path("task");
+    if (cfg.isObject()) {
+      if (cfg.hasNonNull("name")) {
+        task.name = cfg.get("name").asText();
+      }
+      task.guideRevisionId =
+          cfg.hasNonNull("guideRevisionId") ? cfg.get("guideRevisionId").asText() : null;
+      List<TaskConfigCodec.Doc> docs = new ArrayList<>();
+      for (JsonNode d : cfg.path("documents")) {
+        docs.add(
+            new TaskConfigCodec.Doc(
+                d.path("docId").asText(),
+                d.path("dRev").asText(),
+                d.path("title").asText(""),
+                d.path("caseNo").asText("")));
+      }
+      task.documents = docs;
+      if (cfg.has("diffThreshold")) {
+        task.diffThreshold = cfg.get("diffThreshold").asDouble();
+      }
+      if (cfg.has("cutToleranceChars")) {
+        task.cutToleranceChars = cfg.get("cutToleranceChars").asInt();
+      }
+      if (cfg.hasNonNull("advanceMode")) {
+        task.advanceMode = cfg.get("advanceMode").asText();
+      }
+      task.proposition = seedRound(cfg.path("rounds").path("proposition"));
+      task.relation = seedRound(cfg.path("rounds").path("relation"));
+    }
+    task.status = g.path("taskStatus").asText("DRAFT");
+    if ("PUBLISHED".equals(task.status)) {
+      task.publishedAt = "2026-12-19T00:00:00Z";
+      task.configLocked = true;
+    }
+    task.revision = 1;
+    store.putTask(task);
+  }
+
+  private static TaskConfigCodec.Round seedRound(JsonNode node) {
+    List<String> annotators = new ArrayList<>();
+    for (JsonNode id : node.path("annotatorIds")) {
+      annotators.add(id.asText());
+    }
+    String adjudicator =
+        node.hasNonNull("adjudicatorId") ? node.get("adjudicatorId").asText() : null;
+    boolean ack = node.path("coAssignmentAcknowledged").asBoolean(false);
+    return new TaskConfigCodec.Round(annotators, adjudicator, ack);
   }
 
   private static List<String> roles(JsonNode g, String path) {
@@ -224,6 +302,9 @@ final class ContractCaseSupport {
     }
     if (path.startsWith("/works/")) {
       return List.of("PROPOSITION_ANNOTATOR");
+    }
+    if (path.startsWith("/tasks")) {
+      return List.of("TASK_CREATOR");
     }
     if (path.startsWith("/releases/")) {
       return List.of("STUDENT");
@@ -329,6 +410,18 @@ final class ContractCaseSupport {
     }
     if (!roles.contains("TASK_CREATOR")) {
       work.assigned("TASK_CREATOR").add("u_creator");
+    }
+    if (g.path("relationStaffRequired").asBoolean(false)) {
+      // v1.8（NC-41/42）：任务发布生成的工作项要求冻结前关系轮人员补齐
+      work.relationStaffRequired = true;
+      work.requiredRelation = 2;
+      boolean complete =
+          !g.has("relationStaffComplete") || g.get("relationStaffComplete").asBoolean(true);
+      work.assigned("RELATION_ANNOTATOR").add(OTHER_ACTOR_ID);
+      if (complete) {
+        work.assigned("RELATION_ANNOTATOR").add("u_rel_other");
+        work.assigned("RELATION_ADJUDICATOR").add("u_rel_adj");
+      }
     }
 
     // 切割校验上下文（NC-17 / NC-18 / NC-19）

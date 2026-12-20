@@ -67,6 +67,9 @@ public class WorkItem {
   /** 解冻后受影响关系置待复核（PENDING_REVIEW，不占主状态；重新冻结后按差异迁移）。 */
   public boolean relationsPendingReview;
 
+  /** 是否要求命题冻结前关系轮人员已补齐（v1.8：由任务发布 T01 生成的工作项为 true；FR-F2-07、T06）。 */
+  public boolean relationStaffRequired;
+
   public String disputeEscalationReason;
   public List<String> disputeReports = new ArrayList<>();
   public String disputeBenchmarkCut;

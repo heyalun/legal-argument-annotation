@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.7",
+  "contractVersion": "v1.8",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -63,10 +63,23 @@
       ]
     },
     {
+      "name": "Task",
+      "key": "taskId",
+      "ownerDomain": "platform",
+      "fieldsSummary": "任务草稿/已发布任务（v1.8）：名称、说明、课程、指南版本 guideRevisionId、文书清单 documents[{docId,dRev,title,caseNo}]（1..50）、enabledLabelCodes（15 码子集）、cancelRequiredSubclassAcknowledged、diffThreshold（默认 0.10，区间 0.05..0.30）、cutToleranceChars（默认 2，0..10）、advanceMode（AUTO|MANUAL，默认 MANUAL）、两轮分配 rounds{proposition,relation}{annotatorIds,adjudicatorId,coAssignmentAcknowledged}、status（DRAFT|PUBLISHED）、publishedAt（UTC）、configLocked、createdBy、revision/ETag；发布（T01）为每份文书生成唯一工作项并锁定阶段一配置",
+      "sources": [
+        "SRS v4.0 FR-F2-01~10",
+        "设计表 6-2",
+        "设计 §3.1.1",
+        "UC V1.1 UC03",
+        "contracts/input/task-config.schema.json"
+      ]
+    },
+    {
       "name": "Task / WorkItem",
       "key": "taskId / workId",
       "ownerDomain": "platform",
-      "fieldsSummary": "工作项存任务、文书、dRev、gRev、状态修订、活跃 pRev 和定稿指针；UQ(taskId, docId)；同工作项复合 FK 限制指针",
+      "fieldsSummary": "任务存任务配置、文书清单、dRev/gRev 绑定、状态与发布指针；工作项存任务(taskId)、文书(docId)、dRev、gRev、状态修订、活跃 pRev 和定稿指针；UQ(taskId, docId)；同工作项复合 FK 限制指针",
       "sources": [
         "设计表 6-2"
       ]
@@ -272,6 +285,11 @@
       "id": "INV-12",
       "ownerDomain": "platform",
       "text": "关系草稿首次写入时服务端绑定当时活跃 pRev（boundPRev）；提交与新增关系均以绑定 pRev 与当前活跃 pRev 校验（请求 basePRev 不足以证明），旧 pRev 草稿一律 409 BASE_CHANGED 且不计入本轮人数、不写入；旧轮提交历史保留（relationSubmissionHistory）。"
+    },
+    {
+      "id": "INV-13",
+      "ownerDomain": "platform",
+      "text": "任务草稿（DRAFT）可缺项保存且不通知任何人；发布（T01）仅在 DRAFT→PUBLISHED 且公共配置与命题轮齐备时执行：至少 1 份文书、指南已绑定（guideRevisionId 非空）、命题轮有效标注员去重 ≥2 且裁定者 1 人、阈值/容差/推进方式合法、取消必备子类与同轮兼任均已确认，关系轮人员允许暂缺（冻结前补齐）；发布为每份文书生成唯一工作项（(taskId, docId) 唯一，状态 PENDING_CUT），发布后阶段一配置锁定（人员只增不减），幂等重放不重复生成工作项、迁移、审计或通知；命题冻结（T06）前须补齐关系轮人员（有效标注员不少于 2 人且裁定者 1 人），未补齐则 409 STAGE_CLOSED 阻断冻结（T01 只校验公共配置与命题轮）。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

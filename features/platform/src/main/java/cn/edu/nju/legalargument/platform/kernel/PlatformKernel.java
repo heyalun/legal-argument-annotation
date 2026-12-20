@@ -71,6 +71,60 @@ public class PlatformKernel {
     return work;
   }
 
+  /** 任务不可见或不存在统一 404 NOT_VISIBLE（v1.8：任务创建者与已分配人员可见）。 */
+  public Task visibleTask(Actor actor, String taskId) {
+    Task task = store.task(taskId);
+    if (task == null || !task.visibleTo(actor)) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    return task;
+  }
+
+  /** 仅校验角色权限矩阵（尚未绑定对象的操作，如新建任务 CREATE_TASK）。 */
+  public void requireRoleScope(Actor actor, String operation) {
+    for (String role : actor.roles()) {
+      if (catalog.roleAllowed(role, operation)) {
+        return;
+      }
+    }
+    throw new ApiException(
+        "SCOPE_DENIED",
+        List.of(
+            new ErrorResponse.Detail(
+                "operation", null, "当前角色不具备该操作权限（角色矩阵未允许）", operation)));
+  }
+
+  /**
+   * 本任务配置者校验（v1.8 / UC03 前置条件、R-TASK-11）：操作者须在角色矩阵中具备该操作权限，
+   * 且为本任务创建者（创建成功仅自动取得本任务配置权，其他被分配角色不扩权，R-ROLE-02）。
+   */
+  public void requireTaskConfigureScope(Actor actor, Task task, String operation) {
+    boolean roleAllowed = false;
+    for (String role : actor.roles()) {
+      if (catalog.roleAllowed(role, operation)) {
+        roleAllowed = true;
+        break;
+      }
+    }
+    if (!roleAllowed) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "operation", task.id, "当前角色不具备该操作权限（角色矩阵未允许）", operation)));
+    }
+    if (!actor.id().equals(task.createdBy)) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "taskId",
+                  task.id,
+                  "仅本任务配置者（任务创建者本人）可执行该操作",
+                  operation)));
+    }
+  }
+
   /**
    * 个人草稿可见性：仅草稿所有者本人可见（同轮标注员互不可见彼此结果，FR-F4-10）；
    * 他人草稿与不存在同为 404 NOT_VISIBLE，不泄露存在性（gates.json 步骤 2）。
@@ -371,5 +425,15 @@ public class PlatformKernel {
 
   public void saveReopenRequest(ReopenRequest request) {
     store.putReopenRequest(request);
+  }
+
+  /** 任务（草稿/已发布）入库（v1.8）。 */
+  public void saveTask(Task task) {
+    store.putTask(task);
+  }
+
+  /** 发布任务时生成工作项入库（v1.8 / T01）。 */
+  public void saveWork(WorkItem work) {
+    store.putWork(work);
   }
 }

@@ -57,6 +57,68 @@ public class PlatformReadController {
     return kernel.jsonOk(body);
   }
 
+  /**
+   * 读取任务摘要（v1.8）：仅任务创建者与已分配人员可见（其他人 404 NOT_VISIBLE）；
+   * 返回配置摘要、任务状态、发布时间、阶段一配置锁、工作项列表与 ETag。
+   */
+  @GetMapping("/api/v1/annotation/tasks/{taskId}")
+  public ResponseEntity<?> getTask(
+      @PathVariable String taskId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    cn.edu.nju.legalargument.platform.kernel.Task task = kernel.visibleTask(actor, taskId);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("taskId", task.id);
+    body.put("name", task.name);
+    body.put("description", task.description);
+    body.put("course", task.course);
+    body.put("guideRevisionId", task.guideRevisionId);
+    List<Map<String, Object>> docs = new ArrayList<>();
+    for (cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec.Doc d : task.documents) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("docId", d.docId());
+      m.put("dRev", d.dRev());
+      m.put("title", d.title());
+      m.put("caseNo", d.caseNo());
+      docs.add(m);
+    }
+    body.put("documents", docs);
+    body.put("enabledLabelCodes", new ArrayList<>(task.enabledLabelCodes));
+    body.put("cancelRequiredSubclassAcknowledged", task.cancelRequiredSubclassAcknowledged);
+    body.put("diffThreshold", task.diffThreshold);
+    body.put("cutToleranceChars", task.cutToleranceChars);
+    body.put("advanceMode", task.advanceMode);
+    body.put("rounds", Map.of("proposition", roundView(task.proposition), "relation", roundView(task.relation)));
+    body.put("taskStatus", task.status);
+    body.put("publishedAt", task.publishedAt);
+    body.put("configLocked", task.configLocked);
+    List<Map<String, Object>> works = new ArrayList<>();
+    for (String workId : task.workIds) {
+      WorkItem w = store.work(workId);
+      if (w == null) {
+        continue;
+      }
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("workId", w.id);
+      m.put("dRev", w.dRev);
+      m.put("state", w.state);
+      works.add(m);
+    }
+    body.put("works", works);
+    body.put("revision", task.revision);
+    body.put("etag", task.etag());
+    return kernel.jsonOk(body);
+  }
+
+  private static Map<String, Object> roundView(
+      cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec.Round round) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("annotatorIds", new ArrayList<>(round.annotatorIds()));
+    m.put("adjudicatorId", round.adjudicatorId());
+    m.put("coAssignmentAcknowledged", round.coAssignmentAcknowledged());
+    return m;
+  }
+
   /** 教学侧练习发布（可见性 V-01：学生只能访问所在班级的练习）。 */
   @GetMapping("/api/v1/teaching/releases/{releaseId}")
   public ResponseEntity<?> getRelease(

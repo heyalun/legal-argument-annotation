@@ -9,6 +9,8 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
+import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -167,6 +169,21 @@ public class PlatformCommandController {
               + work.requiredProposition
               + "）并完成人工确认",
           "等待其余命题标注员提交后确认推进");
+    }
+    // T06 守卫（v1.8 / FR-F2-07、R-TASK-08）：发布时关系轮允许暂缺，命题冻结前必须补齐
+    if (work.relationStaffRequired) {
+      int relAnnotators = work.assigned("RELATION_ANNOTATOR").size();
+      boolean hasAdjudicator = !work.assigned("RELATION_ADJUDICATOR").isEmpty();
+      if (relAnnotators < 2 || !hasAdjudicator) {
+        throw kernel.rejectStage(
+            work,
+            "关系轮人员已补齐（有效标注员不少于 2 人且裁定者 1 人；当前标注员 "
+                + relAnnotators
+                + " 人、裁定者 "
+                + (hasAdjudicator ? 1 : 0)
+                + " 人）",
+            "补齐关系轮人员（至少 2 名关系标注员与 1 名关系裁定者）后再冻结");
+      }
     }
     kernel.requireIfMatch(ifMatch, work.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
@@ -901,5 +918,198 @@ public class PlatformCommandController {
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, reqId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  // ---------- 任务配置与发布（v1.8 / T01：FR-F2-01~10、R-TASK-13、UC03） ----------
+
+  /**
+   * 新建任务草稿（POST /tasks）：仅 TASK_CREATOR（CREATE_TASK，步骤 4）；草稿允许缺项，
+   * 字段出现即校验（步骤 7）；不通知任何人（FR-F2-01）；同键同摘要重放返回同一任务。
+   */
+  @PostMapping("/tasks")
+  public ResponseEntity<?> createTask(
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    String action = "CREATE_TASK";
+    String collection = "tasks";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, collection, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireRoleScope(actor, action);
+
+    JsonNode payload = kernel.validatePayload(rawBody);
+    TaskConfigCodec.Config config = TaskConfigCodec.parse(payload);
+    Task task = new Task(kernel.nextId("t"));
+    TaskConfigCodec.apply(task, config);
+    task.createdBy = actor.id();
+    task.revision = 1;
+    kernel.saveTask(task);
+    kernel.recordAudit(actor, action, task.id, "新建任务草稿（未发布，不通知任何人）");
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("taskId", task.id);
+    resp.put("taskStatus", task.status);
+    resp.put("missingForPublish", TaskConfigCodec.missingForPublish(task));
+    resp.put("revision", task.revision);
+    resp.put("etag", task.etag());
+    kernel.recordSuccess(actor, action, collection, idemKey, requestHash, 200, resp, task.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 保存任务草稿配置（PUT /tasks/{id}；UC03 步骤 2–4）：仅草稿且本任务配置者；整份替换；
+   * 已发布任务阶段一配置锁定（409 STAGE_CLOSED，FR-F2-09）。
+   */
+  @PutMapping("/tasks/{taskId}")
+  public ResponseEntity<?> updateTask(
+      @PathVariable String taskId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    Task task = kernel.visibleTask(actor, taskId);
+    String action = "UPDATE_TASK";
+    String requestHash = RequestHasher.hash("PUT", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, taskId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireTaskConfigureScope(actor, task, "CONFIGURE_ASSIGNMENT");
+    if (!"DRAFT".equals(task.status)) {
+      throw taskPublished(task);
+    }
+    kernel.requireIfMatch(ifMatch, task.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    TaskConfigCodec.Config config = TaskConfigCodec.parse(payload);
+    TaskConfigCodec.apply(task, config);
+    task.revision++;
+    kernel.recordAudit(actor, action, taskId, "保存任务草稿配置（整份替换）");
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("taskId", task.id);
+    resp.put("taskStatus", task.status);
+    resp.put("missingForPublish", TaskConfigCodec.missingForPublish(task));
+    resp.put("revision", task.revision);
+    resp.put("etag", task.etag());
+    kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 发布任务（POST /tasks/{id}/publish，T01）：仅任务配置者；任务须为 DRAFT；只校验公共配置与命题轮
+   * （关系轮允许暂缺，冻结前补齐）；缺项 422 VALIDATION_FAILED 并列出全部缺失项；
+   * 成功为每份选入文书生成 PENDING_CUT 工作项并置任务 PUBLISHED、阶段一配置锁定。
+   */
+  @PostMapping("/tasks/{taskId}/publish")
+  public ResponseEntity<?> publishTask(
+      @PathVariable String taskId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    Task task = kernel.visibleTask(actor, taskId);
+    String action = "PUBLISH_TASK";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, taskId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireTaskConfigureScope(actor, task, "CONFIGURE_ASSIGNMENT");
+    if (!"DRAFT".equals(task.status)) {
+      throw taskPublished(task);
+    }
+    kernel.requireIfMatch(ifMatch, task.etag());
+    kernel.validatePayload(rawBody);
+
+    List<String> missing = TaskConfigCodec.missingForPublish(task);
+    if (!missing.isEmpty()) {
+      List<ErrorResponse.Detail> details = new ArrayList<>();
+      for (String m : missing) {
+        details.add(new ErrorResponse.Detail(null, task.id, m, "发布前补齐（R-TASK-13）"));
+      }
+      throw new ApiException("VALIDATION_FAILED", details, "发布条件未满足：" + String.join("；", missing));
+    }
+
+    List<String> propAnnotators = Task.distinct(task.proposition.annotatorIds());
+    List<String> relAnnotators = Task.distinct(task.relation.annotatorIds());
+    task.status = "PUBLISHED";
+    task.publishedAt = java.time.Instant.now().toString();
+    task.configLocked = true;
+    task.revision++;
+
+    List<Map<String, Object>> works = new ArrayList<>();
+    for (TaskConfigCodec.Doc doc : task.documents) {
+      String workId = "w_" + task.id + "_" + doc.docId();
+      WorkItem work = new WorkItem(workId, "PENDING_CUT");
+      work.gRev = task.guideRevisionId;
+      work.dRev = doc.dRev();
+      work.advanceMode = task.advanceMode;
+      work.requiredProposition = propAnnotators.size();
+      work.requiredRelation = relAnnotators.size();
+      work.relationStaffRequired = true;
+      for (String id : propAnnotators) {
+        work.assigned("PROPOSITION_ANNOTATOR").add(id);
+      }
+      if (task.proposition.adjudicatorId() != null) {
+        work.assigned("PROPOSITION_ADJUDICATOR").add(task.proposition.adjudicatorId());
+      }
+      for (String id : relAnnotators) {
+        work.assigned("RELATION_ANNOTATOR").add(id);
+      }
+      if (task.relation.adjudicatorId() != null) {
+        work.assigned("RELATION_ADJUDICATOR").add(task.relation.adjudicatorId());
+      }
+      work.assigned("TASK_CREATOR").add(task.createdBy);
+      kernel.saveWork(work);
+      task.workIds.add(workId);
+      kernel.recordTransition("T01", action, null, "PENDING_CUT", actor, "发布任务生成工作项 " + workId);
+
+      Map<String, Object> w = new LinkedHashMap<>();
+      w.put("workId", workId);
+      w.put("docId", doc.docId());
+      w.put("dRev", doc.dRev());
+      w.put("state", work.state);
+      works.add(w);
+    }
+    kernel.recordAudit(
+        actor, action, task.id, "发布任务（T01）：生成 " + works.size() + " 个待切割工作项，阶段一配置锁定");
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("taskId", task.id);
+    resp.put("taskStatus", task.status);
+    resp.put("publishedAt", task.publishedAt);
+    resp.put("configLocked", task.configLocked);
+    resp.put("works", works);
+    resp.put("transition", "T01");
+    resp.put("revision", task.revision);
+    resp.put("etag", task.etag());
+    kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /** 已发布任务阶段一配置锁定：再配置或再次发布一律 409 STAGE_CLOSED（FR-F2-09、NC-37）。 */
+  private ApiException taskPublished(Task task) {
+    String stateZh = "PUBLISHED".equals(task.status) ? "已发布" : task.status;
+    String message =
+        "当前状态："
+            + stateZh
+            + "；缺失的前置条件：任务处于草稿（待发布）；可执行的下一步：阶段一配置已锁定，"
+            + "如需调整请新建任务或沿用原任务继续标注。";
+    return new ApiException(
+        "STAGE_CLOSED",
+        List.of(
+            new ErrorResponse.Detail("taskStatus", task.id, "当前状态：" + stateZh, null),
+            new ErrorResponse.Detail(null, task.id, "缺失的前置条件：任务处于草稿（DRAFT）", null),
+            new ErrorResponse.Detail(null, task.id, "可执行的下一步：阶段一配置已锁定，新建任务或继续标注", null)),
+        message);
   }
 }

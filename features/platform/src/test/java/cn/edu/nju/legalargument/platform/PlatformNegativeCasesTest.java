@@ -1,6 +1,8 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -23,9 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.7 共 33 条，含 NC-17~19 切割放行、
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.8 共 42 条，含 NC-17~19 切割放行、
  * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
- * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进）。
+ * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进、NC-34~40 任务配置草稿与发布 T01
+ * （缺项 422、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成每案工作项、同键重放））。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -53,7 +56,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(33, cases.size(), "contracts/platform/negative-cases.json 应含 33 条用例（v1.7）");
+    assertEquals(42, cases.size(), "contracts/platform/negative-cases.json 应含 42 条用例（v1.8）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -77,8 +80,101 @@ class PlatformNegativeCasesTest {
       case "DEDUPE" -> assertDedupe(c, p, expect, status, body, raw);
       case "REFREEZE" -> assertRefreeze(c, p, expect, status, body, raw);
       case "RELATION_ADVANCE" -> assertRelationAdvance(c, p, expect, status, body, raw);
+      case "PUBLISH_TASK" -> assertPublishTask(c, p, expect, status, body, raw);
+      case "PUBLISH_REPLAY" -> assertPublishReplay(p, status, raw);
+      case "FREEZE" -> assertFreeze(p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
+  }
+
+  /** NC-39：配置齐备（命题轮 2+1、关系轮暂缺）发布：每案生成 PENDING_CUT 工作项、阶段一锁定、T01 与审计。 */
+  private void assertPublishTask(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("taskStatusAfter").asText(), body.path("taskStatus").asText(), raw);
+    assertEquals(expect.path("configLocked").asBoolean(), body.path("configLocked").asBoolean(), raw);
+    assertEquals(expect.path("transition").asText(), body.path("transition").asText(), raw);
+    JsonNode works = body.path("works");
+    assertEquals(expect.path("worksCreated").asInt(), works.size(), "每份选入文书生成一个工作项：" + raw);
+    JsonNode states = expect.path("workStates");
+    for (int i = 0; i < works.size(); i++) {
+      assertEquals(
+          states.path(i).asText(),
+          works.path(i).path("state").asText(),
+          "新生成工作项状态应为待切割：" + works.path(i));
+      assertFalse(works.path(i).path("workId").asText().isBlank(), "应返回稳定 workId：" + raw);
+    }
+
+    Task task = store.task(p.taskId());
+    assertNotNull(task, "任务应存在");
+    assertEquals(expect.path("taskStatusAfter").asText(), task.status, "任务应置 PUBLISHED");
+    assertTrue(task.configLocked, "发布后阶段一配置应锁定");
+    assertNotNull(task.publishedAt, "发布应记录 publishedAt");
+    assertFalse(task.publishedAt.isBlank(), "publishedAt 应为 UTC ISO-8601 时间");
+    assertEquals(
+        p.before().works().size() + expect.path("worksCreated").asInt(),
+        store.works().size(),
+        "应仅为选入文书各生成一个工作项");
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals(expect.path("transition").asText())
+                        && "PENDING_CUT".equals(t.toState())
+                        && t.fromState() == null),
+        "应写入 T01 状态迁移记录（from=null → PENDING_CUT）");
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    e.action().equals(expect.path("audit").asText())
+                        && e.objectId().equals(p.taskId())
+                        && e.actor().equals(ContractCaseSupport.ACTOR_ID)),
+        "应写入 PUBLISH_TASK 审计事件");
+  }
+
+  /** NC-42：关系轮人员补齐后冻结成功——生成新 pRev、写 T06 与 FREEZE 审计、关系轮提交计数清零。 */
+  private void assertFreeze(
+      ContractCaseSupport.Prepared p, JsonNode expect, int status, JsonNode body, String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    String pRev = body.path("pRev").asText();
+    assertFalse(pRev.isBlank(), "应生成新的稳定 pRev：" + raw);
+    assertEquals(expect.path("pRevSequence").asInt(), body.path("pRevSequence").asInt(), raw);
+
+    WorkItem work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state);
+    assertEquals(pRev, work.activePRev, "活跃 pRev 应指向新版本");
+    assertEquals(expect.path("pRevSequence").asInt(), work.pRevSequence, "冻结序号应递增");
+    assertEquals(0, work.submittedRelation, "新 pRev 上关系轮提交计数应清零");
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    t.transitionId().equals(expect.path("transition").asText())
+                        && t.toState().equals(expect.path("stateAfter").asText())),
+        "应写入 T06 状态迁移记录");
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    e.action().equals(expect.path("audit").asText())
+                        && e.objectId().equals(p.workId())),
+        "应写入 FREEZE_PROPOSITION 强制审计");
+  }
+
+  /** NC-40：发布同键同摘要重放返回原成功回执，不重复生成工作项、T01 迁移或审计。 */
+  private void assertPublishReplay(
+      ContractCaseSupport.Prepared p, int status, String raw) {
+    assertEquals(200, status, "重放应返回原成功状态：" + raw);
+    assertEquals(p.seededResponseJson(), raw.trim(), "重放应原样返回既有成功回执");
+    assertEquals(p.before(), store.snapshot(), "重放不得重复生成工作项、迁移、审计或回执");
   }
 
   /** NC-33：新 pRev 上新草稿绑定当前基准，提交成功并达到全员齐备后才推进 T07（与 NC-30/31 配对）。 */
@@ -286,6 +382,22 @@ class PlatformNegativeCasesTest {
           expect.get("stateAfter").asText(),
           store.work(p.workId()).state,
           "被拒后主状态应保持：" + raw);
+    }
+
+    if (expect.has("taskStatusAfter") && p.taskId() != null) {
+      Task task = store.task(p.taskId());
+      assertNotNull(task, "任务应存在");
+      assertEquals(
+          expect.get("taskStatusAfter").asText(),
+          task.status,
+          "被拒后任务状态应保持：" + raw);
+    }
+
+    if (expect.has("worksCreated")) {
+      assertEquals(
+          p.before().works().size() + expect.get("worksCreated").asInt(),
+          store.works().size(),
+          "被拒后不得生成工作项：" + raw);
     }
 
     if (expect.has("persisted") && !expect.get("persisted").asBoolean()) {

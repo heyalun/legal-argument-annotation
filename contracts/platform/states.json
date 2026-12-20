@@ -1,10 +1,12 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.7",
+  "contractVersion": "v1.8",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
   "sources": [
+    "SRS v4.0 FR-F2-01~FR-F2-10",
+    "SRS v4.0 FR-F1-08",
     "SRS v4.0 FR-F15-01",
     "SRS v4.0 FR-F15-02",
     "SRS v4.0 FR-F15-03",
@@ -215,20 +217,32 @@
       "nameZh": "发布任务",
       "from": [],
       "to": "PENDING_CUT",
-      "note": "发布前是任务草稿、尚无工作项；发布时生成工作项并置待切割（from 为空表示非工作项既有状态）。",
+      "note": "发布前是任务草稿（DRAFT）、尚无工作项；发布（T01）是草稿→已发布的唯一出口：生成每案工作项并置待切割，任务置 PUBLISHED 并记 publishedAt（from 为空表示非工作项既有状态）。草稿可缺项保存（不通知任何人）；发布只校验公共配置与命题轮，关系轮人员允许暂缺（FR-F2-07 冻结前补齐，R-TASK-08/13）。已发布任务以新键再次发布 → 409 STAGE_CLOSED（阶段一配置锁定，FR-F2-09）；同键同摘要重放原回执，不重复生成工作项/迁移/审计（FR-F2-10、R-TASK-12）。",
       "guards": [
-        "指南版本与逐案生效文书版本已绑定",
-        "命题轮标注员不少于 2 人、裁定者 1 人（FR-F2-06）",
-        "差异阈值在 5%~30%、推进方式为自动推进或人工确认（FR-F2-05）"
+        "任务处于 DRAFT；请求携带当前任务 ETag（If-Match），已发布任务以新键再次发布 → 409 STAGE_CLOSED（阶段一配置锁定）",
+        "由本任务配置者（创建者本人，CONFIGURE_ASSIGNMENT / UC03 前置条件）发起，且具备有效新建/配置权（TASK_CREATOR）",
+        "指南版本已绑定：guideRevisionId 非空（BOUND 状态由输入域指南版本保证，FR-F1-08 / BR02）",
+        "至少选入 1 份有效文书（1..50 份；每份含 docId 与生效 dRev，同一任务内 docId 不重复；FR-F2-02、PR-07）",
+        "命题轮有效标注员去重后不少于 2 人、裁定者 1 人（FR-F2-06）；关系轮人员未定（为空或不足）允许先发布，冻结前补齐（FR-F2-07、T06）",
+        "差异阈值 ∈ [0.05, 0.30]（默认 0.10）、切点容差 ∈ [0, 10] 代码单元（默认 2）、推进方式 ∈ {AUTO, MANUAL}（默认 MANUAL）（FR-F2-05、Q7）",
+        "启用标签编码 ∈ label-dictionary 的 15 码且不重复；取消必备子类 SM-C 须 cancelRequiredSubclassAcknowledged=true（FR-F2-03/04）",
+        "同轮同一人兼任标注员与裁定者时须 coAssignmentAcknowledged=true 记录兼任标记（FR-F2-08）"
       ],
       "effects": [
-        "生成每案工作项与初始切分",
-        "阶段一配置锁定，人员只可增不可减（FR-F2-09）"
+        "为每份选入文书生成一个工作项（状态 PENDING_CUT；workId 稳定且同一任务 (taskId, docId) 唯一）与初始切分；写入命题轮/关系轮标注员与裁定者及任务创建者分配",
+        "任务置 PUBLISHED 并记 publishedAt（UTC ISO-8601）；阶段一配置锁定（不可再改配置或换绑指南版本，人员只可增不可减；FR-F2-09、BR02）",
+        "写入 T01 状态迁移记录（from=null → PENDING_CUT）与审计 PUBLISH_TASK（操作人、时间、对象、任务配置摘要）",
+        "发布幂等：同一幂等键同摘要重放原成功回执，不重复生成工作项、迁移、审计或通知（FR-F2-10、R-TASK-12）；缺任一发布条件 → 422 VALIDATION_FAILED 并列出全部缺失项，无持久化副作用"
       ],
       "sources": [
-        "FR-F2-06",
-        "FR-F2-09",
-        "设计表 3-5"
+        "SRS v4.0 FR-F2-01~FR-F2-10、FR-F1-08",
+        "设计表 3-1",
+        "设计表 3-5",
+        "设计 V5.0 §3.1.1",
+        "UC V1.1 UC03",
+        "UC V1.1 BR02",
+        "contracts/input/task-config.schema.json",
+        "contracts/input/task-config.rules.json R-TASK-07/08/09/11/12/13"
       ]
     },
     {
@@ -410,7 +424,7 @@
         "设计表 3-5",
         "BR04"
       ],
-      "note": "v1.6：每次成功冻结生成新的稳定 pRev（如 P-03 → P-04，sequence 递增）；T09 归档的旧 pRev 仅作历史，重新冻结不得复用旧基准（FR-F5-11、设计 §3.7.3、NC-29）。 v1.7：关系草稿服务端绑定 pRev，新冻结后旧草稿须新建/迁移。"
+      "note": "v1.6：每次成功冻结生成新的稳定 pRev（如 P-03 → P-04，sequence 递增）；T09 归档的旧 pRev 仅作历史，重新冻结不得复用旧基准（FR-F5-11、设计 §3.7.3、NC-29）。 v1.7：关系草稿服务端绑定 pRev，新冻结后旧草稿须新建/迁移。 v1.8：发布（T01）允许关系轮人员暂缺；冻结前须补齐（有效标注员不少于 2 人且裁定者 1 人），未补齐则阻断冻结（409 STAGE_CLOSED，NC-41/42）。"
     },
     {
       "id": "T07",
@@ -507,6 +521,7 @@
     }
   ],
   "stateMachineRules": [
+    "任务草稿（DRAFT）不属于工作项 8 个主状态；工作项仅由发布（T01）生成，任务级 DRAFT→PUBLISHED 与每案工作项 PENDING_CUT 同事务写入，发布后阶段一配置锁定（FR-F2-09）。",
     "工作项有且仅有 8 个主状态之一（FR-F15-01）；只能沿 transitions 表推进，禁止跳步（FR-F15-02）。",
     "状态推进依据状态条件而非角色操作成功与否；门禁按状态判定，不按角色判定（FR-F15-08）。",
     "每次状态变更写入版本记录（变更前后状态、触发人、时间、触发原因等，见 state-transition.schema.json），并通知受影响角色（FR-F15-11）。",

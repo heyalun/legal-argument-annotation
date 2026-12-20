@@ -21,6 +21,7 @@ public class PlatformStore {
 
   private final Map<String, Actor> actors = new ConcurrentHashMap<>();
   private final Map<String, WorkItem> works = new ConcurrentHashMap<>();
+  private final Map<String, Task> tasks = new ConcurrentHashMap<>();
   private final Map<String, Draft> drafts = new ConcurrentHashMap<>();
   private final Map<String, Release> releases = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
@@ -32,6 +33,7 @@ public class PlatformStore {
   public void reset() {
     actors.clear();
     works.clear();
+    tasks.clear();
     drafts.clear();
     releases.clear();
     receipts.clear();
@@ -59,6 +61,18 @@ public class PlatformStore {
 
   public Map<String, WorkItem> works() {
     return works;
+  }
+
+  public void putTask(Task task) {
+    tasks.put(task.id, task);
+  }
+
+  public Task task(String id) {
+    return id == null ? null : tasks.get(id);
+  }
+
+  public Map<String, Task> tasks() {
+    return tasks;
   }
 
   public void putDraft(Draft draft) {
@@ -158,6 +172,8 @@ public class PlatformStore {
               .append('|')
               .append(w.relationsPendingReview)
               .append('|')
+              .append(w.relationStaffRequired)
+              .append('|')
               .append(w.disputeReports)
               .append('|')
               .append(w.pRevSequence)
@@ -199,8 +215,50 @@ public class PlatformStore {
                     + r.approvedBy
                     + "|"
                     + r.workItemRevisionAtRequest));
+    Map<String, String> taskSig = new TreeMap<>();
+    tasks.forEach(
+        (id, t) ->
+            taskSig.put(
+                id,
+                t.status
+                    + "|"
+                    + t.publishedAt
+                    + "|"
+                    + t.configLocked
+                    + "|"
+                    + t.createdBy
+                    + "|"
+                    + t.revision
+                    + "|"
+                    + t.name
+                    + "|"
+                    + t.guideRevisionId
+                    + "|"
+                    + t.documents
+                    + "|"
+                    + t.enabledLabelCodes
+                    + "|"
+                    + t.cancelRequiredSubclassAcknowledged
+                    + "|"
+                    + t.diffThreshold
+                    + "|"
+                    + t.cutToleranceChars
+                    + "|"
+                    + t.advanceMode
+                    + "|"
+                    + t.proposition
+                    + "|"
+                    + t.relation
+                    + "|"
+                    + t.workIds));
     return new Snapshot(
-        workSig, draftSig, reopenSig, auditEvents.size(), transitions.size(), receipts.size());
+        workSig,
+        draftSig,
+        reopenSig,
+        taskSig,
+        auditEvents.size(),
+        transitions.size(),
+        receipts.size());
   }
 
   /** 状态签名（不可变）。 */
@@ -208,6 +266,7 @@ public class PlatformStore {
       Map<String, String> works,
       Map<String, String> drafts,
       Map<String, String> reopenRequests,
+      Map<String, String> tasks,
       int audits,
       int transitions,
       int receipts) {}

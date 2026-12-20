@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.7",
+  "contractVersion": "v1.8",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -1216,6 +1216,359 @@
         "states.json T07",
         "data-model.json INV-12",
         "UC V1.1 UC09、UC18"
+      ]
+    },
+    {
+      "id": "NC-34",
+      "kind": "NEGATIVE",
+      "title": "命题轮标注员不足 2 人时发布任务：422 VALIDATION_FAILED，不生成工作项",
+      "given": {
+        "taskStatus": "DRAFT",
+        "actorRoles": ["TASK_CREATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_annot_1"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": ["命题轮标注员少于 2 人"],
+        "taskStatusAfter": "DRAFT",
+        "worksCreated": 0,
+        "persisted": false
+      },
+      "basis": "FR-F2-06 / R-TASK-07 / R-TASK-13：命题轮标注员不足 2 人允许保存草稿但阻止发布；发布只校验公共配置与命题轮并列出缺项。",
+      "note": "缺项校验在写权限、状态门禁与 If-Match 之后、持久化之前执行；失败不得生成工作项、不改任务状态、不写迁移或审计。",
+      "sources": ["FR-F2-06", "R-TASK-13", "states.json T01", "UC V1.1 UC03 步骤 4–5"]
+    },
+    {
+      "id": "NC-35",
+      "kind": "NEGATIVE",
+      "title": "非本任务配置者（仅被分配为命题标注员）发布任务：403 SCOPE_DENIED",
+      "given": {
+        "taskStatus": "DRAFT",
+        "taskCreatedBy": "u_creator",
+        "actorRoles": ["PROPOSITION_ANNOTATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_actor", "u_other"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "taskStatusAfter": "DRAFT",
+        "worksCreated": 0,
+        "persisted": false
+      },
+      "basis": "UC03 前置条件／步骤 1a：创建成功仅取得本任务配置权，配置已有任务须检查该任务配置权；仅被分配为标注员不具发布权（R-ROLE-02 兼任不扩权）。",
+      "note": "该标注员已被分配到任务（任务对其可见），但非任务创建者/配置者 → 403 SCOPE_DENIED，不改任务状态、不生成工作项。",
+      "sources": ["FR-F2-09", "FR-F14-03", "permissions.json CONFIGURE_ASSIGNMENT", "UC V1.1 UC03 前置条件"]
+    },
+    {
+      "id": "NC-36",
+      "kind": "NEGATIVE",
+      "title": "同轮同一人兼任标注员与裁定者却未记录兼任标记：422 VALIDATION_FAILED",
+      "given": {
+        "taskStatus": "DRAFT",
+        "actorRoles": ["TASK_CREATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_actor", "u_adj_prop"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": ["兼任"],
+        "taskStatusAfter": "DRAFT",
+        "worksCreated": 0,
+        "persisted": false
+      },
+      "basis": "FR-F2-08 / R-TASK-09：同一人被指定为同一轮标注员与裁定者须提示职责冲突；创建者坚持时须记录 coAssignmentAcknowledged=true 兼任标记。",
+      "note": "与输入域 NC-IN-13 同口径（码 VALIDATION_FAILED）；平台 T01 发布再次守卫，避免绕过草稿保存路径。",
+      "sources": ["FR-F2-08", "R-TASK-09", "states.json T01", "UC V1.1 UC03 步骤 3"]
+    },
+    {
+      "id": "NC-37",
+      "kind": "NEGATIVE",
+      "title": "已发布任务以新幂等键再次发布：409 STAGE_CLOSED（阶段一配置锁定），不重复生成工作项",
+      "given": {
+        "taskStatus": "PUBLISHED",
+        "actorRoles": ["TASK_CREATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_actor", "u_other"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": ["已发布", "阶段一"],
+        "taskStatusAfter": "PUBLISHED",
+        "worksCreated": 0,
+        "persisted": false
+      },
+      "basis": "FR-F2-09 / R-TASK-11：发布后冻结阶段一配置项（配置与指南绑定锁定）；states.json T01 仅 DRAFT→PUBLISHED 一次。",
+      "note": "同键同摘要重放仍返回原成功回执（见 NC-40）；本用例为新幂等键的再次发布请求，必须在状态门禁拒绝，不得重复生成工作项、T01 迁移或审计。",
+      "sources": ["FR-F2-09", "FR-F15-02", "states.json T01", "UC V1.1 UC03 5a–5d"]
+    },
+    {
+      "id": "NC-38",
+      "kind": "NEGATIVE",
+      "title": "创建任务草稿时差异阈值超出允许区间：422 INVALID_OPERAND，不写入任务",
+      "given": {
+        "actorRoles": ["TASK_CREATOR"]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks",
+        "headers": ["Idempotency-Key"],
+        "body": {
+          "name": "阈值非法任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01"}
+          ],
+          "diffThreshold": 0.5,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_a", "u_b"], "adjudicatorId": "u_adj_prop"},
+            "relation": {"annotatorIds": []}
+          }
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "persisted": false
+      },
+      "basis": "FR-F2-05 / R-TASK-05 / Q7：差异阈值默认 0.10，允许区间 [0.05, 0.30]；超区间拒绝保存（与输入域 NC-IN-16 同口径）。",
+      "note": "字段本身合法但取值越界 → 422 INVALID_OPERAND；拒绝后不得建立任务记录或回执。",
+      "sources": ["FR-F2-05", "R-TASK-05", "Q7", "input negative-cases NC-IN-16"]
+    },
+    {
+      "id": "NC-39",
+      "kind": "PUBLISH_TASK",
+      "title": "配置齐备（命题轮 2 标注员 + 1 裁定者、关系轮暂缺）发布任务：200 生成每案 PENDING_CUT 工作项、阶段一锁定并写 T01",
+      "given": {
+        "taskStatus": "DRAFT",
+        "actorRoles": ["TASK_CREATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"},
+            {"docId": "doc_002", "dRev": "D-02", "title": "文书二", "caseNo": "(2023)苏0106民初18888号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_actor", "u_other"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 200,
+        "taskStatusAfter": "PUBLISHED",
+        "configLocked": true,
+        "worksCreated": 2,
+        "workStates": ["PENDING_CUT", "PENDING_CUT"],
+        "transition": "T01",
+        "audit": "PUBLISH_TASK",
+        "persisted": true
+      },
+      "basis": "FR-F2-06/07/10、R-TASK-13、states.json T01：命题轮达 2+1 且配置齐备即可发布；关系轮人员允许暂缺（冻结前补齐）；每份文书生成 PENDING_CUT 工作项并写 T01 迁移与审计。",
+      "note": "2 份文书 → 2 个工作项，均 PENDING_CUT；任务 PUBLISHED、configLocked=true、publishedAt 为 UTC ISO-8601；T01 迁移与 PUBLISH_TASK 审计各按文书生成，响应含 works[{workId,docId,dRev,state}]。",
+      "sources": ["FR-F2-06", "FR-F2-07", "FR-F2-09", "FR-F2-10", "states.json T01", "UC V1.1 UC03"]
+    },
+    {
+      "id": "NC-40",
+      "kind": "PUBLISH_REPLAY",
+      "title": "发布任务同键同摘要重放：返回原成功回执，不重复生成工作项、T01 迁移或审计",
+      "given": {
+        "taskStatus": "PUBLISHED",
+        "priorReceiptExists": true,
+        "sameRequestHash": true,
+        "actorRoles": ["TASK_CREATOR"],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {"docId": "doc_001", "dRev": "D-01", "title": "文书一", "caseNo": "(2023)苏0106民初18909号"}
+          ],
+          "diffThreshold": 0.10,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {"annotatorIds": ["u_actor", "u_other"], "adjudicatorId": "u_adj_prop", "coAssignmentAcknowledged": false},
+            "relation": {"annotatorIds": [], "coAssignmentAcknowledged": false}
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": ["Idempotency-Key", "If-Match"],
+        "body": {"confirm": true}
+      },
+      "expect": {
+        "httpStatus": 200,
+        "replayed": true,
+        "persisted": false
+      },
+      "basis": "FR-F2-10 / R-TASK-12 / 设计 §6.7.2：同主体、动作、对象、键且请求摘要一致时直接返回既有成功回执，不再执行后续步骤，不产生重复任务记录、工作项或通知。",
+      "note": "即使任务已是 PUBLISHED（状态门禁本应拒绝新请求），同键同摘要仍按判定顺序步骤 3 重放原 200 回执；快照完全一致（无新增工作项、迁移、审计、回执）。",
+      "sources": ["FR-F2-10", "R-TASK-12", "gates.json decisionOrder", "设计 §6.7.2", "UC V1.1 UC03 5d"]
+    },
+    {
+      "id": "NC-41",
+      "kind": "NEGATIVE",
+      "title": "关系轮人员未补齐（仅 1 名标注员且无裁定者）时命题冻结：409 STAGE_CLOSED，保持待命题裁定",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步",
+          "关系轮人员已补齐"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FR-F2-07 / R-TASK-08 / states.json T06：关系轮人员未定（为空或不足）允许先发布，但命题冻结前须补齐有效标注员不少于 2 人且裁定者 1 人，未补齐则阻断冻结（409 STAGE_CLOSED）；输入域 task-config.rules errorMapping 同口径。",
+      "note": "发布（T01）只校验公共配置与命题轮；冻结（T06）复核关系轮人员，缺失时按拒步文案报告当前状态、缺失前置条件与下一步，不生成 pRev、不写 T06 迁移或审计。",
+      "sources": [
+        "FR-F2-07",
+        "R-TASK-08",
+        "states.json T06",
+        "states.json T01",
+        "UC V1.1 UC03"
+      ]
+    },
+    {
+      "id": "NC-42",
+      "kind": "FREEZE",
+      "title": "关系轮人员已补齐（2 名标注员 + 1 名裁定者）时命题冻结：200 生成新 pRev 并写 T06 与 FREEZE 审计",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "pRevSequence": 1,
+        "transition": "T06",
+        "audit": "FREEZE_PROPOSITION",
+        "persisted": true
+      },
+      "basis": "FR-F2-07 / states.json T06：关系轮人员补齐后冻结生成新稳定 pRev（sequence 递增），原命题集只读（L1），写入 T06 迁移与强制审计，关系轮按新 pRev 重新归集提交。",
+      "note": "与 NC-41 配对的正向验收：补齐后同一冻结命令放行，生成 pRev=P-03、pRevSequence=1，关系轮提交计数清零。",
+      "sources": [
+        "FR-F2-07",
+        "FR-F5-11",
+        "states.json T06",
+        "R-TASK-08"
       ]
     }
   ]

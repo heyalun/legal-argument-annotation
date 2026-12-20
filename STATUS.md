@@ -5,13 +5,13 @@
 
 ## 当前阶段
 
-第 1 周：**契约签收 4/4 完成；各域契约测试与实现第一版落地，丙复核意见闭环（2026-12-19）**——`platform/` v1 已签收，v1.1~v1.3 复核通过，v1.4/v1.5 复核认可，**v1.6 复核认可（丙复跑 43/43，附关系轮旧草稿基准绑定缺口）→ v1.7 补关系草稿服务端绑定 pRev、旧草稿写入/提交一律 409 `BASE_CHANGED`、旧轮提交历史与 NC-30~33（共 33 条），实现 48 条测试全绿，v1.7 复核通过（丙 2026-12-19 19:28 评论 7866153012：独立复跑 83 全绿，NC-30~33 与 `boundPRev` 链路实测闭环）**；`proposition/` v1.1 复核通过，**实现 PR #5（`d33ba78`）与 PR #6 冻结摘要 422（`730aa9d`）已合并，32 条测试全绿**；`input/` 丁签收 v1.2，**乙 PR #4（v1.3 契约同步 + 26 条测试）已复核通过，2026-12-19 21:52 丁确认并合并（`0819b48`），main 109 条全绿**；`relation-render/` 乙签收 v1，测试与实现待丁开工。下一步：**端到端空壳**（平台其余能力 T01/审计导出/隔离/PostgreSQL 迁移 与 四域联调）。
+第 1 周：**契约签收 4/4 完成；platform v1.8 补任务配置草稿/更新/发布 T01 与冻结前关系轮补齐守卫（2026-12-20）**——v1.7 已复核通过（丙 2026-12-19 评论 7866153012）；**v1.8（甲，待丙复核）：`POST /tasks` / `PUT /tasks/{id}` / `GET /tasks/{id}` / `POST /tasks/{id}/publish`（T01：草稿允许缺项、字段出现即校验；发布只校验公共配置与命题轮，关系轮允许暂缺；缺项 422 `VALIDATION_FAILED` 一次列出；成功为每案生成 `PENDING_CUT` 工作项 `w_<taskId>_<docId>` 与分配、任务 PUBLISHED/`publishedAt`/阶段一锁定、T01 迁移与 `PUBLISH_TASK` 审计、同键重放不重复）；`Task`/`TaskConfigCodec`（从 `contracts/input/task-config.schema.json` 读 15 码/阈值/容差/文书上限）、`PlatformStore.tasks`、`PlatformKernel` 任务可见/配置者校验；冻结（T06）前 `relationStaffRequired` 工作项须关系轮补齐（≥2 标注员 + 1 裁定者，否则 409 `STAGE_CLOSED`）；`negative-cases.json` 增 NC-34~42（共 42 条），platform 61 条测试全绿（root 122 = core 3 + input 26 + proposition 32 + platform 61）**；`proposition/` v1.1 复核通过，实现 PR #5（`d33ba78`）与 PR #6（`730aa9d`）已合并（32 条全绿）；`input/` v1.3 已由丁确认并合并（`0819b48`，26 条）；`relation-render/` 乙签收 v1，测试与实现待丁开工。下一步：**端到端空壳**（平台其余能力审计导出/人员变更审计/隔离/PostgreSQL 迁移 与 四域联调）。
 
 | 事项 | 状态 |
 |---|---|
-| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、**v1.6 复核认可 → v1.7（NC-30~33 共 33 条）复核通过（丙 2026-12-19 评论 7866153012）**；`input/` 已签收 v1.2（丁），**v1.3 已由丁确认并合并（PR #4 `0819b48`，2026-12-19）**；`proposition/` 已认领，v1.1 复核通过（PR #3 `c1b59e6`），实现 PR #5 `d33ba78`、PR #6 `730aa9d` 已合并 |
+| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、v1.6 复核认可 → v1.7 复核通过（丙 2026-12-19 评论 7866153012）→ **v1.8（甲 2026-12-20）补任务配置草稿/更新/发布 T01（NC-34~40）与冻结前关系轮补齐（NC-41/42，共 42 条），待丙复核**；`input/` 已签收 v1.2（丁），**v1.3 已由丁确认并合并（PR #4 `0819b48`，2026-12-19）**；`proposition/` 已认领，v1.1 复核通过（PR #3 `c1b59e6`），实现 PR #5 `d33ba78`、PR #6 `730aa9d` 已合并 |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
-| 各域契约测试（`negative-cases.json` → 自动化） | **platform 48 条全绿**（2026-12-19，内核第三版）：`PlatformNegativeCasesTest` 33/33（v1.6 增 NC-25~29、v1.7 增 NC-30~33：旧 pRev 关系草稿省略/改填 basePRev 被拒、旧草稿再写入被拒、新基准草稿正向推进 T07）+ `PlatformSubmissionFlowTest` 6（同人补交去重、草稿只读/他人不可见、旧 pRev 草稿省略/改填/写入均 409 BASE_CHANGED、新基准草稿 2/2 才推进 T07、AUTO/MANUAL、幂等重放）+ `PlatformReopenFlowTest` 3 + `PlatformAuditQueryTest` 2 + `HealthSmokeTest` 4。**proposition 32/32 全绿**（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化，PR #5/#6 已合并）。**input 26/26 全绿**（18 契约 + 清单守卫 + 7 正向/初切/一致率；v1.3 已确认并入 `main`，PR #4 `0819b48`，现 main 共 109 条全绿 = core 3 + input 26 + proposition 32 + platform 48）。relation-render 19 条未开始（丁） |
+| 各域契约测试（`negative-cases.json` → 自动化） | **platform 61 条全绿**（2026-12-20，内核第四版）：`PlatformNegativeCasesTest` **42/42**（v1.6 增 NC-25~29、v1.7 增 NC-30~33、**v1.8 增 NC-34~40 任务配置与发布 T01、NC-41/42 冻结前关系轮补齐**：缺项 422 列表、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成 2 个 `PENDING_CUT` 工作项 + T01 + `PUBLISH_TASK` 审计、发布同键重放无副作用、未补齐冻结 409、补齐冻结 200 生成新 pRev）+ `PlatformTaskFlowTest` 4（草稿→更新→发布分配→重放→锁定→可见性 404；缺项一次列出；非法配置/未确认规则；权限与版本顺序 400/403/404/412/428）+ `PlatformSubmissionFlowTest` 6 + `PlatformReopenFlowTest` 3 + `PlatformAuditQueryTest` 2 + `HealthSmokeTest` 4。**proposition 32/32 全绿**（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化，PR #5/#6 已合并）。**input 26/26 全绿**（18 契约 + 清单守卫 + 7 正向/初切/一致率；v1.3 已确认并入 `main`，PR #4 `0819b48`，现 main 共 122 条全绿 = core 3 + input 26 + proposition 32 + platform 61）。relation-render 19 条未开始（丁） |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始（四域领域服务已各自可用，待平台联调接线） |
 | 闸门 1（第 6 周：文书→两人标注→裁定→冻结） | 未到 |
 | 闸门 2（第 10 周：建任务→导出图示） | 未到 |
@@ -84,11 +84,20 @@
 - 待：甲开工 platform v1.8（T01 任务配置发布：创建任务 / 角色分配 / 发布，契约先行 + 契约测试先红后绿）；乙同步 input README 并接 HTTP 路由；丁 relation-render 19 条契约测试；随后审计导出、人员变更审计、两库隔离、PostgreSQL 迁移与四域端到端联调。
 
 
+## 上次进展（2026-12-20）
+
+- **甲：platform v1.8 契约 + 实现 + 测试（T01 任务配置/发布 + 冻结前关系轮补齐），待丙复核。**
+  ① 契约：`api-conventions.json` 细化 `POST /tasks`（`CREATE_TASK`，草稿允许缺项、字段出现即校验、同键重放同一任务）、`PUT /tasks/{id}`（`CONFIGURE_ASSIGNMENT`，仅 DRAFT + 本任务配置者 + If-Match，整份替换，已发布 409）、新增 `GET /tasks/{id}`（创建者与已分配人员可见）、`POST /tasks/{id}/publish`（T01 守卫/效果/幂等）；`states.json` T01 重写 guards/effects/sources、T06 note 补「发布允许关系轮暂缺、冻结前须补齐」、stateMachineRules 增任务草稿说明；`data-model.json` 拆出 `Task` 实体、增 INV-13；`negative-cases.json` 增 **NC-34**（命题轮不足 2 人发布 422 `VALIDATION_FAILED` 列出缺项）、**NC-35**（非配置者发布 403）、**NC-36**（同轮兼任未确认 422）、**NC-37**（已发布再发布 409 `STAGE_CLOSED`）、**NC-38**（新建阈值 0.5 → 422 `INVALID_OPERAND`）、**NC-39**（kind=`PUBLISH_TASK`：发布生成 2 个 `PENDING_CUT` 工作项、阶段一锁定、T01 迁移、`PUBLISH_TASK` 审计）、**NC-40**（kind=`PUBLISH_REPLAY`：同键同摘要重放原回执无副作用）、**NC-41**（`relationStaffRequired` 工作项关系轮未补齐冻结 409）、**NC-42**（kind=`FREEZE`：补齐后冻结 200 生成新 pRev、T06、审计），共 **42 条**；全部 platform JSON 升 v1.8。
+  ② 实现：`Task`（配置、状态、`workIds`、可见性）、`TaskConfigCodec`（从 `contracts/input/task-config.schema.json` 读取 15 码/阈值 [0.05,0.30]/容差 [0,10]/文书上限 50；结构取值非法 422 `INVALID_OPERAND`，取消 SM-C 未确认与同轮兼任未确认 422 `VALIDATION_FAILED`；`apply` 整份替换；`missingForPublish` 一次列出全部缺项）、`PlatformStore.tasks` 与快照、`PlatformKernel.visibleTask/requireRoleScope/requireTaskConfigureScope/saveTask/saveWork`、`PlatformCommandController` createTask/updateTask/publishTask、`PlatformReadController.getTask`、`WorkItem.relationStaffRequired` 与 T06 守卫（发布生成的工作项冻结前须关系轮 ≥2 标注员 + 1 裁定者）；`pom.xml` 把 `contracts/input/task-config.schema.json` 作为只读资源打入 classpath。
+  ③ 测试：`PlatformNegativeCasesTest` 42/42（新增 PUBLISH_TASK / PUBLISH_REPLAY / FREEZE 断言与任务状态/工作项数保持）；新增 `PlatformTaskFlowTest` 4 条（草稿→整份更新→发布生成每案工作项与分配→同键重放→已发布锁定→任务可见性 404；缺项一次列出全部；非法编码/阈值与 SM-C/兼任未确认；权限与版本顺序 400/403/404/412/428）；platform **61 条全绿**，根 `mvn -o -B test` BUILD SUCCESS（core 3 + input 26 + proposition 32 + platform 61 = **122**）。
+  ④ 文档：`contracts/platform/README.md`（v1.8 状态、文件清单、速查第 10 条、契约约定新行、签收记录、变更记录 v1.8）、`contracts/README.md`、`contracts/SIGNOFF.md` §7、`features/platform/README.md`、本文件；issue #2 通知丙复核 v1.8。
+- 待：丙复核 platform v1.8；丁开工 relation-render 19 条契约测试；乙同步 input README 并接 HTTP 路由；甲随后补平台其余能力（审计导出、人员变更审计、两库隔离、PostgreSQL 迁移）与四域端到端联调。
+
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：platform v1.7 已推 main 且**复核通过**，input v1.3 已确认并入 main（109 条全绿）；下一步按 SRS/用例补平台域其余能力（**从 T01 任务配置发布开始**：创建任务 / 配置 / 角色分配 / 发布，契约先行 + 契约测试先红后绿；再做审计导出、人员变更审计、两库隔离）与 PostgreSQL 迁移（含审计/版本记录只追加的数据库层约束），然后端到端空壳四域联调。
-2. **乙（徐凡）**：`input/` 已签收归你独占，PR #4 已合并（input v1.3 + 26 条测试）。① 同步 `contracts/input/README.md`（v1.3 / 丁签收记录 / 变更记录）并回收分支 `feat/input-contract-tests`；② 将输入域 HTTP 路由/认证/幂等接入平台内核（当前为领域门面测试），并统一 `CutReport.note` 的 m=0 文案；③ 可按 SRS 补指南/文书导入与切分的剩余能力。
-3. **丙（修源）**：① platform v1.7 已复核通过并登记（无需再动作）；② proposition PR #5/#6 已合并（32 条全绿），下一步接平台 HTTP 路由/认证/幂等与命题冻结服务的联调接口；③ 可补报告组装层字段（reportId / notComparable / generatedAt 等）。
+1. **甲（何亚伦）**：platform v1.8（T01 任务配置草稿/更新/发布 + 冻结前关系轮补齐）已推 main，**待丙复核**；下一步按 SRS/用例补平台域其余能力（**审计导出**、**人员变更审计**、**两库隔离**）与 PostgreSQL 迁移（含审计/版本记录只追加的数据库层约束），并准备四域端到端空壳联调（T01 生成的 `PENDING_CUT` 工作项接输入域切分/校验 → 命题 → 关系 → 导出）。
+2. **乙（徐凡）**：`input/` 已签收归你独占，PR #4 已合并（input v1.3 + 26 条测试）。① 同步 `contracts/input/README.md`（v1.3 / 丁签收记录 / 变更记录）并回收分支 `feat/input-contract-tests`；② 将输入域 HTTP 路由/认证/幂等接入平台内核（当前为领域门面测试），并统一 `CutReport.note` 的 m=0 文案；③ 可按 SRS 补指南/文书导入与切分的剩余能力（对接平台 T01 生成的 `PENDING_CUT` 工作项）。
+3. **丙（修源）**：① 复核 platform v1.8（42 条契约、`Task`/`TaskConfigCodec` 实现、platform 61 条全绿，重点：T01 只校验公共配置与命题轮、缺项一次列出、重放无副作用、T06 关系轮补齐守卫）；② proposition 实现 PR #5/#6 已合并（32 条全绿），下一步接平台 HTTP 路由/认证/幂等与命题冻结服务的联调接口；③ 可补报告组装层字段（reportId / notComparable / generatedAt 等）。
 4. **丁（王贵晨）**：① `contracts/input/` v1.3 已确认并合并（PR #4 `0819b48`），无遗留；② `relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
 
 ## 顺序（硬依赖，不许颠倒）
