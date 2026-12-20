@@ -20,6 +20,8 @@ public final class CutConsistencyEvaluator {
   public static final int DEFAULT_TOLERANCE_CHARS = 2;
   public static final double DEFAULT_DIFF_THRESHOLD = 0.10;
   public static final double GUIDE_CONSISTENCY_THRESHOLD = 0.80;
+  /** 对齐 {@code contracts/input/cut-consistency.json} 与 {@code contracts/platform/states.json} T04 的统一 m=0 文案。 */
+  public static final String ZERO_DENOMINATOR_NOTE = "中位分母为 0，自动校验不通过，须先完成切割";
 
   private CutConsistencyEvaluator() {}
 
@@ -78,7 +80,7 @@ public final class CutConsistencyEvaluator {
           null,
           false,
           Outcome.FAIL_ALIGNING,
-          "基准边界数为 0（m = 0），请先完成切割");
+          ZERO_DENOMINATOR_NOTE);
     }
     return new CutReport(
         reportId,
@@ -127,7 +129,7 @@ public final class CutConsistencyEvaluator {
           null,
           false,
           Outcome.FAIL_ALIGNING,
-          "多份切割中位分母 m = 0，请先完成切割");
+          ZERO_DENOMINATOR_NOTE);
     }
 
     // DP：优先最大匹配数，其次最小总偏移
