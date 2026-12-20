@@ -99,10 +99,14 @@
     {
       "id": "NC-R-11",
       "kind": "WARNING",
-      "title": "嵌套层级超过 5 层",
-      "given": {"state": "PENDING_RELATION_ANNOTATION", "actorRoles": ["RELATION_ANNOTATOR"], "nestingDepth": 6},
-      "when": {"method": "POST", "path": "/works/w_2026_001/drafts/d_rel_01/relations"},
-      "expect": {"httpStatus": 200, "warningCode": "NESTING_TOO_DEEP", "message": "层级过深，建议拆分", "saved": true},
+      "title": "嵌套深度边界（合法模板五层，合成六层仅验证算法）",
+      "given": {"counting": "关系节点沿引用路径计层，命题叶子不计，共享子图取最长路径"},
+      "when": {"scope": "分别验证合法创建、独立深度算法与非法模板创建"},
+      "expect": {
+        "legalTemplate": {"example": "A(po, S(J(M(J(p1, p2), pg), p3), p4))", "precondition": "p1、p2 为个别命题，pg 为一般命题，各内层关系已合法创建", "depth": 5, "warnings": []},
+        "depthAlgorithmOnly": {"input": "在上述五层结构外增加引用该 A 与内部 M 的合成 J，直接调用深度算法", "depth": 6, "warningCode": "NESTING_TOO_DEEP", "message": "层级过深，建议拆分", "blocking": false},
+        "invalidTemplate": {"input": "M 的来源 J 直接含 M 成员", "errorCode": "INVALID_OPERAND", "saved": false}
+      },
       "sources": ["FR-F6-10", "Q11", "relation-grammar.json N-06"]
     },
     {
