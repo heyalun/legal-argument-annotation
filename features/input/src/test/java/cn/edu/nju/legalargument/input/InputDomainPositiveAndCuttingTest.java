@@ -168,7 +168,13 @@ class InputDomainPositiveAndCuttingTest {
         CutConsistencyEvaluator.evaluatePair("rep-zero", List.of(), List.of(), 2, 0.10);
     assertEquals(CutConsistencyEvaluator.Outcome.FAIL_ALIGNING, zeroM.outcome());
     assertNull(zeroM.diffRate());
+    assertEquals(CutConsistencyEvaluator.ZERO_DENOMINATOR_NOTE, zeroM.note());
     assertFalse(zeroM.isValidOverThresholdRound());
+
+    CutConsistencyEvaluator.CutReport singleZeroM =
+        CutConsistencyEvaluator.evaluateSingle("rep-single-zero", List.of(), 0.10);
+    assertEquals(CutConsistencyEvaluator.Outcome.FAIL_ALIGNING, singleZeroM.outcome());
+    assertEquals(CutConsistencyEvaluator.ZERO_DENOMINATOR_NOTE, singleZeroM.note());
 
     CutConsistencyEvaluator.CutReport round1 =
         CutConsistencyEvaluator.evaluatePair(
