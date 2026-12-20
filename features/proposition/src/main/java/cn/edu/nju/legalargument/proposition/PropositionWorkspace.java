@@ -174,6 +174,19 @@ public final class PropositionWorkspace {
   public PropositionWorkspace(Document document, String state, String activePRev, long revision,
       List<PropositionElement> draft, Prerequisites prerequisites, DecisionDraft decisionDraft,
       List<FrozenVersion> history, List<FreezeReceipt> priorReceipts, Clock clock) {
+    this(document, state, activePRev, revision, draft, prerequisites, decisionDraft, history,
+        priorReceipts, Map.of(), List.of(), clock);
+  }
+
+  /**
+   * Rebuild a workspace from persisted domain facts and the platform's current state and gates.
+   * Personal drafts and immutable submissions must survive request boundaries independently of the
+   * unified adjudication draft. Audit and transition persistence remains with the platform.
+   */
+  public PropositionWorkspace(Document document, String state, String activePRev, long revision,
+      List<PropositionElement> draft, Prerequisites prerequisites, DecisionDraft decisionDraft,
+      List<FrozenVersion> history, List<FreezeReceipt> priorReceipts,
+      Map<String, PersonalDraft> priorPersonalDrafts, List<Submission> priorSubmissions, Clock clock) {
     this.document = Objects.requireNonNull(document);
     this.state = Objects.requireNonNull(state);
     this.activePRev = activePRev;
@@ -182,6 +195,8 @@ public final class PropositionWorkspace {
     this.prerequisites = Objects.requireNonNull(prerequisites);
     this.decisionDraft = decisionDraft;
     this.clock = Objects.requireNonNull(clock);
+    personalDrafts.putAll(priorPersonalDrafts);
+    submissions.addAll(priorSubmissions);
     versions.addAll(history);
     for (FreezeReceipt receipt : priorReceipts) {
       receipts.put(new ReceiptKey(receipt.actorId(), receipt.idempotencyKey()), receipt);
