@@ -1,7 +1,7 @@
 # features/proposition — 命题域（owner：丙 / 修源）
 
 - **职责**：多份标注 → 可信结论：命题标注、比对判定表、裁定、命题集冻结校验清单、pRev 版本、一致率口径。
-- **契约**：`contracts/proposition/`（v1.2 待甲复核，Q-05 已通过 v1.1 复核）。
+- **契约**：`contracts/proposition/`（v1.2 已由甲复核签收，Q-05 已通过 v1.1 复核）。
 - **边界**：只依赖 `argument-core`；不导入 `features/input` / `features/relation-render`；领域层不引用 HTTP 与 SQL 实现。
 - **现状**：命题域契约测试先红后绿，已落地领域服务第一版（内存态、纯 Java）。
 
@@ -14,7 +14,7 @@
 - `PropositionDomainPositiveTest`：补充冻结成功与重放、草稿重排与个人提交隔离、首份提交可起草、回退后新 pRev、命题匹配及关系差异的正向验收。
 - `FreezeDigestValidationTest`（PR #6）：冻结请求缺失 / null / 空串 / 空白 `submissionDigest` → 422 `INVALID_OPERAND`（details 定位 `submissionDigest`）、无副作用，且同一幂等键可用修正请求成功冻结。
 
-当前 proposition 共 37 条测试全绿（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试）。
+当前 proposition 共 45 条测试全绿（14 契约 + 7 正向 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试 + 3 报告组装 + 4 平台冻结联调）。
 
 ## 领域服务边界
 
@@ -32,6 +32,17 @@
 `ConsistencyReportAssembler.assemble` 接收平台分配的 reportId、标准集及 sRev、作答/尝试标识、原始可比/一致数量、配置权重、比对参数和已排除的诊断项；复用 `ConsistencyCalculator` 计算得分。以注入 Clock 固定生成时间，保存算法版本、原配置权重、原始计数、各维度排除数与 notComparable 明细。空维度 score 为 null，两维均不可比 overallRate 为 null。不可比诊断项的计数不重复进入分母。报告身份与生成结果由教学平台在权限、幂等和事务内持久化；后续差异定位、逐项对照、页面与 PDF 沿用既有契约。
 
 `ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比和诊断参数校验。
+
+## 平台草稿、提交与裁定依据接线（Issue #12）
+
+平台在工作项事务内按当前权限、阶段和版本恢复工作区。原有构造入口适用于无个人草稿和提交历史的绑定；新增重载在时钟参数前接收 `Map<String, PersonalDraft> priorPersonalDrafts`（按 ownerId）和 `List<Submission> priorSubmissions`（不可变提交历史），保留已有草稿 ID、rowVersion、submitted 状态、要素和提交来源。平台仍提供当前 state、activePRev、Prerequisites 及统一裁定草稿、冻结历史与回执。
+
+- 个人标注调用 `saveDraft(actor, expectedDraftRevision, elements)`，保存后读取 `personalDraft(actor)` 的个人修订，个人草稿不覆盖统一裁定草稿。
+- 提交调用 `submitPersonalDraft(actor, expectedDraftRevision)`，用返回的 Submission（含 submissionId、basedOnDraftRev、elements）落盘；有效人数归集与 T05 由平台处理。
+- 裁定阶段调用 `saveDraft(actor, expectedWorkspaceRevision, elements)` 保存统一草稿，`saveDecision(actor, expectedWorkspaceRevision, reason, guideClauses)` 保存裁定依据。首份可靠提交后允许先保存裁定依据。
+- 成功后从 `snapshot()` 读取草稿、个人草稿、提交历史、裁定依据及命题域 revision，并在平台事务内保存变更和新增审计。下一次请求必须恢复这些事实；领域快照中的本次审计/迁移由平台统一追加。失败不提交快照，成功的幂等重放由平台原回执处理。
+
+`PropositionDomainPositiveTest` 新增跨请求恢复回归，覆盖两人草稿隔离、个人修订延续、不可重复提交、首份提交后裁定依据保存与不可变历史。
 
 ## 平台冻结联调入口
 

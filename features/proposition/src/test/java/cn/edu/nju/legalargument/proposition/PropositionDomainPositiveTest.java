@@ -99,6 +99,62 @@ class PropositionDomainPositiveTest {
   }
 
   @Test
+  void restoresPersonalDraftsAndSubmissionsAcrossPlatformRequests() {
+    String text = "甲事实。";
+    var document = new PropositionWorkspace.Document("w_restore", "t_restore", "d1", "g1", "c1",
+        text, List.of(new TextInterval(0, 4)), Set.of("SF"));
+    var annotator = new PropositionWorkspace.Actor("a", Set.of("PROPOSITION_ANNOTATOR"));
+    var other = new PropositionWorkspace.Actor("b", Set.of("PROPOSITION_ANNOTATOR"));
+    var adjudicator = new PropositionWorkspace.Actor("adj", Set.of("PROPOSITION_ADJUDICATOR"));
+    var initial = new PropositionWorkspace.Prerequisites(0, 2, 2, "rel_adj", "before",
+        List.of("a", "b"), List.of(), Set.of(), false, true, 0, Set.of(), true);
+    var clock = Clock.systemUTC();
+    var workspace = new PropositionWorkspace(document, "PENDING_ELEMENT_ANNOTATION", null, 1,
+        List.of(), initial, null, List.of(), List.of(), clock);
+    var elements = List.of(element("pa", 1, 0, 4, "SF", text));
+    workspace.saveDraft(annotator, 1, elements);
+    workspace.saveDraft(other, 1, List.of(element("pb", 1, 0, 4, "SF", text)));
+    var saved = workspace.snapshot();
+    var loaded = new PropositionWorkspace(document, saved.state(), saved.activePRev(),
+        saved.revision(), saved.draft(), initial, saved.decisionDraft(), saved.versions(),
+        saved.receipts(), saved.personalDrafts(), saved.submissions(), clock);
+    assertEquals(saved.personalDrafts(), loaded.snapshot().personalDrafts());
+    var conflict = org.junit.jupiter.api.Assertions.assertThrows(PropositionViolation.class,
+        () -> loaded.submitPersonalDraft(annotator, 1));
+    assertEquals("REV_CONFLICT", conflict.code());
+    assertEquals(saved.personalDrafts(), loaded.snapshot().personalDrafts());
+    var submission = loaded.submitPersonalDraft(annotator, 2);
+    assertEquals(3, loaded.personalDraft(annotator).rowVersion());
+    assertEquals(elements, submission.elements());
+    assertEquals(2, loaded.personalDraft(other).rowVersion());
+    assertTrue(loaded.visibleSubmissions(other).isEmpty());
+
+    var submitted = loaded.snapshot();
+    var current = new PropositionWorkspace.Prerequisites(1, 2, 2, "rel_adj", "after",
+        List.of("a", "b"), List.of(submission.submissionId()), Set.of(), false, true, 0,
+        Set.of(), true);
+    var next = new PropositionWorkspace(document, submitted.state(), submitted.activePRev(),
+        submitted.revision(), submitted.draft(), current, submitted.decisionDraft(),
+        submitted.versions(), submitted.receipts(), submitted.personalDrafts(),
+        submitted.submissions(), clock);
+    assertEquals(submitted.personalDrafts(), next.snapshot().personalDrafts());
+    assertEquals(List.of(submission), next.visibleSubmissions(annotator));
+    assertTrue(next.visibleSubmissions(other).isEmpty());
+    assertEquals(List.of(submission), next.visibleSubmissions(adjudicator));
+    var beforeRetry = next.snapshot();
+    var retry = org.junit.jupiter.api.Assertions.assertThrows(PropositionViolation.class,
+        () -> next.submitPersonalDraft(annotator, 3));
+    assertEquals("STAGE_CLOSED", retry.code());
+    assertEquals(beforeRetry, next.snapshot());
+    var decision = next.saveDecision(adjudicator, 1, "首份提交已核对", List.of("指南 §4.2"));
+    next.submitPersonalDraft(other, 2);
+    assertEquals(decision, next.snapshot().decisionDraft());
+    assertEquals(2, next.snapshot().submissions().size());
+    assertEquals(1, submitted.submissions().size(), "重建后的追加不能改写原持久化快照");
+    assertTrue(next.snapshot().draft().isEmpty(), "个人草稿与裁定统一稿应独立");
+  }
+
+  @Test
   void firstSubmissionAllowsDecisionDraftButFullSubmissionIsRequiredForFreeze() {
     String text = "甲事实。";
     var document = new PropositionWorkspace.Document("w_decide", "t_decide", "d1", "g1", "c1",
