@@ -5,13 +5,13 @@
 
 ## 当前阶段
 
-第 1 周：**契约签收 4/4 完成；platform v1.9 按丙对 v1.8 的复核意见修订并实现（2026-12-20）：有效人员（已注册主体且持对应角色）与单裁定者守卫、`POST /works/{w}/assignments` 人员变更/补齐、T05/T06/T07/advance-confirm/finalize 按事务中当前有效分配计算应提交人数、切点容差整数不截断、T01 持久化 taskId/docId、审计 category/before/after（NC-43~49，共 49 条），platform 74 条测试全绿（root 135 = core 3 + input 26 + proposition 32 + platform 74），待丙复核**；v1.8 复核记录（丙 2026-12-20 评论 7881435507）4 项实现边界中 ①②③ 与 ④ 的 taskId/docId 外键已闭合，T06 接入命题域真实冻结结果（PR #9 `freezeForPlatform`）与关系内容/图版本事务按 issue #12 联调推进；`proposition/` v1.1 复核通过（PR #5/#6 已合并，32 条全绿）；`input/` v1.3 已由丁确认并合并（`0819b48`，26 条）；`relation-render/` 已开工（PR #11、#8 评审中）。下一步：丙复核 platform v1.9；甲复核 proposition/input/relation-render 开放 PR（#8/#9/#10/#11/#13）并推进 T06 真实冻结接入、审计导出、两库隔离、PostgreSQL 迁移与四域端到端空壳。
+第 1 周：**契约签收 4/4 完成；platform v1.10 按丙对 v1.9 的复核意见修订并实现（2026-12-20）**——v1.9 复核（丙 2026-12-20 评论 7884605884）确认 v1.8 原 4 项边界已验证闭环，新提 3 项实现边界（发布后任务可见性仍读配置、裁定阶段补交写 T05/T07 自环、被拒写快照/审计 before 兼任标记缺失）→ **v1.10（甲 2026-12-20）**：发布后任务可见性由创建者 + 当前有效工作项分配派生（`rounds` 保留发布快照、`works[].currentAssignments` 展示现行人员与兼任标记）、裁定阶段追加人员/变更置 `PENDING_RECHECK` 且补交只改集合/计数不写自环、权限/门禁读路径禁止写空分配集合、每轮兼任标记保存并进入 `PERSONNEL_CHANGE` 审计 before/after（INV-15）、`data-model`/`api-conventions`/`states`/`permissions` 升 v1.10，platform **77 条全绿**，**root 248 = core 3 + input 37 + proposition 44 + relation-render 87 + platform 77**；**甲已复核合并开放 PR #8/#9（proposition v1.2 甲签收 + 报告/冻结入口，44 条）、#10/#13（input 文档/m=0 文案 + 指南解析/文书抽取/切割预警，37 条）、#11（relation-render F6 文法校验/深度，87 条）**。下一步：丙复核 platform v1.10；甲按 issue #12 接入 T06 真实冻结结果（PR #9 `freezeForPlatform`/`findFrozenVersion`）与关系内容/图版本事务；随后审计导出、两库隔离、PostgreSQL 迁移与四域端到端联调。
 
 | 事项 | 状态 |
 |---|---|
-| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、v1.6 复核认可 → v1.7 复核通过 → v1.8 复核发现 4 项实现边界（丙 2026-12-20 评论 7881435507）→ **v1.9（甲 2026-12-20）按复核意见修订（有效人员与单裁定者守卫、人员变更路由、有效分配动态计数、切点容差不截断、T01 taskId/docId 外键、审计 category/before/after）与 NC-43~49（共 49 条），待丙复核**；`input/` 已签收 v1.2（丁），**v1.3 已由丁确认并合并（PR #4 `0819b48`，2026-12-19）**；`proposition/` 已认领，v1.1 复核通过（PR #3 `c1b59e6`），实现 PR #5 `d33ba78`、PR #6 `730aa9d` 已合并（开放 PR #8/#9 待甲复核） |
+| 四域契约（`contracts/`） | 已入 `main`；**签收 4/4 完成**，回执见 **issue #2**：`relation-render/` 已签收（乙）；`platform/` 已签收（丙），v1.1~v1.3 复核通过、v1.4/v1.5 复核认可、v1.6 复核认可 → v1.7 复核通过 → v1.8 发现 4 项边界 → v1.9 修订闭环 → v1.9 复核提 3 项新边界 → **v1.10（甲 2026-12-20）修订（任务可见性派生、裁定阶段补交不写自环、只读分配/拒绝零副作用、兼任标记审计前值），待丙复核**；`input/` 已签收 v1.2（丁），**v1.3 已确认并入 main（PR #4 `0819b48`）**，**PR #10（`a993f8d`）/PR #13（`a90b406`）已复核合并**；`proposition/` v1.1 Q-05 复核通过（PR #3），**v1.2 复核通过并合并 PR #8 `b101ca8`（甲签收）**，PR #9 复核合并 `75a527e`；`relation-render/` v1 签收，**PR #11 复核合并 `887ac89`（F6 实现 87 条；NC-R-11 六层合法样例待丁澄清）** |
 | 工程骨架（`argument-core` + `features/*` + `frontend/` + `compose.yaml` + `mvnw`） | PR #1 已并入 `main`；启动见 `README.md`「工程骨架与本地启动」 |
-| 各域契约测试（`negative-cases.json` → 自动化） | **platform 74 条全绿**（2026-12-20，v1.9）：`PlatformNegativeCasesTest` **49/49**（v1.8 NC-34~42 + **v1.9 NC-43 切点容差 4294967298 不截断 422 `INVALID_OPERAND`、NC-44 未注册人员配置 422 `VALIDATION_FAILED` 列出、NC-45 双有效关系裁定者冻结 409 `STAGE_CLOSED`、NC-46 非配置者人员变更 403、NC-47 已开始命题轮移除已提交标注员 409、NC-48 人员变更未注册用户 422、NC-49 同轮兼任未确认 422**）+ `PlatformTaskFlowTest` 4 + **新增 `PlatformPersonnelFlowTest` 5（T01 持久化 taskId/docId 与视图；补齐人员→冻结→AUTO 第一人 1/2 不推进、第二人 2/2 才 T07；MANUAL 零人 0/2 与 1/2 确认被拒、齐备确认；命题轮动态人数 2→3、PERSONNEL_CHANGE 审计 before/after 与兼任标记、幂等重放/412/428/422；关系轮只增不减、裁定者替换旧人 404）** + `PlatformSubmissionFlowTest` 6 + `PlatformReopenFlowTest` 3 + `PlatformAuditQueryTest` 3 + `HealthSmokeTest` 4。**proposition 32/32 全绿**（14 契约 + 6 正向 + 8 一致率算例 + 4 冻结摘要参数化）。**input 26/26 全绿**（18 契约 + 清单守卫 + 7 正向/初切/一致率）。relation-render 实现 PR #11（语法校验 87 项）待复核，19 条契约测试随门禁/图示/导出联调推进 |
+| 各域契约测试（`negative-cases.json` → 自动化） | **当前 main 248 条全绿**（2026-12-20）：**platform 77**（`PlatformNegativeCasesTest` 49/49 含 NC-43~49；`PlatformPersonnelFlowTest` **8**：T01 外键/视图、AUTO/MANUAL 补齐冻结与推进、命题轮动态人数与审计幂等、关系轮只增不减/裁定者替换、**单案/多案任务可见性派生、裁定阶段补交无 T05/T07 自环、403 快照不变与兼任 before=true→false 审计**；`PlatformTaskFlowTest` 4、`PlatformSubmissionFlowTest` 6、`PlatformReopenFlowTest` 3、`PlatformAuditQueryTest` 3、`HealthSmokeTest` 4）；**input 37**（18 契约 + 7 正向/初切/一致率 + PR #13 新增 `InputCapabilitiesTest` 11：指南解析降级、三类文书抽取去重、切割编辑预警）；**proposition 44**（14 契约 + 6 正向 + 8 一致率 + 4 冻结摘要 + PR #8 关系确定性配对 3/多方投票 2 + PR #9 报告组装 3/冻结平台入口 4）；**relation-render 87**（PR #11 F6 文法/引用/嵌套深度：负向 35 + 边界 14 + D02-C 36 + 深度 2）；core 3 |
 | 端到端空壳（导入→切分→标注→裁定→冻结→关系→定稿→导出） | 未开始（四域领域服务已各自可用，待平台联调接线） |
 | 闸门 1（第 6 周：文书→两人标注→裁定→冻结） | 未到 |
 | 闸门 2（第 10 周：建任务→导出图示） | 未到 |
@@ -93,6 +93,21 @@
   ④ 文档：`contracts/platform/README.md`（v1.8 状态、文件清单、速查第 10 条、契约约定新行、签收记录、变更记录 v1.8）、`contracts/README.md`、`contracts/SIGNOFF.md` §7、`features/platform/README.md`、本文件；issue #2 通知丙复核 v1.8。
 - 待：丙复核 platform v1.8；丁开工 relation-render 19 条契约测试；乙同步 input README 并接 HTTP 路由；甲随后补平台其余能力（审计导出、人员变更审计、两库隔离、PostgreSQL 迁移）与四域端到端联调。
 
+## 上次进展（2026-12-20 续二：甲复核合并 5 个 PR + platform v1.10）
+
+- **甲复核并合并 5 个开放 PR（均先合并到 main 临时 worktree 独立复跑全仓测试，再 APPROVE + merge）**：
+  - **PR #8（丙，proposition v1.2，merge `b101ca8`）**：关系确定性配对（完全一致→同操作数集合→同类型且交集：最大化配对数、再最大化交并比总和，按签名/relationId 定序）与多方 presence 严格多数/平票（1:1、2:2 → `majorityPresent=null`）；7 份 JSON 升 v1.2、样例 `algorithmVersion=consistency-v1.2`；3 个配对算例双向交换顺序 + 多方投票测试；**甲签收 proposition v1.2**。合并后 140 条全绿（proposition 37）。
+  - **PR #9（丙，报告组装 + 冻结入口，merge `75a527e`）**：`ConsistencyReportAssembler`（排除数/不可比明细/空维 null/UTC 生成时间）、`PropositionWorkspace.freezeForPlatform`（新鲜事实、失败/重放零副作用）与 `findFrozenVersion(workId,pRev)`（精确复合键、历史版本状态派生、不可变元素）；样例关系 `excluded=2` 修正与 `consistency.json` 例注一致。合并后 142 条；与 #8 叠加 147 条（proposition 44）全绿。
+  - **PR #10（乙，input 文档 + m=0 文案，merge `a993f8d`）**：input README 补登 v1.3 确认记录；`CutConsistencyEvaluator.ZERO_DENOMINATOR_NOTE` 与 `cut-consistency.json`/`states.json` T04 逐字一致。
+  - **PR #13（乙，F1–F3 领域能力，merge `a90b406`）**：`GuideParser`（版本号优先级、PARSED/MANUAL/TEMPLATE_PASTE、GM-C 冲突待确认不阻断）、`DocumentExtractor`（三类文书锚点、caseNo 必备/去重、边界留痕）、`CutRevisionEditor`（拆分/合并/边界/四项原则/只读/预警）+ `InputCapabilitiesTest` 11；与 #10 叠加 158 条全绿（input 37）。
+  - **PR #11（丁，relation-render F6，merge `887ac89`）**：`RelationValidator`（模板/环/旧成员引用 → 422 `INVALID_OPERAND` 定位原操作数；深度按关系节点计层、合法模板最长 5 层 A→S→J→M→J；6 层仅算法层验证并给 NESTING_TOO_DEEP 非阻断提示）+ 87 条测试；**NC-R-11「六层合法保存」样例在当前模板无合法可构造输入，登记待丁在 `contracts/relation-render/negative-cases.json` 澄清**；合并后 222 条、最终 main 全量 245 条（加 platform v1.10 前）/ 248 条（含 v1.10 77）。
+- **platform v1.10（甲，按丙 2026-12-20 对 v1.9 的复核意见——评论 7884605884）**：
+  - 丙确认 v1.8 原 4 项边界已验证闭环（135 条全绿），新提 3 项实现边界：① 任务级可见性仍用发布配置（换裁定者后 ra2 GET task 404、旧 ra 仍 200，rounds 仍旧）；② AUTO 进入待裁定后追加人员再补交写第二条 T05/T07（from=to 自环）；③ `requireWriteScope` 用 `assigned(role)` 的 computeIfAbsent 在 403 拒绝路径写空集合致快照变化，`PERSONNEL_CHANGE` 审计 before 缺 `coAssignmentAcknowledged`。
+  - 契约 v1.10（全部 platform JSON 升 v1.10；NC 仍 49 条）：`api-conventions` `GET /tasks/{id}` 任务可见性派生 + works 过滤 + `currentAssignments`；assignments 更新兼任标记/裁定阶段置 PENDING_RECHECK；`states.json` T05/T07 仅待标注阶段写迁移、裁定阶段补交只改集合/计数并置 PENDING_RECHECK；stateMachineRules 增裁定阶段追加人员与任务可见性；`data-model` 增 INV-15 与 `roundCoAssignmentAck`/`beforeCoAssignmentAcknowledged`；`permissions` 补口径。
+  - 实现：`PlatformKernel.visibleTask/taskVisibleTo`（DRAFT 按配置、PUBLISHED 按创建者 + 当前可见工作项）、`requireWriteScope` 用 `hasAssignment` 只读查询；`WorkItem.assignedIds/hasAssignment/roundCoAssignmentAck`；`PersonnelChange.beforeCoAssignmentAcknowledged` + 快照；`PlatformCommandController` 发布时初始化 roundAck、提交时裁定阶段只置 PENDING_RECHECK 不自环、changeAssignment 更新 ack + before/after 审计 + 裁定阶段置 PENDING_RECHECK；`PlatformReadController.getTask` 过滤可见工作项 + `currentAssignments`。
+  - 测试：`PlatformPersonnelFlowTest` 由 5 增至 **8**（单案/多案可见性与明细过滤、裁定阶段补交无 T05/T07 自环、越权 finalize 403 快照不变、兼任 before=true→false 审计）；platform **77 条全绿**；root **248 条全绿**（core 3 + input 37 + proposition 44 + relation-render 87 + platform 77）。
+  - 文档：`contracts/platform/README.md`（v1.10 头、速查第 12 条、契约约定新行、签收记录、变更记录 v1.10）、`contracts/README.md`、`contracts/SIGNOFF.md` §7、`features/platform/README.md`、本文件；待丙复核 v1.10。
+
 ## 上次进展（2026-12-20 续）
 
 - **甲：platform v1.9 契约 + 实现 + 测试（按丙 v1.8 复核意见 1–4 修订），待丙复核。**
@@ -119,10 +134,10 @@
 
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：platform v1.9 已推 main，**待丙复核**（v1.8 复核 4 项边界中 ①②③ 与 ④ 的 taskId/docId 外键已闭合）；下一步：复核 proposition PR #8/#9（v1.2 关系配对 + 报告/冻结入口）、input PR #10/#13、relation-render PR #11；按 issue #12 接入 `freezeForPlatform`/`findFrozenVersion` 真实冻结结果与关系内容/图版本事务，随后审计导出、两库隔离、PostgreSQL 迁移与端到端联调。
-2. **乙（徐凡）**：`input/` 已签收归你独占，PR #4 已合并（input v1.3 + 26 条测试）。① 同步 `contracts/input/README.md`（v1.3 / 丁签收记录 / 变更记录）并回收分支 `feat/input-contract-tests`；② 将输入域 HTTP 路由/认证/幂等接入平台内核（当前为领域门面测试），并统一 `CutReport.note` 的 m=0 文案；③ 可按 SRS 补指南/文书导入与切分的剩余能力（对接平台 T01 生成的 `PENDING_CUT` 工作项）。
-3. **丙（修源）**：① **复核 platform v1.9**（49 条契约、`PlatformKernel` 有效人员/单裁定者守卫与 `POST /works/{w}/assignments`、T05/T06/T07/advance-confirm/finalize 按有效分配动态计数、`cutToleranceChars` 不截断、T01 taskId/docId、审计 category/before/after；platform 74 条全绿，root 135；重点复测 v1.8 复核 4 项边界的闭环）；② proposition 实现 PR #5/#6 已合并（32 条全绿），开放 PR #8（v1.2 关系配对/平票）/PR #9（报告组装 + `freezeForPlatform`）待甲复核，请配合平台 T06 接入真实冻结结果与 `findFrozenVersion` 读取（issue #12）；③ 可补报告组装层字段与关系比对联调。
-4. **丁（王贵晨）**：① `contracts/input/` v1.3 已确认并合并（PR #4 `0819b48`），无遗留；② `relation-render/` 已归你独占：在 `features/relation-render/` 先写 19 条 `negative-cases.json` 的契约测试（先红）再实现关系文法 / 渲染 / 导出。
+1. **甲（何亚伦）**：platform v1.10（任务可见性派生、裁定阶段补交不写自环、只读分配/拒绝零副作用、兼任标记审计前值）已推 main，**待丙复核**；已复核合并 PR #8/#9/#10/#11/#13（main 248 条全绿）。下一步：按 issue #12 接入命题域真实冻结结果（PR #9 `freezeForPlatform`/`findFrozenVersion`）与关系内容/图版本事务；随后审计导出、两库隔离、PostgreSQL 迁移与四域端到端联调。
+2. **乙（徐凡）**：`input/` 已签收归你独占；PR #4 已合并，PR #10/#13 已复核合并（input 37 条全绿）。下一步：将输入域 HTTP 路由/认证/幂等接入平台内核（对接平台 T01 生成的 `PENDING_CUT` 工作项与 `POST /works/{w}/assignments`），补指南/文书导入与切分剩余能力。
+3. **丙（修源）**：① **复核 platform v1.10**（可见性派生/currentAssignments、裁定阶段补交不写 T05/T07 自环与 PENDING_RECHECK、403 快照不变与兼任 before/after 审计；platform 77 条、root 248 条全绿；重点复测 v1.9 复核 3 项边界闭环）；② proposition v1.2 已由甲复核签收，PR #8/#9 已合并（44 条全绿）；请配合平台 T06 接入 `freezeForPlatform`/`findFrozenVersion`（issue #12）；③ 补报告组装联调与页面接线。
+4. **丁（王贵晨）**：① PR #11（F6 关系文法/引用校验/嵌套深度，87 条）已复核合并；请在 `contracts/relation-render/negative-cases.json` 澄清 NC-R-11「六层合法保存」样例（当前六类模板合法最长 5 层，深度算法与 NESTING_TOO_DEEP 提示保留）并补 `features/relation-render/README.md` 现状；② `relation-render/` 已归你独占：继续 F7 关系比对/差异定位、F8 图示渲染与 SVG/PNG/PDF/CSV/JSON 导出（契约 19 条测试随联调收口）。
 
 ## 顺序（硬依赖，不许颠倒）
 

@@ -1,9 +1,9 @@
 # features/platform — 平台域与骨架（owner：甲 / 何亚伦）
 
 - **职责**：公共支撑与唯一可执行制品：`/api/v1` 路由壳、`X-Correlation-Id`、统一错误外壳（读 `contracts/platform/errors.json`）、健康检查、认证 / 权限 / 门禁 / 审计 / 两库隔离的接入点。
-- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可；v1.7 复核通过（丙 2026-12-19 评论 7866153012）；v1.8 复核中发现 4 项实现边界（丙 2026-12-20 评论 7881435507，暂缓完整通过）；**v1.9（2026-12-20，甲）针对复核意见修订并实现：有效人员（已注册主体且持对应角色）与单裁定者守卫、`POST /works/{w}/assignments` 人员变更/补齐、每次推进按事务中当前有效分配计算应提交人数、切点容差整数不截断、T01 持久化 taskId/docId、审计 category/before/after（NC-43~49，共 49 条），platform 74 条全绿，待丙复核**）。
+- **契约**：`contracts/platform/`（v1 已签收，丙 2026-12-19；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可；v1.7 复核通过；v1.8 复核发现 4 项边界 → v1.9 修订；丙 2026-12-20 复核 v1.9（评论 7884605884）确认原 v1.8 意见闭环，新提 3 项边界（任务级可见性/裁定阶段补交自环/被拒写快照与审计 before 兼任标记）→ **v1.10（2026-12-20，甲）修订并实现：发布后任务可见性由创建者 + 当前有效工作项分配派生（rounds 保留快照、works[].currentAssignments 现行人员）；裁定阶段追加人员/变更置 PENDING_RECHECK 且补交不写 T05/T07 自环；只读分配查询禁止写空集合；每轮兼任标记保存并进入 PERSONNEL_CHANGE 审计 before/after（INV-15）；NC 仍 49 条，platform 77 条全绿（root 248），待丙复核**）。
 - **边界**：其他域只在自己的 `features/<域>` 目录写代码；共享内核（路由、认证、迁移、`contracts/`）只有甲能合并（`AGENTS.md` §3）。
-- **现状（2026-12-20）**：契约测试先红后绿——`PlatformNegativeCasesTest` 逐条执行 `contracts/platform/negative-cases.json`（49 条，含 NC-17/18/19、回退 NC-20~22、推进 NC-23/24、同人去重 NC-25、草稿可见性/只读 NC-26~28、重新冻结 NC-29、旧 pRev 关系草稿拒绝 NC-30~32、新基准草稿正向推进 NC-33、任务配置与发布 T01 NC-34~40、冻结前关系轮补齐 NC-41/42、切点容差超大整数 NC-43、未注册人员配置 NC-44、双裁定者 NC-45、人员变更权限/只增不减/无效人员/兼任未确认 NC-46~49），另有 `PlatformPersonnelFlowTest`（T01 外键与视图、补齐人员→冻结→AUTO 第一/第二人推进、MANUAL 零人/部分确认被拒、命题轮动态人数重算与 PERSONNEL_CHANGE 审计/幂等/版本、关系轮只增不减与裁定者替换）、`PlatformTaskFlowTest`（草稿→整份更新→发布生成每案工作项与分配→同键重放→已发布锁定→任务可见性；缺项一次列出；非法编码/阈值与 SM-C/兼任未确认；权限与版本顺序）、`PlatformReopenFlowTest`、`PlatformSubmissionFlowTest`、`PlatformAuditQueryTest`（含 category/before/after 筛选）与 `HealthSmokeTest`，共 **74 条全绿**；根 `mvn test` 全模块 BUILD SUCCESS（core 3 + input 26 + proposition 32 + platform 74 = 135）。
+- **现状（2026-12-20）**：契约测试先红后绿——`PlatformNegativeCasesTest` 逐条执行 `contracts/platform/negative-cases.json`（49 条，含 NC-17~19、NC-20~22、NC-23/24、NC-25~28、NC-29~33、NC-34~40、NC-41/42、NC-43~49）；`PlatformPersonnelFlowTest` 8 条（T01 外键与视图/有效人员；AUTO 补齐→冻结→第一人/第二人推进；MANUAL 零人/部分确认被拒；命题轮动态人数与审计幂等；关系轮只增不减与裁定者替换；**单案/多案任务可见性派生与 works 过滤；裁定阶段补交无 T05/T07 自环与 PENDING_RECHECK；越权 finalize 403 快照不变、兼任 before=true→false 审计**）；另有 `PlatformTaskFlowTest` 4、`PlatformSubmissionFlowTest` 6、`PlatformReopenFlowTest` 3、`PlatformAuditQueryTest` 3 与 `HealthSmokeTest` 4，共 **77 条全绿**；根 `mvn -o -B test` 全模块 BUILD SUCCESS（core 3 + input 37 + proposition 44 + relation-render 87 + platform 77 = **248**）。
 
 ## 已实现（平台内核第一版，内存态）
 
@@ -20,6 +20,9 @@
 | `web/PlatformReadController` | `GET /api/v1/annotation/tasks/{id}`（任务摘要与工作项列表（含 taskId/docId），创建者与已分配人员可见，其他 404）、`GET /api/v1/annotation/works/{w}`（**v1.9 返回 taskId/docId/dRev/gRev 与有效 required*/submitted* 计数**）、`GET /api/v1/teaching/releases/{l}`、`GET /api/v1/annotation/audit-events`（按 actor / objectId / action / **category** / from / to 筛选，事件含 category/before/after，UTC 半开区间）、`GET /api/v1/annotation/audit-events/{id}`（只读，PUT/PATCH/DELETE 405） |
 | `api/*`、`web/CorrelationIdFilter` | 统一错误外壳 `{error:{code,message,correlationId,details}}`，支持 gates.json 固定文案覆盖；`X-Correlation-Id` 贯穿响应头与错误体 |
 
+| `kernel/WorkItem`（v1.10） | `assignedIds(role)`/`hasAssignment(role,userId)` 只读分配查询（读路径不得 computeIfAbsent 写空集合）；`roundCoAssignmentAck` 保存每轮当前兼任确认标记（初值继承发布配置）；`PersonnelChange.beforeCoAssignmentAcknowledged` + 快照；`taskId/docId` 外键 |
+| `web/PlatformReadController`（v1.10） | `GET /tasks/{id}`：DRAFT 按草稿配置、PUBLISHED 按创建者 + 当前有效工作项分配派生可见性；非创建者 works 仅返回可见工作项；works[] 增 `currentAssignments`（逐案两轮现行人员与兼任标记），`rounds` 保留发布快照；`GET /works/{w}` 有效计数；`GET /audit-events` 支持 category + before/after |
+| `web/PlatformCommandController`（v1.10） | `submitDraft` 仅在待要素标注/待关系标注写 T05/T07，裁定阶段补交只更新集合/计数并置 `PENDING_RECHECK`；`changeAssignment` 更新当前 ack、before/after 审计含真实兼任标记、裁定阶段变更置 `PENDING_RECHECK`；`PlatformKernel.visibleTask/taskVisibleTo` 与只读 `requireWriteScope` |
 ## 骨架约定与待接项
 
 - **认证为骨架占位**：请求头 `X-Actor-Id` 从内存用户目录解析主体与角色；接入正式会话认证后只替换 `PlatformKernel.authenticate` 的解析来源，7 步判定顺序不变。

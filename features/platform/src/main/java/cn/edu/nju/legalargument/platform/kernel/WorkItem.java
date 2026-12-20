@@ -60,6 +60,9 @@ public class WorkItem {
   /** 角色 → 被分配到本工作项/轮次的用户 ID（权限第二层：分配/有效授予）。 */
   public final Map<String, Set<String>> assignments = new LinkedHashMap<>();
 
+  /** 当前各轮兼任确认标记（v1.10；初值继承发布配置，人员变更后更新，作为审计 before 值）。 */
+  public final Map<String, Boolean> roundCoAssignmentAck = new LinkedHashMap<>();
+
   public CutContext cut = new CutContext();
 
   /** 统一切割版（T03 三条 routes 放行后保存）。 */
@@ -99,6 +102,19 @@ public class WorkItem {
 
   public Set<String> assigned(String role) {
     return assignments.computeIfAbsent(role, r -> new LinkedHashSet<>());
+  }
+
+  /**
+   * 只读查看某角色已分配用户（v1.10）：不得用 {@link #assigned(String)} 的 computeIfAbsent 读路径，
+   * 否则被拒请求会写入空集合、破坏「无持久化副作用快照」。
+   */
+  public Set<String> assignedIds(String role) {
+    Set<String> ids = assignments.get(role);
+    return ids == null ? Set.of() : ids;
+  }
+
+  public boolean hasAssignment(String role, String userId) {
+    return assignedIds(role).contains(userId);
   }
 
   /** 可见性（V-01）：被分配到本工作项任一角色即视为可读。 */

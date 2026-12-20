@@ -579,8 +579,14 @@ public class PlatformCommandController {
         if (work.submittedProposition == 1) {
           work.subFlags.add("ADJUDICATION_DRAFT");
         }
+        boolean inAdjudication = "PENDING_PROPOSITION_ADJUDICATION".equals(from);
+        boolean inAnnotating = "PENDING_ELEMENT_ANNOTATION".equals(from);
         boolean staffReady = kernel.roundStaffProblems(work, true).isEmpty();
-        if (staffReady
+        if (inAdjudication) {
+          // v1.10：裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T05 自环迁移
+          work.subFlags.add("PENDING_RECHECK");
+        } else if (inAnnotating
+            && staffReady
             && work.requiredProposition >= 2
             && work.submittedProposition >= work.requiredProposition
             && "AUTO".equals(work.advanceMode)) {
@@ -598,8 +604,14 @@ public class PlatformCommandController {
         if (work.submittedRelation == 1) {
           work.subFlags.add("ADJUDICATION_DRAFT");
         }
+        boolean inAdjudication = "PENDING_RELATION_ADJUDICATION".equals(from);
+        boolean inAnnotating = "PENDING_RELATION_ANNOTATION".equals(from);
         boolean staffReady = kernel.roundStaffProblems(work, false).isEmpty();
-        if (staffReady
+        if (inAdjudication) {
+          // v1.10：待关系裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T07 自环迁移
+          work.subFlags.add("PENDING_RECHECK");
+        } else if (inAnnotating
+            && staffReady
             && work.requiredRelation >= 2
             && work.submittedRelation >= work.requiredRelation
             && "AUTO".equals(work.advanceMode)) {
@@ -1005,7 +1017,7 @@ public class PlatformCommandController {
 
     // 已开始轮次只可增不可减（FR-F2-09：人员只可增不可减；不得移除已提交标注员）
     if (roundStarted) {
-      List<String> currentAnn = new ArrayList<>(work.assigned(annRole));
+      List<String> currentAnn = new ArrayList<>(work.assignedIds(annRole));
       List<String> removed = new ArrayList<>();
       for (String id : currentAnn) {
         if (!ap.annotatorIds().contains(id)) {
@@ -1086,14 +1098,27 @@ public class PlatformCommandController {
           roundZh + "有效裁定者须恰为 1 人（当前 0 人）");
     }
 
-    List<String> beforeAnn = new ArrayList<>(work.assigned(annRole));
+    List<String> beforeAnn = new ArrayList<>(work.assignedIds(annRole));
     String beforeAdj =
-        work.assigned(adjRole).isEmpty() ? null : work.assigned(adjRole).iterator().next();
+        work.assignedIds(adjRole).isEmpty()
+            ? null
+            : work.assignedIds(adjRole).iterator().next();
+    boolean beforeAck = work.roundCoAssignmentAck.getOrDefault(ap.round(), false);
     work.assigned(annRole).clear();
     work.assigned(annRole).addAll(ap.annotatorIds());
     work.assigned(adjRole).clear();
     if (ap.adjudicatorId() != null) {
       work.assigned(adjRole).add(ap.adjudicatorId());
+    }
+    // 记录该轮当前兼任确认标记（作为后续变更审计 before 值，v1.10）
+    work.roundCoAssignmentAck.put(ap.round(), ap.coAssignmentAcknowledged());
+    // 裁定阶段人员/兼任设置变化：原裁定草稿须按新集合复核（BR04），不改变主状态
+    boolean inAdjudication =
+        propositionRound
+            ? "PENDING_PROPOSITION_ADJUDICATION".equals(work.state)
+            : "PENDING_RELATION_ADJUDICATION".equals(work.state);
+    if (inAdjudication) {
+      work.subFlags.add("PENDING_RECHECK");
     }
     // 当前有效分配变化后重算应提交人数（已提交计数按当前有效标注员归集）
     kernel.recalcStaffCounts(work);
@@ -1109,6 +1134,7 @@ public class PlatformCommandController {
             new ArrayList<>(ap.annotatorIds()),
             beforeAdj,
             ap.adjudicatorId(),
+            beforeAck,
             ap.coAssignmentAcknowledged(),
             actor.id(),
             java.time.Instant.now().toString(),
@@ -1122,6 +1148,7 @@ public class PlatformCommandController {
     before.put("round", ap.round());
     before.put("annotatorIds", beforeAnn);
     before.put("adjudicatorId", beforeAdj);
+    before.put("coAssignmentAcknowledged", beforeAck);
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("taskId", work.taskId);
     after.put("workId", work.id);
@@ -1144,6 +1171,8 @@ public class PlatformCommandController {
             + " → "
             + ap.adjudicatorId()
             + "，兼任标记="
+            + beforeAck
+            + " → "
             + ap.coAssignmentAcknowledged(),
         "PERSONNEL_CHANGE",
         before,
@@ -1447,6 +1476,10 @@ public class PlatformCommandController {
       }
       work.assigned("TASK_CREATOR").add(task.createdBy);
       work.relationStaffRequired = true;
+      // v1.10：每轮兼任确认标记初值继承发布配置，作为首次人员变更审计的 before 值
+      work.roundCoAssignmentAck.put(
+          "PROPOSITION", task.proposition.coAssignmentAcknowledged());
+      work.roundCoAssignmentAck.put("RELATION", task.relation.coAssignmentAcknowledged());
       // v1.9：应提交人数按当前有效分配（已注册且持对应角色）计算；关系轮暂缺时为 0，补齐人员后重算
       kernel.recalcStaffCounts(work);
       kernel.saveWork(work);

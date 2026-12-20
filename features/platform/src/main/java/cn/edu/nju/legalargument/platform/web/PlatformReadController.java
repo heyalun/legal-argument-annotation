@@ -100,10 +100,16 @@ public class PlatformReadController {
     body.put("taskStatus", task.status);
     body.put("publishedAt", task.publishedAt);
     body.put("configLocked", task.configLocked);
+    // v1.10：rounds 保留发布时配置快照；已发布任务的可见性与明细按当前有效工作项分配派生：
+    // 非创建者只返回自己可见的工作项，每个工作项附 currentAssignments（逐案现行人员，含兼任标记）
+    boolean creator = actor.id().equals(task.createdBy);
     List<Map<String, Object>> works = new ArrayList<>();
     for (String workId : task.workIds) {
       WorkItem w = store.work(workId);
       if (w == null) {
+        continue;
+      }
+      if (!creator && !w.visibleTo(actor)) {
         continue;
       }
       Map<String, Object> m = new LinkedHashMap<>();
@@ -112,12 +118,34 @@ public class PlatformReadController {
       m.put("docId", w.docId);
       m.put("dRev", w.dRev);
       m.put("state", w.state);
+      m.put("currentAssignments", currentAssignmentsView(w));
       works.add(m);
     }
     body.put("works", works);
     body.put("revision", task.revision);
     body.put("etag", task.etag());
     return kernel.jsonOk(body);
+  }
+
+  private static Map<String, Object> currentAssignmentsView(WorkItem w) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("proposition", currentRoundView(w, true));
+    m.put("relation", currentRoundView(w, false));
+    return m;
+  }
+
+  private static Map<String, Object> currentRoundView(WorkItem w, boolean propositionRound) {
+    String annRole = PlatformKernel.annotatorRole(propositionRound);
+    String adjRole = PlatformKernel.adjudicatorRole(propositionRound);
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("annotatorIds", new ArrayList<>(w.assignedIds(annRole)));
+    m.put(
+        "adjudicatorId",
+        w.assignedIds(adjRole).isEmpty() ? null : w.assignedIds(adjRole).iterator().next());
+    m.put(
+        "coAssignmentAcknowledged",
+        w.roundCoAssignmentAck.getOrDefault(propositionRound ? "PROPOSITION" : "RELATION", false));
+    return m;
   }
 
   private static Map<String, Object> roundView(

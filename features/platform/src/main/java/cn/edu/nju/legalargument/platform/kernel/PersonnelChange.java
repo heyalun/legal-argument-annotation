@@ -21,6 +21,8 @@ public class PersonnelChange {
   public final List<String> afterAnnotators;
   public final String beforeAdjudicator;
   public final String afterAdjudicator;
+  /** 变更前该轮兼任确认标记（v1.10：继承发布配置或上次人员变更值）。 */
+  public final boolean beforeCoAssignmentAcknowledged;
   public final boolean coAssignmentAcknowledged;
   public final String actor;
   public final String at;
@@ -35,6 +37,7 @@ public class PersonnelChange {
       List<String> afterAnnotators,
       String beforeAdjudicator,
       String afterAdjudicator,
+      boolean beforeCoAssignmentAcknowledged,
       boolean coAssignmentAcknowledged,
       String actor,
       String at,
@@ -49,6 +52,7 @@ public class PersonnelChange {
         afterAnnotators == null ? List.of() : List.copyOf(new ArrayList<>(afterAnnotators));
     this.beforeAdjudicator = beforeAdjudicator;
     this.afterAdjudicator = afterAdjudicator;
+    this.beforeCoAssignmentAcknowledged = beforeCoAssignmentAcknowledged;
     this.coAssignmentAcknowledged = coAssignmentAcknowledged;
     this.actor = actor;
     this.at = at;
@@ -72,6 +76,8 @@ public class PersonnelChange {
         + beforeAdjudicator
         + ">"
         + afterAdjudicator
+        + ">"
+        + beforeCoAssignmentAcknowledged
         + ">"
         + coAssignmentAcknowledged
         + ">"

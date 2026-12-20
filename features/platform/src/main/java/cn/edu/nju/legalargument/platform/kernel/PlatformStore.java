@@ -196,6 +196,8 @@ public class PlatformStore {
               .append('|')
               .append(assignmentsSig(w))
               .append('|')
+              .append(new TreeMap<>(w.roundCoAssignmentAck))
+              .append('|')
               .append(
                   w.personnelChanges.stream().map(PersonnelChange::signature).toList());
           workSig.put(id, sb.toString());

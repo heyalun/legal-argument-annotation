@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.9",
+  "contractVersion": "v1.10",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -99,13 +99,13 @@
       "domain": "annotation",
       "method": "PUT",
       "path": "/tasks/{id}",
-      "note": "保存任务草稿配置（v1.8；UC03 步骤 2–4）：仅草稿（DRAFT）与本任务配置者（创建者本人）；须 If-Match + Idempotency-Key；body 同任务配置（整份替换；缺项允许，按上述字段校验）；已发布（PUBLISHED）任务阶段一配置锁定，再配置 → 409 STAGE_CLOSED（FR-F2-09）；成功返回缺失项清单 missingForPublish 与新 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。"
+      "note": "保存任务草稿配置（v1.8；UC03 步骤 2–4）：仅草稿（DRAFT）与本任务配置者（创建者本人）；须 If-Match + Idempotency-Key；body 同任务配置（整份替换；缺项允许，按上述字段校验）；已发布（PUBLISHED）任务阶段一配置锁定，再配置 → 409 STAGE_CLOSED（FR-F2-09）；成功返回缺失项清单 missingForPublish 与新 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。 v1.10：DRAFT 任务按草稿配置可见；PUBLISHED 任务保留发布时配置快照（rounds），可见性改由创建者 + 当前有效工作项分配派生（移出分配者立即 404 NOT_VISIBLE，新分配者可见；多案仍持任一案分配可见）；非创建者 works 仅返回其可见工作项；works[] 增 currentAssignments（逐案现行命题/关系两轮 annotatorIds、adjudicatorId、coAssignmentAcknowledged）。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/tasks/{id}",
-      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。"
+      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。 v1.10：DRAFT 任务按草稿配置可见；PUBLISHED 任务保留发布时配置快照（rounds），可见性改由创建者 + 当前有效工作项分配派生（移出分配者立即 404 NOT_VISIBLE，新分配者可见；多案仍持任一案分配可见）；非创建者 works 仅返回其可见工作项；works[] 增 currentAssignments（逐案现行命题/关系两轮 annotatorIds、adjudicatorId、coAssignmentAcknowledged）。"
     },
     {
       "domain": "annotation",
@@ -147,7 +147,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/assignments",
-      "note": "人员变更 / 补位（v1.9；FR-F2-09、FR-F2-07、R-TASK-11、FR-F14-08、FR-F16-02、设计 §3.1.1/§3.7.2）：仅本任务配置者（TASK_CREATOR ∩ 本工作项 TASK_CREATOR 分配），须 If-Match + Idempotency-Key；body {round: PROPOSITION|RELATION, annotatorIds[], adjudicatorId?, coAssignmentAcknowledged?, reason?} 整份替换该轮在本工作项的人员分配；字段/枚举/类型非法 422 INVALID_OPERAND；所有人员须为已注册主体且持有对应角色（命题 PROPOSITION_ANNOTATOR/PROPOSITION_ADJUDICATOR；关系 RELATION_ANNOTATOR/RELATION_ADJUDICATOR），否则 422 VALIDATION_FAILED 一次列出全部无效项；同轮兼任须 coAssignmentAcknowledged=true 否则 422 VALIDATION_FAILED；每轮有效裁定者恰 1（单值整份替换，旧裁定者即失去本轮权限）；命题轮始终 ≥2 有效标注员 + 1 有效裁定者，关系轮开始后（activePRev 非空或处于关系轮）≥2 + 1，关系轮未开始允许暂缺（0 人、无裁定者）；轮次未开始前可增可减，已开始后只可增不可减（移除已分配标注员 → 409 STAGE_CLOSED，含已提交标注员提示）；成功更新有效分配、按当前有效分配重算 requiredProposition / requiredRelation / submitted*（兼容 T05/T06/T07/定稿）、追加 PersonnelChange 记录、写 PERSONNEL_CHANGE 强制审计（category=PERSONNEL_CHANGE，before/after 含人员与兼任标记）与回执；同键同摘要重放原回执不重复写；响应 workId/taskId/changeId/round/annotatorIds/adjudicatorId/coAssignmentAcknowledged/required*/submitted*/state/revision/etag；已定稿 → 409 STAGE_CLOSED；不可见 404；非配置者 403；缺 If-Match 428；过期 412；用例 NC-46~49"
+      "note": "人员变更 / 补位（v1.9；FR-F2-09、FR-F2-07、R-TASK-11、FR-F14-08、FR-F16-02、设计 §3.1.1/§3.7.2）：仅本任务配置者（TASK_CREATOR ∩ 本工作项 TASK_CREATOR 分配），须 If-Match + Idempotency-Key；body {round: PROPOSITION|RELATION, annotatorIds[], adjudicatorId?, coAssignmentAcknowledged?, reason?} 整份替换该轮在本工作项的人员分配；字段/枚举/类型非法 422 INVALID_OPERAND；所有人员须为已注册主体且持有对应角色（命题 PROPOSITION_ANNOTATOR/PROPOSITION_ADJUDICATOR；关系 RELATION_ANNOTATOR/RELATION_ADJUDICATOR），否则 422 VALIDATION_FAILED 一次列出全部无效项；同轮兼任须 coAssignmentAcknowledged=true 否则 422 VALIDATION_FAILED；每轮有效裁定者恰 1（单值整份替换，旧裁定者即失去本轮权限）；命题轮始终 ≥2 有效标注员 + 1 有效裁定者，关系轮开始后（activePRev 非空或处于关系轮）≥2 + 1，关系轮未开始允许暂缺（0 人、无裁定者）；轮次未开始前可增可减，已开始后只可增不可减（移除已分配标注员 → 409 STAGE_CLOSED，含已提交标注员提示）；成功更新有效分配、按当前有效分配重算 requiredProposition / requiredRelation / submitted*（兼容 T05/T06/T07/定稿）、追加 PersonnelChange 记录、写 PERSONNEL_CHANGE 强制审计（category=PERSONNEL_CHANGE，before/after 含人员与兼任标记）与回执；同键同摘要重放原回执不重复写；响应 workId/taskId/changeId/round/annotatorIds/adjudicatorId/coAssignmentAcknowledged/required*/submitted*/state/revision/etag；已定稿 → 409 STAGE_CLOSED；不可见 404；非配置者 403；缺 If-Match 428；过期 412；用例 NC-46~49 v1.10：成功时更新该轮当前兼任标记（初值继承发布配置），PERSONNEL_CHANGE 审计 before/after 均含真实 coAssignmentAcknowledged；已进入待命题裁定/待关系裁定后变更人员/兼任设置不改变主状态、置 PENDING_RECHECK 待重新审核（BR04）；移除分配立即失去工作项/任务可见性；所有权限/门禁读取使用只读分配查询，被拒请求不得写入空分配集合。"
     },
     {
       "domain": "annotation",
@@ -201,7 +201,7 @@
       "domain": "annotation",
       "method": "GET",
       "path": "/audit-events",
-      "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9）"
+      "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9） v1.10：PERSONNEL_CHANGE 的 before 记录变更前兼任标记（继承发布配置/上次变更），after 记录新值。"
     },
     {
       "domain": "teaching",

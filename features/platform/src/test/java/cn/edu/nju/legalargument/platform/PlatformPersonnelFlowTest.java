@@ -65,6 +65,8 @@ class PlatformPersonnelFlowTest {
     putActor("ra", "RELATION_ADJUDICATOR");
     putActor("ra2", "RELATION_ADJUDICATOR");
     putActor("bothR", "RELATION_ANNOTATOR", "RELATION_ADJUDICATOR");
+    putActor("bothP", "PROPOSITION_ANNOTATOR", "PROPOSITION_ADJUDICATOR");
+    putActor("bothA", "PROPOSITION_ANNOTATOR", "RELATION_ADJUDICATOR");
   }
 
   private void putActor(String id, String... roles) {
@@ -534,7 +536,8 @@ class PlatformPersonnelFlowTest {
             .reduce((a, b) -> b)
             .orElseThrow();
     assertEquals("PERSONNEL_CHANGE", coAudit.category());
-    assertTrue(coAudit.detail().contains("兼任标记=true"));
+    assertTrue(coAudit.detail().contains("兼任标记=false → true"));
+    assertTrue(String.valueOf(coAudit.before()).contains("coAssignmentAcknowledged=false"));
     assertTrue(String.valueOf(coAudit.after()).contains("coAssignmentAcknowledged=true"));
 
     // 命题轮 p2/p3 提交：2/3 不推进，3/3 齐备；MANUAL 由 pa 确认推进
@@ -623,5 +626,301 @@ class PlatformPersonnelFlowTest {
       }
     }
     assertEquals(3, store.work(workId).personnelChanges.size(), "三次成功人员变更各留一条记录");
+  }
+
+  /** v1.10 辅助：按文书数量创建并发布任务。 */
+  private String createAndPublishDocs(
+      int docCount, String advanceMode, String relationRoundJson, String keyPrefix)
+      throws Exception {
+    StringBuilder docs = new StringBuilder();
+    for (int i = 1; i <= docCount; i++) {
+      if (i > 1) {
+        docs.append(',');
+      }
+      docs.append(
+          "{\"docId\":\"doc_00"
+              + i
+              + "\",\"dRev\":\"D-0"
+              + i
+              + "\",\"title\":\"文书"
+              + i
+              + "\",\"caseNo\":\"案号"
+              + i
+              + "\"}");
+    }
+    String body =
+        "{\"name\":\"多文书任务\",\"guideRevisionId\":\"G-01\",\"documents\":["
+            + docs
+            + "],\"diffThreshold\":0.10,\"cutToleranceChars\":2,\"advanceMode\":\""
+            + advanceMode
+            + "\",\"rounds\":{\"proposition\":{\"annotatorIds\":[\"p1\",\"p2\"],\"adjudicatorId\":\"pa\"},\"relation\":"
+            + relationRoundJson
+            + "}}";
+    return createAndPublishCustom(body, keyPrefix);
+  }
+
+  private String createAndPublishCustom(String body, String keyPrefix) throws Exception {
+    MvcResult created =
+        postJson("/api/v1/annotation/tasks", "creator", keyPrefix + "-create", null, body);
+    assertEquals(200, created.getResponse().getStatus(), raw(created));
+    String taskId = json(created).path("taskId").asText();
+    Task task = store.task(taskId);
+    MvcResult published =
+        postJson(
+            "/api/v1/annotation/tasks/" + taskId + "/publish",
+            "creator",
+            keyPrefix + "-publish",
+            task.etag(),
+            "{\"confirm\":true}");
+    assertEquals(200, published.getResponse().getStatus(), raw(published));
+    return taskId;
+  }
+
+  private JsonNode getJson(String url, String actor) throws Exception {
+    MvcResult r = mvc.perform(get(url).header("X-Actor-Id", actor)).andReturn();
+    return mapper.readTree(r.getResponse().getContentAsString(StandardCharsets.UTF_8));
+  }
+
+  private int getStatus(String url, String actor) throws Exception {
+    return mvc.perform(get(url).header("X-Actor-Id", actor)).andReturn().getResponse().getStatus();
+  }
+
+  /** v1.10（丙复核意见 1）：发布后任务可见性与明细按当前有效工作项分配派生，rounds 保留快照。 */
+  @Test
+  void taskVisibilityFollowsCurrentWorkAssignmentsSingleAndMultiCase() throws Exception {
+    String taskId =
+        createAndPublish(
+            "MANUAL",
+            "{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}",
+            "k-vis-single");
+    String workId = workIdOf(taskId);
+    MvcResult changed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/assignments",
+            "creator",
+            "k-vis-single-chg",
+            store.work(workId).etag(),
+            "{\"round\":\"RELATION\",\"annotatorIds\":[\"r1\",\"r2\",\"r3\"],\"adjudicatorId\":\"ra2\",\"coAssignmentAcknowledged\":false,\"reason\":\"更换裁定者\"}");
+    assertEquals(200, changed.getResponse().getStatus(), raw(changed));
+
+    // 单案：新裁定者可见工作项与任务；旧裁定者失去分配即 404
+    assertEquals(200, getStatus("/api/v1/annotation/works/" + workId, "ra2"));
+    assertEquals(404, getStatus("/api/v1/annotation/works/" + workId, "ra"));
+    JsonNode byNew = getJson("/api/v1/annotation/tasks/" + taskId, "ra2");
+    assertEquals(1, byNew.path("works").size());
+    assertEquals("ra2", byNew.path("works").get(0).path("currentAssignments").path("relation").path("adjudicatorId").asText());
+    assertEquals(3, byNew.path("works").get(0).path("currentAssignments").path("relation").path("annotatorIds").size());
+    assertEquals("ra", byNew.path("rounds").path("relation").path("adjudicatorId").asText(), "rounds 应保留发布配置快照");
+    assertEquals(404, getStatus("/api/v1/annotation/tasks/" + taskId, "ra"));
+    JsonNode err =
+        mapper.readTree(
+            mvc.perform(get("/api/v1/annotation/tasks/" + taskId).header("X-Actor-Id", "ra"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8));
+    assertEquals("NOT_VISIBLE", err.path("error").path("code").asText());
+
+    // 多案：只换一案裁定者；旧裁定者因仍持另一案分配可读任务，但只能看到那一案明细
+    String multiTaskId =
+        createAndPublishDocs(
+            2,
+            "MANUAL",
+            "{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}",
+            "k-vis-multi");
+    List<String> workIds = store.task(multiTaskId).workIds;
+    assertEquals(2, workIds.size());
+    MvcResult changedOne =
+        postJson(
+            "/api/v1/annotation/works/" + workIds.get(0) + "/assignments",
+            "creator",
+            "k-vis-multi-chg",
+            store.work(workIds.get(0)).etag(),
+            "{\"round\":\"RELATION\",\"annotatorIds\":[\"r1\",\"r2\",\"r3\"],\"adjudicatorId\":\"ra2\",\"coAssignmentAcknowledged\":false}");
+    assertEquals(200, changedOne.getResponse().getStatus(), raw(changedOne));
+
+    JsonNode oldView = getJson("/api/v1/annotation/tasks/" + multiTaskId, "ra");
+    assertEquals(1, oldView.path("works").size(), "旧裁定者仅应看到未变更的 doc_002");
+    assertEquals("doc_002", oldView.path("works").get(0).path("docId").asText());
+    assertEquals(
+        "ra",
+        oldView.path("works").get(0).path("currentAssignments").path("relation").path("adjudicatorId").asText());
+    JsonNode newView = getJson("/api/v1/annotation/tasks/" + multiTaskId, "ra2");
+    assertEquals(1, newView.path("works").size(), "新裁定者仅应看到被分配的 doc_001");
+    assertEquals("doc_001", newView.path("works").get(0).path("docId").asText());
+    assertEquals(
+        "ra2",
+        newView.path("works").get(0).path("currentAssignments").path("relation").path("adjudicatorId").asText());
+    JsonNode creatorView = getJson("/api/v1/annotation/tasks/" + multiTaskId, "creator");
+    assertEquals(2, creatorView.path("works").size());
+    assertEquals(
+        "ra2",
+        creatorView.path("works").get(0).path("currentAssignments").path("relation").path("adjudicatorId").asText());
+    assertEquals(
+        "ra",
+        creatorView.path("works").get(1).path("currentAssignments").path("relation").path("adjudicatorId").asText());
+    assertEquals(
+        "ra", creatorView.path("rounds").path("relation").path("adjudicatorId").asText(), "任务初始配置快照保持不变");
+
+    assertEquals(200, getStatus("/api/v1/annotation/works/" + workIds.get(1), "ra"));
+    assertEquals(404, getStatus("/api/v1/annotation/works/" + workIds.get(0), "ra"));
+    assertEquals(200, getStatus("/api/v1/annotation/works/" + workIds.get(0), "ra2"));
+    assertEquals(404, getStatus("/api/v1/annotation/works/" + workIds.get(1), "ra2"));
+  }
+
+  /** v1.10（丙复核意见 2）：进入裁定阶段后追加人员并补交，不写 T05/T07 自环迁移，置待重新审核。 */
+  @Test
+  void resubmissionAfterAdjudicationDoesNotWriteSelfLoopTransition() throws Exception {
+    String taskId =
+        createAndPublish(
+            "AUTO",
+            "{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}",
+            "k-loop");
+    String workId = workIdOf(taskId);
+    toPropositionAdjudication(workId, true);
+    assertEquals(1, t05Count(), "首次推进应写一条 T05");
+
+    // 待命题裁定阶段追加第三名命题标注员：2/3，冻结被拒，置 PENDING_RECHECK
+    MvcResult addedP3 =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/assignments",
+            "creator",
+            "loop-add-p3",
+            store.work(workId).etag(),
+            "{\"round\":\"PROPOSITION\",\"annotatorIds\":[\"p1\",\"p2\",\"p3\"],\"adjudicatorId\":\"pa\",\"coAssignmentAcknowledged\":false}");
+    assertEquals(200, addedP3.getResponse().getStatus(), raw(addedP3));
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", json(addedP3).path("state").asText());
+    assertEquals(3, json(addedP3).path("requiredProposition").asInt());
+    assertEquals(2, json(addedP3).path("submittedProposition").asInt());
+    assertTrue(store.work(workId).subFlags.contains("PENDING_RECHECK"));
+    MvcResult blockedFreeze = freeze(workId, "pa", "loop-freeze-1");
+    assertEquals(409, blockedFreeze.getResponse().getStatus(), raw(blockedFreeze));
+
+    // 第三人补交：集合/计数更新、主状态保持待命题裁定，不产生第二条 T05 或自环
+    draft("d_prop_" + workId + "_p3", workId, "p3", "PROPOSITION", null);
+    MvcResult p3sub = submit(workId, "p3", "loop-sub-p3", "d_prop_" + workId + "_p3");
+    assertEquals(200, p3sub.getResponse().getStatus(), raw(p3sub));
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", json(p3sub).path("state").asText());
+    assertEquals(3, json(p3sub).path("submitted").asInt());
+    assertEquals(1, t05Count(), "裁定阶段补交不得再写 T05");
+    assertTrue(store.work(workId).subFlags.contains("PENDING_RECHECK"));
+    assertNoSelfLoop();
+
+    MvcResult frozen = freeze(workId, "pa", "loop-freeze-2");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    String pRev = store.work(workId).activePRev;
+    assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
+
+    // 关系轮 AUTO 两人提交进入待关系裁定
+    draft("d_rel_" + workId + "_r1", workId, "r1", "RELATION", pRev);
+    draft("d_rel_" + workId + "_r2", workId, "r2", "RELATION", pRev);
+    assertEquals(200, submit(workId, "r1", "loop-sub-r1", "d_rel_" + workId + "_r1").getResponse().getStatus());
+    MvcResult r2sub = submit(workId, "r2", "loop-sub-r2", "d_rel_" + workId + "_r2");
+    assertEquals("PENDING_RELATION_ADJUDICATION", json(r2sub).path("state").asText());
+    assertEquals(1, transitionsOf("T07").stream().filter(t -> t.fromState() != null).count());
+
+    // 待关系裁定阶段追加第三人：2/3，定稿 409，置 PENDING_RECHECK
+    MvcResult addedR3 =
+        fillRelationStaff(workId, "creator", "loop-add-r3", "[\"r1\",\"r2\",\"r3\"]", "ra", false, "补第三人");
+    assertEquals(200, addedR3.getResponse().getStatus(), raw(addedR3));
+    assertEquals("PENDING_RELATION_ADJUDICATION", json(addedR3).path("state").asText());
+    assertEquals(3, json(addedR3).path("requiredRelation").asInt());
+    assertEquals(2, json(addedR3).path("submittedRelation").asInt());
+    assertTrue(store.work(workId).subFlags.contains("PENDING_RECHECK"));
+    MvcResult blockedFinalize =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/finalize",
+            "ra",
+            "loop-finalize-1",
+            store.work(workId).etag(),
+            "{}");
+    assertEquals(409, blockedFinalize.getResponse().getStatus(), raw(blockedFinalize));
+
+    draft("d_rel_" + workId + "_r3", workId, "r3", "RELATION", pRev);
+    MvcResult r3sub = submit(workId, "r3", "loop-sub-r3", "d_rel_" + workId + "_r3");
+    assertEquals(200, r3sub.getResponse().getStatus(), raw(r3sub));
+    assertEquals("PENDING_RELATION_ADJUDICATION", json(r3sub).path("state").asText());
+    assertEquals(3, json(r3sub).path("submitted").asInt());
+    assertEquals(1, transitionsOf("T07").stream().filter(t -> t.fromState() != null).count(), "不得再写 T07");
+    assertNoSelfLoop();
+
+    MvcResult finalized =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/finalize",
+            "ra",
+            "loop-finalize-2",
+            store.work(workId).etag(),
+            "{}");
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    assertEquals("FINALIZED", store.work(workId).state);
+  }
+
+  private long t05Count() {
+    return transitionsOf("T05").stream().filter(t -> t.fromState() != null).count();
+  }
+
+  private List<cn.edu.nju.legalargument.platform.kernel.TransitionRecord> transitionsOf(String id) {
+    return store.transitions().stream().filter(t -> t.transitionId().equals(id)).toList();
+  }
+
+  private void assertNoSelfLoop() {
+    assertTrue(
+        store.transitions().stream()
+            .noneMatch(t -> t.fromState() != null && t.fromState().equals(t.toState())),
+        "状态迁移不得自环：" + store.transitions());
+  }
+
+  /** v1.10（丙复核意见 3）：被拒写命令零副作用；PERSONNEL_CHANGE 审计 before 含真实兼任标记。 */
+  @Test
+  void rejectedWriteDoesNotMutateSnapshotAndAuditRecordsRealBeforeAck() throws Exception {
+    // 越权定稿 403：bothA 仅为命题标注员，虽持 RELATION_ADJUDICATOR 角色但未分配 → 拒绝且快照不变
+    String taskId =
+        createAndPublishCustom(
+            "{\"name\":\"越权\",\"guideRevisionId\":\"G-01\",\"documents\":[{\"docId\":\"doc_001\",\"dRev\":\"D-01\"}],\"advanceMode\":\"MANUAL\",\"rounds\":{\"proposition\":{\"annotatorIds\":[\"p1\",\"bothA\"],\"adjudicatorId\":\"pa\"},\"relation\":{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}}}",
+            "k-nowrite");
+    String workId = workIdOf(taskId);
+    var before = store.snapshot();
+    MvcResult denied =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/finalize",
+            "bothA",
+            "k-nowrite-finalize",
+            store.work(workId).etag(),
+            "{}");
+    assertEquals(403, denied.getResponse().getStatus(), raw(denied));
+    assertEquals("SCOPE_DENIED", json(denied).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "被拒写命令不得创建空分配集合等副作用");
+
+    // 兼任确认 before 值：发布配置 true → 人员变更 false，审计 before/after 均为真实值
+    String coTaskId =
+        createAndPublishCustom(
+            "{\"name\":\"兼任\",\"guideRevisionId\":\"G-01\",\"documents\":[{\"docId\":\"doc_001\",\"dRev\":\"D-01\"}],\"advanceMode\":\"MANUAL\",\"rounds\":{\"proposition\":{\"annotatorIds\":[\"p1\",\"bothP\"],\"adjudicatorId\":\"bothP\",\"coAssignmentAcknowledged\":true},\"relation\":{\"annotatorIds\":[]}}}",
+            "k-ack");
+    String coWorkId = workIdOf(coTaskId);
+    assertTrue(store.work(coWorkId).roundCoAssignmentAck.get("PROPOSITION"));
+    MvcResult changedAck =
+        postJson(
+            "/api/v1/annotation/works/" + coWorkId + "/assignments",
+            "creator",
+            "k-ack-chg",
+            store.work(coWorkId).etag(),
+            "{\"round\":\"PROPOSITION\",\"annotatorIds\":[\"p1\",\"p2\"],\"adjudicatorId\":\"pa\",\"coAssignmentAcknowledged\":false,\"reason\":\"解除兼任\"}");
+    assertEquals(200, changedAck.getResponse().getStatus(), raw(changedAck));
+    assertFalse(store.work(coWorkId).roundCoAssignmentAck.get("PROPOSITION"));
+    PersonnelChange change =
+        store.work(coWorkId).personnelChanges.get(store.work(coWorkId).personnelChanges.size() - 1);
+    assertTrue(change.beforeCoAssignmentAcknowledged, "变更前兼任标记应继承发布配置 true");
+    assertFalse(change.coAssignmentAcknowledged);
+    AuditEvent audit =
+        store.auditEvents().stream()
+            .filter(e -> e.action().equals("PERSONNEL_CHANGE") && e.objectId().equals(coWorkId))
+            .reduce((a, b) -> b)
+            .orElseThrow();
+    assertTrue(String.valueOf(audit.before()).contains("coAssignmentAcknowledged=true"));
+    assertTrue(String.valueOf(audit.after()).contains("coAssignmentAcknowledged=false"));
+    assertTrue(audit.detail().contains("兼任标记=true → false"));
+
+    JsonNode view = getJson("/api/v1/annotation/tasks/" + coTaskId, "creator");
+    assertFalse(view.path("works").get(0).path("currentAssignments").path("proposition").path("coAssignmentAcknowledged").asBoolean());
+    assertTrue(view.path("rounds").path("proposition").path("coAssignmentAcknowledged").asBoolean(), "初始配置快照仍为 true");
   }
 }

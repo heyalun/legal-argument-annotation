@@ -77,13 +77,38 @@ public class PlatformKernel {
     return work;
   }
 
-  /** 任务不可见或不存在统一 404 NOT_VISIBLE（v1.8：任务创建者与已分配人员可见）。 */
+  /**
+   * 任务不可见或不存在统一 404 NOT_VISIBLE。
+   *
+   * <p>v1.10（按丙 2026-12-20 复核意见 1）：DRAFT 任务按草稿配置（创建者与配置人员）可见；
+   * 已发布（PUBLISHED）任务保留发布时配置快照，但可见性改由「创建者 + 当前各工作项有效分配」派生：
+   * 被移出人员立即失去任务可见性，新分配人员可见；多案任务中仍持有任一案分配者可见（明细仅返回其可见工作项）。
+   */
   public Task visibleTask(Actor actor, String taskId) {
     Task task = store.task(taskId);
-    if (task == null || !task.visibleTo(actor)) {
+    if (task == null || !taskVisibleTo(actor, task)) {
       throw new ApiException("NOT_VISIBLE");
     }
     return task;
+  }
+
+  public boolean taskVisibleTo(Actor actor, Task task) {
+    if (task == null || actor == null) {
+      return false;
+    }
+    if (actor.id().equals(task.createdBy)) {
+      return true;
+    }
+    if ("DRAFT".equals(task.status)) {
+      return task.visibleTo(actor);
+    }
+    for (String workId : task.workIds) {
+      WorkItem work = store.work(workId);
+      if (work != null && work.visibleTo(actor)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** 仅校验角色权限矩阵（尚未绑定对象的操作，如新建任务 CREATE_TASK）。 */
@@ -342,7 +367,7 @@ public class PlatformKernel {
       if (!catalog.roleAllowed(role, operation)) {
         continue;
       }
-      if (work.assigned(role).contains(actor.id())) {
+      if (work.hasAssignment(role, actor.id())) {
         return;
       }
     }
