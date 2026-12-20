@@ -94,7 +94,7 @@
 | `frontend/` | React + Vite + TS 占位页：两域入口 + 后端健康探测；后续域页面放 `frontend/src/features/<域>/` | 各域 |
 | `compose.yaml`、`.env.example` | PostgreSQL 两实例：`db-formal` 5432 / `db-teaching` 5433，各自独立卷与口令 | 甲 |
 
-启动：
+启动（开发模式：前后端分离热更新）：
 
 ```bash
 # 后端（8080）
@@ -108,6 +108,21 @@ cd frontend && npm install && npm run dev
 cp .env.example .env     # 修改两个口令
 docker compose up -d
 ```
+
+一键本地运行（单 jar，前端静态页已打进制品，只需访问 8080）：
+
+- 前置：JDK 21 + Node.js 22（首次运行需联网拉取 Maven / npm 依赖），不需要数据库。
+- Windows：双击 `start.cmd`（或命令行执行 `start.cmd`）；macOS / Linux / Git Bash：`bash start.sh`。
+- 脚本依次构建前端 `frontend/dist` → `mvn -Pwith-frontend package` → `java -jar` 启动并打开 <http://localhost:8080>；已构建过可加 `--skip-build` 跳过构建。
+- 等价手工命令：
+
+```bash
+cd frontend && npm ci && npm run build && cd ..
+bash mvnw -B -DskipTests package -Pwith-frontend   # Windows 用 mvnw.cmd ... -Pwith-frontend
+java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
+```
+
+持续集成（仅测试与构建，不含部署）：`.github/workflows/ci.yml` 在 PR 与 `main` push 时执行 `bash mvnw -B test`（全模块测试，含各域契约测试）、前端 `npm ci && npm run build`，以及 `-Pwith-frontend` 单 jar 的首页与 `/api/v1/health` 冒烟（public 仓库 GitHub-hosted runner 免费）。
 
 骨架已实现：`/api/v1/health`（分别反映认证 / 正式库 / 教学库 / 作业队列，当前为 `NOT_IMPLEMENTED` / `NOT_CONFIGURED` 占位）；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
 
