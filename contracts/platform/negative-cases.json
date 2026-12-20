@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.10",
+  "contractVersion": "v1.11",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -1019,7 +1019,10 @@
         "headers": [
           "Idempotency-Key",
           "If-Match"
-        ]
+        ],
+        "body": {
+          "confirm": true
+        }
       },
       "expect": {
         "httpStatus": 200,
@@ -2122,6 +2125,254 @@
         "R-TASK-09",
         "FR-F16-02",
         "states.json stateMachineRules"
+      ]
+    },
+    {
+      "id": "NC-50",
+      "kind": "NEGATIVE",
+      "title": "命题冻结请求携带过期提交集合摘要（FZ-10）：409 BASE_CHANGED，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "stale-submission-digest"
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "mustReport": [
+          "提交集合摘要"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-10（contracts/proposition/adjudication-and-freeze.json）：确认请求携带的提交集合摘要须与当前有效集合一致；platform v1.11 的 T06 由命题域 freezeForPlatform 判定，BASE_CHANGED 原码映射并保留 details。",
+      "note": "body 携带与事务中当前提交集合不一致的 submissionDigest → 409 BASE_CHANGED；不生成 pRev、不改工作项/命题绑定/回执/迁移/审计。",
+      "sources": [
+        "FR-F5-08",
+        "设计 §3.5.2",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-10",
+        "states.json T06",
+        "issue #12"
+      ]
+    },
+    {
+      "id": "NC-51",
+      "kind": "NEGATIVE",
+      "title": "命题冻结请求的裁定理由与已保存裁定依据不一致（FZ-09）：422 VALIDATION_FAILED，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "reason": "与已保存裁定依据不一致的说明"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": [
+          "裁定理由"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-09（contracts/proposition/adjudication-and-freeze.json）：裁定理由与指南依据已保存、非空且与确认请求一致；真实冻结由命题域 freezeForPlatform 判定。",
+      "note": "请求携带的 reason 与已保存 decisionDraft 不一致（或指南依据缺失）→ 422 VALIDATION_FAILED；不生成 pRev、不改工作项/命题绑定/回执/迁移/审计。",
+      "sources": [
+        "FR-F5-05",
+        "FR-F5-08",
+        "BR04",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-09",
+        "states.json T06",
+        "issue #12"
+      ]
+    },
+    {
+      "id": "NC-52",
+      "kind": "NEGATIVE",
+      "title": "命题冻结未完成二次确认（FZ-11）：422 VALIDATION_FAILED，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": false
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": [
+          "二次确认"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-11（contracts/proposition/adjudication-and-freeze.json）：冻结前二次确认已完成（已告知冻结后关系轮内命题只读）；T06 真实冻结要求 confirm=true。",
+      "note": "confirm=false（或缺省）→ 422 VALIDATION_FAILED，不生成 pRev、不改工作项/命题绑定/回执/迁移/审计。",
+      "sources": [
+        "FR-F5-08",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-11",
+        "states.json T06",
+        "issue #12"
+      ]
+    },
+    {
+      "id": "NC-53",
+      "kind": "RELATION_ADD",
+      "title": "在当前 ACTIVE 冻结快照上新增合法支持关系 S(p1, p2)：校验通过后持久化内容、表达式与图版本并回读",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_add/relations",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "pRev": "P-03",
+          "kind": "S",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p1"
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p2"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "kind": "RELATION_ADD",
+        "relationId": "R-01",
+        "expression": "S(p1, p2)",
+        "draftRevision": 2,
+        "graphRevision": 1,
+        "graphDirty": true,
+        "warnings": [],
+        "readback": true,
+        "persisted": true
+      },
+      "basis": "FR-F6-01~03、FR-F6-05、P-01（设计 §4.3）：关系校验以冻结快照要素为范围（Scope = (WorkItem.docId, pRev)），通过 RelationValidator.validateCreate 后同事务保存关系内容、表达式、draftRevision、graphRevision+1、graphDirty=true 并写回执与审计。",
+      "note": "平台绑定（docId=doc_001、dRev=D-01、gRev=G-01）与工作项一致；findFrozenVersion(w_2026_001, P-03) 返回 ACTIVE 快照（p1 SF、p2 SF、p3 SM）；S(p1,p2) 合法无告警 → 200；同键同摘要重放返回原回执不重复新增、不递增修订；GET 草稿可回读新增关系与表达式。",
+      "sources": [
+        "FR-F6-03",
+        "FR-F6-05",
+        "FR-F6-08",
+        "设计表 4-4",
+        "contracts/relation-render/relation-grammar.json P-01/P-03",
+        "api-conventions.json POST /works/{w}/drafts/{d}/relations",
+        "issue #12"
+      ]
+    },
+    {
+      "id": "NC-54",
+      "kind": "NEGATIVE",
+      "title": "新增关系的端点不是当前冻结快照内的命题（p_missing）：422 INVALID_OPERAND 定位操作数，关系内容/图版本/回执零写入",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/drafts/d_rel_miss/relations",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "pRev": "P-03",
+          "kind": "S",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p1"
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_missing"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "mustReport": [
+          "p_missing"
+        ],
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "FR-F6-03、FR-F6-08、设计表 4-4 步骤 2：端点必须属于同一冻结版本 pRev；Rejected(INVALID_OPERAND) 映射 422 并在 details 定位操作数成员；被拒请求不写内容、不绑定、不递增 draftRevision/graphRevision、不写回执与审计。",
+      "note": "RelationValidator.validateCreate 对 TARGET=p_missing 返回 INVALID_OPERAND（端点必须是本文书当前冻结版本的命题），details 的 objectId 为 p_missing；草稿保持未首次绑定、修订与图版本不变。",
+      "sources": [
+        "FR-F6-03",
+        "FR-F6-08",
+        "设计表 4-4",
+        "contracts/relation-render/relation-grammar.json operand.constraints",
+        "api-conventions.json POST /works/{w}/drafts/{d}/relations",
+        "issue #12"
       ]
     }
   ]

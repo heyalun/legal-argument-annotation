@@ -522,7 +522,15 @@ final class ContractCaseSupport {
       work.cut.adjudicatorBenchmarkCut = g.get("adjudicatorBenchmarkCut").asText();
     }
 
+    if (work.taskId == null) {
+      work.taskId = "t_2026_001";
+    }
+    if (work.docId == null) {
+      work.docId = "doc_001";
+    }
     store.putWork(work);
+    // v1.11：为种子工作项绑定默认命题工作区（T06 真实冻结与关系校验均需要当前冻结快照）
+    PropositionTestSupport.attach(store, work);
     return work;
   }
 

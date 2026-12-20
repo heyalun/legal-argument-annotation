@@ -1,5 +1,6 @@
 package cn.edu.nju.legalargument.platform;
 
+import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -23,14 +24,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.9 共 49 条，含 NC-17~19 切割放行、
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.11 共 54 条，含 NC-17~19 切割放行、
  * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
  * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进、NC-34~40 任务配置草稿与发布 T01
  * （缺项 422、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成每案工作项、同键重放）、
  * NC-41/42 冻结前关系轮补齐、NC-43 切点容差超大整数不截断、NC-44 未注册人员发布配置、NC-45 双关系裁定者、
- * NC-46~49 人员变更路由权限/已开始只增不减/无效人员/兼任未确认）。
+ * NC-46~49 人员变更路由权限/已开始只增不减/无效人员/兼任未确认、NC-50~52 命题域真实冻结拒绝
+ * （FZ-10 摘要不符 409 BASE_CHANGED、FZ-09 裁定依据不一致 422、FZ-11 未二次确认 422）、
+ * NC-53 合法新增关系 S(p1,p2) 持久化内容/表达式/图版本并回读、NC-54 非法端点 422 INVALID_OPERAND 零写入）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -58,7 +62,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(49, cases.size(), "contracts/platform/negative-cases.json 应含 49 条用例（v1.9）");
+    assertEquals(54, cases.size(), "contracts/platform/negative-cases.json 应含 54 条用例（v1.11）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -85,6 +89,7 @@ class PlatformNegativeCasesTest {
       case "PUBLISH_TASK" -> assertPublishTask(c, p, expect, status, body, raw);
       case "PUBLISH_REPLAY" -> assertPublishReplay(p, status, raw);
       case "FREEZE" -> assertFreeze(p, expect, status, body, raw);
+      case "RELATION_ADD" -> assertRelationAdd(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
   }
@@ -177,6 +182,64 @@ class PlatformNegativeCasesTest {
     assertEquals(200, status, "重放应返回原成功状态：" + raw);
     assertEquals(p.seededResponseJson(), raw.trim(), "重放应原样返回既有成功回执");
     assertEquals(p.before(), store.snapshot(), "重放不得重复生成工作项、迁移、审计或回执");
+  }
+
+  /** NC-53：合法新增关系 → 持久化内容/表达式/修订/图版本，回读可见，同键同摘要重放无副作用。 */
+  private void assertRelationAdd(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw)
+      throws Exception {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    String relationId = body.path("relationId").asText();
+    assertEquals(expect.path("relationId").asText(), relationId, raw);
+    assertEquals(expect.path("expression").asText(), body.path("expression").asText(), raw);
+    assertEquals(expect.path("draftRevision").asInt(), body.path("draftRevision").asInt(), raw);
+    assertEquals(expect.path("graphRevision").asInt(), body.path("graphRevision").asInt(), raw);
+    assertEquals(expect.path("graphDirty").asBoolean(), body.path("graphDirty").asBoolean(), raw);
+    assertEquals(expect.path("warnings").size(), body.path("warnings").size(), raw);
+    assertEquals(2, body.path("operands").size(), "应回显两个操作数：" + raw);
+
+    Draft draft = store.draft(p.draftId());
+    assertNotNull(draft, "关系草稿应存在");
+    assertEquals(1, draft.relations.size(), "应持久化一条关系内容");
+    assertEquals("S", draft.relations.get(0).kind);
+    assertEquals(body.path("expression").asText(), draft.relations.get(0).expression, "表达式应持久化");
+    assertEquals(expect.path("graphRevision").asInt(), draft.graphRevision);
+    assertTrue(draft.graphDirty, "写入成功后图示应标记待刷新（P-01）");
+    String pRev = c.path("given").path("activePRev").asText();
+    assertEquals(pRev, draft.boundPRev, "新草稿首次写入应由服务端绑定当前活跃 pRev");
+    assertEquals(pRev, draft.relations.get(0).pRev);
+
+    // 回读：仅所有者可见，能读到新增关系与表达式
+    MvcResult read =
+        mvc.perform(
+                get("/api/v1/annotation/works/" + p.workId() + "/drafts/" + p.draftId())
+                    .header("X-Actor-Id", ContractCaseSupport.ACTOR_ID))
+            .andReturn();
+    String readRaw = read.getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertEquals(200, read.getResponse().getStatus(), readRaw);
+    JsonNode readBody = mapper.readTree(readRaw);
+    assertEquals(expect.path("draftRevision").asInt(), readBody.path("revision").asInt(), readRaw);
+    assertEquals(expect.path("graphRevision").asInt(), readBody.path("graphRevision").asInt(), readRaw);
+    assertTrue(readBody.path("graphDirty").asBoolean(), readRaw);
+    assertEquals(1, readBody.path("relations").size(), readRaw);
+    assertEquals(relationId, readBody.path("relations").get(0).path("relationId").asText(), readRaw);
+    assertEquals(
+        expect.path("expression").asText(),
+        readBody.path("relations").get(0).path("expression").asText(),
+        readRaw);
+
+    // 幂等重放：同键同摘要返回原回执，不重复新增、不递增修订/图版本、不写审计/回执
+    PlatformStore.Snapshot afterFirst = store.snapshot();
+    MvcResult replay = mvc.perform(p.request()).andReturn();
+    String replayRaw = replay.getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertEquals(200, replay.getResponse().getStatus(), replayRaw);
+    assertEquals(raw.trim(), replayRaw.trim(), "重放应原样返回既有成功回执");
+    assertEquals(afterFirst, store.snapshot(), "重放不得重复新增关系、递增修订或写审计/回执");
   }
 
   /** NC-33：新 pRev 上新草稿绑定当前基准，提交成功并达到全员齐备后才推进 T07（与 NC-30/31 配对）。 */

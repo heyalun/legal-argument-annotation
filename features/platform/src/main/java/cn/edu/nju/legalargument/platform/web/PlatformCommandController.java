@@ -7,19 +7,29 @@ import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
+import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.proposition.PropositionElement;
+import cn.edu.nju.legalargument.proposition.PropositionViolation;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
+import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -94,7 +104,11 @@ public class PlatformCommandController {
     return kernel.jsonOk(resp);
   }
 
-  /** 新增关系（关系草稿写接口）：未冻结时命中 G1。 */
+  /**
+   * 新增关系（关系草稿写接口，v1.11 / issue #12）：未冻结命中 G1；权限/幂等/门禁/If-Match 之后、
+   * 首次绑定与任何写入之前，按当前 ACTIVE 冻结快照调用 {@link RelationValidator#validateCreate}；
+   * 仅在 Accepted 且需确认告警已附确认理由后，同一事务持久化关系内容、表达式、修订与图版本。
+   */
   @PostMapping("/works/{workId}/drafts/{draftId}/relations")
   public ResponseEntity<?> addRelation(
       @PathVariable String workId,
@@ -125,21 +139,569 @@ public class PlatformCommandController {
     kernel.requireBasePRev(payload, work);
     boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
 
+    // ---- 领域校验阶段：先装配冻结命题与草稿已有关系，调用 RelationValidator；任何拒绝均不落库 ----
+    RelationRequest relationRequest = parseRelationRequest(payload, work, draft);
+    PropositionBinding binding = kernel.propositionBinding(workId);
+    requirePropositionBinding(work, binding, "新增关系");
+    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+
+    RelationValidator.Scope scope = new RelationValidator.Scope(work.docId, work.activePRev);
+    List<RelationValidator.Proposition> propositions = new ArrayList<>();
+    Map<String, Integer> displayNos = new LinkedHashMap<>();
+    for (PropositionElement e : frozen.elements()) {
+      propositions.add(
+          new RelationValidator.Proposition(e.elementId(), scope, e.typeCode(), e.displayNo()));
+      displayNos.put(e.elementId(), e.displayNo());
+    }
+    List<RelationValidator.Relation> existing = new ArrayList<>();
+    Map<String, String> expressions = new LinkedHashMap<>();
+    for (StoredRelation stored : draft.relations) {
+      existing.add(toValidatorRelation(stored, scope));
+      expressions.put(stored.relationId, stored.expression);
+    }
+    String relationId =
+        relationRequest.relationId() != null ? relationRequest.relationId() : nextRelationId(draft);
+    List<RelationValidator.Operand> validatorOperands = new ArrayList<>();
+    List<StoredRelation.Operand> storedOperands = new ArrayList<>();
+    for (int i = 0; i < relationRequest.operands().size(); i++) {
+      OperandSpec op = relationRequest.operands().get(i);
+      validatorOperands.add(
+          new RelationValidator.Operand(
+              RelationValidator.Role.valueOf(op.role()),
+              RelationValidator.OperandKind.valueOf(op.kind()),
+              op.id(),
+              i + 1));
+      storedOperands.add(new StoredRelation.Operand(op.role(), op.kind(), op.id(), i + 1));
+    }
+    RelationValidator.Relation candidate =
+        new RelationValidator.Relation(
+            relationId,
+            scope,
+            RelationValidator.RelationKind.valueOf(relationRequest.kind()),
+            validatorOperands,
+            relationRequest.exceptionReason());
+    RelationValidator.Result verdict =
+        RelationValidator.validateCreate(
+            new RelationValidator.Context(scope, propositions, existing), candidate);
+    List<StoredRelation.Warning> warnings = new ArrayList<>();
+    if (verdict instanceof RelationValidator.Rejected rejected) {
+      throw relationRejected(rejected);
+    } else if (!(verdict instanceof RelationValidator.Accepted accepted)) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "relation", relationId, "关系结构校验尚未完成，不能保存", null)),
+          "关系结构校验尚未完成，不能保存");
+    } else {
+      List<String> confirmCodes = new ArrayList<>();
+      for (RelationValidator.Warning warning : accepted.warnings()) {
+        warnings.add(new StoredRelation.Warning(warning.name(), warning.message()));
+        if (warning == RelationValidator.Warning.CROSS_TYPE_ATTACK
+            || warning == RelationValidator.Warning.UNUSUAL_SUPPORT) {
+          confirmCodes.add(warning.name());
+        }
+      }
+      if (!confirmCodes.isEmpty()
+          && (relationRequest.confirmationReason() == null
+              || relationRequest.confirmationReason().isBlank())) {
+        throw new ApiException(
+            "VALIDATION_FAILED",
+            List.of(
+                new ErrorResponse.Detail(
+                    "confirmationReason",
+                    relationId,
+                    "告警项 " + confirmCodes + " 须随确认理由提交后保存（设计表 4-4 步骤 4）",
+                    "非空 confirmationReason")),
+            "需确认项（" + String.join("/", confirmCodes) + "）须随确认理由提交");
+      }
+    }
+
+    // ---- 事务提交：Accepted 且确认完成，才首次绑定并写入关系内容/修订/图版本/回执/审计 ----
+    String expression =
+        buildExpression(relationRequest.kind(), relationRequest.operands(), displayNos, expressions);
     if (bindRelationDraft) {
       draft.boundPRev = work.activePRev;
     }
+    StoredRelation stored =
+        new StoredRelation(
+            relationId,
+            relationRequest.kind(),
+            work.activePRev,
+            storedOperands,
+            expression,
+            warnings,
+            relationRequest.exceptionReason(),
+            relationRequest.confirmationReason(),
+            draft.relations.size() + 1);
+    draft.relations.add(stored);
     draft.revision++;
+    draft.graphRevision++;
+    draft.graphDirty = true;
+
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("draftId", draft.id);
+    resp.put("relationId", relationId);
+    resp.put("kind", relationRequest.kind());
+    resp.put("pRev", work.activePRev);
+    resp.put("boundPRev", draft.boundPRev);
+    List<Map<String, Object>> operandsView = new ArrayList<>();
+    for (StoredRelation.Operand o : storedOperands) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("role", o.role());
+      m.put("kind", o.kind());
+      m.put("id", o.id());
+      m.put("ordinal", o.ordinal());
+      operandsView.add(m);
+    }
+    resp.put("operands", operandsView);
+    resp.put("expression", expression);
+    List<Map<String, Object>> warningsView = new ArrayList<>();
+    for (StoredRelation.Warning w : warnings) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("code", w.code());
+      m.put("message", w.message());
+      warningsView.add(m);
+    }
+    resp.put("warnings", warningsView);
+    if (relationRequest.exceptionReason() != null) {
+      resp.put("exceptionReason", relationRequest.exceptionReason());
+    }
+    if (relationRequest.confirmationReason() != null) {
+      resp.put("confirmationReason", relationRequest.confirmationReason());
+    }
+    resp.put("draftRevision", draft.revision);
     resp.put("revision", draft.revision);
     resp.put("etag", draft.etag());
-    resp.put("boundPRev", draft.boundPRev);
-    kernel.recordAudit(actor, action, draft.id, "新增关系");
+    resp.put("graphRevision", draft.graphRevision);
+    resp.put("graphDirty", draft.graphDirty);
+    kernel.recordAudit(actor, action, draftId, "新增关系 " + relationId + " " + expression);
     kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
     return kernel.jsonOk(resp);
   }
 
-  /** 确认命题裁定（T06 冻结）：全部提交 + 人工确认后生成 pRev，原命题集只读（L1）。 */
+  private record OperandSpec(String role, String kind, String id) {}
+
+  private record RelationRequest(
+      String pRev,
+      String kind,
+      String relationId,
+      List<OperandSpec> operands,
+      String exceptionReason,
+      String confirmationReason) {}
+
+  /** 新增关系请求体解析（v1.11）：字段/枚举/类型非法 → 422 INVALID_OPERAND；`pRev` 与活跃基准不符 → 409 BASE_CHANGED。 */
+  private static RelationRequest parseRelationRequest(JsonNode payload, WorkItem work, Draft draft) {
+    if (payload == null || !payload.isObject()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  null, null, "新增关系请求体应为 JSON 对象", "pRev/kind/operands")));
+    }
+    Set<String> known =
+        Set.of(
+            "pRev",
+            "basePRev",
+            "kind",
+            "operands",
+            "members",
+            "relationId",
+            "exceptionReason",
+            "confirmationReason");
+    Iterator<String> names = payload.fieldNames();
+    while (names.hasNext()) {
+      String field = names.next();
+      if (!known.contains(field)) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(new ErrorResponse.Detail(field, null, "未知的新增关系字段：" + field, "contract")));
+      }
+    }
+    JsonNode pRevNode = payload.get("pRev");
+    if (pRevNode == null || !pRevNode.isTextual() || pRevNode.asText().isBlank()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev", null, "新增关系须携带基准 pRev（当前活跃冻结版本）", "pRev")));
+    }
+    String pRev = pRevNode.asText().trim();
+    if (!Objects.equals(work.activePRev, pRev)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev",
+                  draft.id,
+                  "请求 pRev 与当前活跃 pRev 不一致，须在当前冻结基准上新增关系",
+                  work.activePRev)));
+    }
+    JsonNode kindNode = payload.get("kind");
+    if (kindNode == null
+        || !kindNode.isTextual()
+        || !Set.of("S", "A", "J", "M", "I").contains(kindNode.asText())) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(new ErrorResponse.Detail("kind", null, "关系类型只允许 S/A/J/M/I", "S|A|J|M|I")));
+    }
+    String kind = kindNode.asText();
+
+    boolean hasOperands = payload.has("operands");
+    boolean hasMembers = payload.has("members");
+    if (hasOperands && hasMembers) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "operands", null, "operands 与 members 只能二选一", "operands 或 members")));
+    }
+    List<OperandSpec> operands = new ArrayList<>();
+    if (hasOperands) {
+      JsonNode arr = payload.get("operands");
+      if (!arr.isArray() || arr.isEmpty()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "operands", null, "操作数列表应为非空数组", "operands[]")));
+      }
+      int index = 0;
+      for (JsonNode n : arr) {
+        index++;
+        if (!n.isObject()) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "operands[" + index + "]", null, "操作数应为对象", "role/kind/id")));
+        }
+        Set<String> allowed = Set.of("role", "kind", "id");
+        Iterator<String> fn = n.fieldNames();
+        while (fn.hasNext()) {
+          String f = fn.next();
+          if (!allowed.contains(f)) {
+            throw new ApiException(
+                "INVALID_OPERAND",
+                List.of(
+                    new ErrorResponse.Detail(
+                        "operands[" + index + "]." + f,
+                        null,
+                        "未知的操作数字段：" + f,
+                        "role/kind/id")));
+          }
+        }
+        String role =
+            n.hasNonNull("role") && n.get("role").isTextual() ? n.get("role").asText() : null;
+        if (role == null || !Set.of("SOURCE", "TARGET", "MEMBER").contains(role)) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "operands[" + index + "].role",
+                      null,
+                      "操作数角色只允许 SOURCE/TARGET/MEMBER",
+                      "SOURCE|TARGET|MEMBER")));
+        }
+        String opKind =
+            n.hasNonNull("kind") && n.get("kind").isTextual() ? n.get("kind").asText() : null;
+        if (opKind == null || !Set.of("PROPOSITION", "RELATION").contains(opKind)) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "operands[" + index + "].kind",
+                      null,
+                      "操作数类型只允许 PROPOSITION/RELATION",
+                      "PROPOSITION|RELATION")));
+        }
+        String id =
+            n.hasNonNull("id") && n.get("id").isTextual() ? n.get("id").asText().trim() : "";
+        if (id.isBlank() || id.length() > 64) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "operands[" + index + "].id",
+                      null,
+                      "操作数应为非空稳定标识（≤64 字符）",
+                      "elementId/relationId")));
+        }
+        operands.add(new OperandSpec(role, opKind, id));
+      }
+    } else if (hasMembers) {
+      if (!"J".equals(kind) && !"I".equals(kind)) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "members", null, "members 简写仅适用于 J/I（其余关系请用 operands）", "operands")));
+      }
+      JsonNode arr = payload.get("members");
+      if (!arr.isArray() || arr.isEmpty()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail("members", null, "成员列表应为非空数组", "members[]")));
+      }
+      int index = 0;
+      for (JsonNode n : arr) {
+        index++;
+        String opKind = "PROPOSITION";
+        String id = null;
+        if (n.isTextual()) {
+          id = n.asText().trim();
+        } else if (n.isObject()) {
+          if (n.hasNonNull("kind")) {
+            if (!n.get("kind").isTextual()
+                || !Set.of("PROPOSITION", "RELATION").contains(n.get("kind").asText())) {
+              throw new ApiException(
+                  "INVALID_OPERAND",
+                  List.of(
+                      new ErrorResponse.Detail(
+                          "members[" + index + "].kind",
+                          null,
+                          "成员类型只允许 PROPOSITION/RELATION",
+                          "PROPOSITION|RELATION")));
+            }
+            opKind = n.get("kind").asText();
+          }
+          id = n.hasNonNull("id") && n.get("id").isTextual() ? n.get("id").asText().trim() : null;
+        }
+        if (id == null || id.isBlank() || id.length() > 64) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "members[" + index + "]",
+                      null,
+                      "成员应为非空稳定标识（字符串或 {kind,id}）",
+                      "elementId/relationId")));
+        }
+        operands.add(new OperandSpec("MEMBER", opKind, id));
+      }
+    } else {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "operands", null, "缺少操作数 operands（J/I 可用 members 简写）", "operands[]")));
+    }
+
+    String relationId = optionalText(payload, "relationId", 64);
+    if (relationId != null) {
+      relationId = relationId.trim();
+      if (relationId.isBlank()) {
+        relationId = null;
+      }
+    }
+    String exceptionReason = optionalText(payload, "exceptionReason", 500);
+    String confirmationReason = optionalText(payload, "confirmationReason", 500);
+    return new RelationRequest(pRev, kind, relationId, operands, exceptionReason, confirmationReason);
+  }
+
+  private static String optionalText(JsonNode payload, String field, int maxLength) {
+    if (!payload.has(field) || payload.get(field).isNull()) {
+      return null;
+    }
+    JsonNode n = payload.get(field);
+    if (!n.isTextual() || n.asText().length() > maxLength) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  field,
+                  null,
+                  field + " 应为不超过 " + maxLength + " 字符的字符串",
+                  "≤" + maxLength)));
+    }
+    return n.asText();
+  }
+
+  /**
+   * 工作项与命题绑定一致性（v1.11 / issue #12）：taskId/docId/dRev/gRev 须一致；
+   * 权威 docId 只取 WorkItem.docId（不以 workId 或 dRev 替代）。
+   */
+  private void requirePropositionBinding(WorkItem work, PropositionBinding binding, String subject) {
+    if (binding == null) {
+      throw kernel.rejectStage(
+          work,
+          subject + "所需的命题工作区已绑定（统一切割版与命题草稿已接入）",
+          "待统一切割版与命题草稿接入后再执行");
+    }
+    boolean consistent =
+        Objects.equals(work.id, binding.workId)
+            && Objects.equals(work.taskId, binding.taskId)
+            && work.docId != null
+            && !work.docId.isBlank()
+            && Objects.equals(work.docId, binding.docId)
+            && Objects.equals(work.dRev, binding.dRev)
+            && Objects.equals(work.gRev, binding.gRev);
+    if (!consistent) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "docId",
+                  work.id,
+                  "命题绑定与工作项的 taskId/docId/dRev/gRev 不一致（docId 须为 WorkItem.docId）",
+                  work.docId)));
+    }
+  }
+
+  /** 以 findFrozenVersion(workId, activePRev) 精确读取当前 ACTIVE 冻结快照；缺失/非 ACTIVE/版本不符一律拒绝。 */
+  private PropositionWorkspace.FrozenVersion requireActiveFrozenVersion(
+      WorkItem work, PropositionBinding binding) {
+    PropositionWorkspace workspace =
+        PropositionBridge.workspace(
+            binding, work.state, work.activePRev, emptyPrerequisites(), Clock.systemUTC());
+    PropositionWorkspace.FrozenVersion frozen =
+        workspace.findFrozenVersion(work.id, work.activePRev).orElse(null);
+    boolean valid =
+        frozen != null
+            && "ACTIVE".equals(frozen.status())
+            && Objects.equals(work.activePRev, frozen.pRev())
+            && Objects.equals(work.dRev, frozen.dRev())
+            && Objects.equals(work.gRev, frozen.gRev());
+    if (!valid) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev",
+                  work.id,
+                  "当前活跃 pRev 无对应 ACTIVE 冻结命题快照（或文书/指南版本不一致），不得回退其他版本继续新增关系",
+                  work.activePRev)));
+    }
+    return frozen;
+  }
+
+  private static PropositionWorkspace.Prerequisites emptyPrerequisites() {
+    return new PropositionWorkspace.Prerequisites(
+        0, 0, 0, null, "", List.of(), List.of(), Set.of(), false, true, 0.0, Set.of(), true);
+  }
+
+  private static RelationValidator.Relation toValidatorRelation(
+      StoredRelation stored, RelationValidator.Scope scope) {
+    List<RelationValidator.Operand> ops = new ArrayList<>();
+    for (StoredRelation.Operand o : stored.operands) {
+      ops.add(
+          new RelationValidator.Operand(
+              RelationValidator.Role.valueOf(o.role()),
+              RelationValidator.OperandKind.valueOf(o.kind()),
+              o.id(),
+              o.ordinal()));
+    }
+    return new RelationValidator.Relation(
+        stored.relationId,
+        scope,
+        RelationValidator.RelationKind.valueOf(stored.kind),
+        ops,
+        stored.exceptionReason);
+  }
+
+  /** 领域拒绝 → 平台错误码（INVALID_OPERAND / VALIDATION_FAILED）与操作数定位 details。 */
+  private static ApiException relationRejected(RelationValidator.Rejected rejected) {
+    List<ErrorResponse.Detail> details = new ArrayList<>();
+    if (rejected.operand() != null) {
+      details.add(
+          new ErrorResponse.Detail(
+              "operands[" + rejected.operand().ordinal() + "]",
+              rejected.operand().id(),
+              rejected.message(),
+              rejected.relationId()));
+    } else {
+      details.add(
+          new ErrorResponse.Detail("relation", rejected.relationId(), rejected.message(), null));
+    }
+    if (!rejected.path().isEmpty()) {
+      details.add(
+          new ErrorResponse.Detail(
+              "path",
+              rejected.relationId(),
+              "引用路径：" + String.join(" → ", rejected.path()),
+              null));
+    }
+    if (!rejected.direct().isEmpty()) {
+      details.add(
+          new ErrorResponse.Detail(
+              "directDependents",
+              rejected.relationId(),
+              "直接引用者：" + rejected.direct(),
+              null));
+    }
+    if (!rejected.transitive().isEmpty()) {
+      details.add(
+          new ErrorResponse.Detail(
+              "transitiveDependents",
+              rejected.relationId(),
+              "传递引用者：" + rejected.transitive(),
+              null));
+    }
+    String code =
+        rejected.errorCode() == RelationValidator.ErrorCode.INVALID_OPERAND
+            ? "INVALID_OPERAND"
+            : "VALIDATION_FAILED";
+    return new ApiException(code, details, rejected.message());
+  }
+
+  private static String nextRelationId(Draft draft) {
+    int max = 0;
+    for (StoredRelation relation : draft.relations) {
+      String id = relation.relationId;
+      if (id != null && id.startsWith("R-") && id.length() > 2) {
+        try {
+          max = Math.max(max, Integer.parseInt(id.substring(2)));
+        } catch (NumberFormatException ignored) {
+          // 非数字序号不参与自增
+        }
+      }
+    }
+    return String.format("R-%02d", max + 1);
+  }
+
+  /**
+   * 按稳定结构生成表达式（P-03，v1.11）：命题用显示序号 pN、内层关系展开为其已存表达式；
+   * J/I 成员按显示序号升序（关系引用排后），S/A/M 保留角色方向。
+   */
+  private static String buildExpression(
+      String kind,
+      List<OperandSpec> operands,
+      Map<String, Integer> displayNos,
+      Map<String, String> expressions) {
+    List<OperandSpec> ordered = new ArrayList<>(operands);
+    if ("J".equals(kind) || "I".equals(kind)) {
+      ordered.sort(
+          (a, b) -> {
+            boolean aProp = "PROPOSITION".equals(a.kind());
+            boolean bProp = "PROPOSITION".equals(b.kind());
+            if (aProp && bProp) {
+              return Integer.compare(
+                  displayNos.getOrDefault(a.id(), Integer.MAX_VALUE),
+                  displayNos.getOrDefault(b.id(), Integer.MAX_VALUE));
+            }
+            if (aProp != bProp) {
+              return aProp ? -1 : 1;
+            }
+            return a.id().compareTo(b.id());
+          });
+    }
+    List<String> parts = new ArrayList<>();
+    for (OperandSpec op : ordered) {
+      if ("PROPOSITION".equals(op.kind())) {
+        Integer no = displayNos.get(op.id());
+        parts.add(no == null ? op.id() : "p" + no);
+      } else {
+        parts.add(expressions.getOrDefault(op.id(), op.id()));
+      }
+    }
+    return kind + "(" + String.join(", ", parts) + ")";
+  }
+
+  /**
+   * 确认命题裁定（T06 冻结，v1.11 / issue #12）：全部提交 + 人工确认后，同一事务内以命题域
+   * {@code freezeForPlatform} 生成 pRev 与冻结快照（平台不再自行生成 pRev），原命题集只读（L1）。
+   */
   @PostMapping("/works/{workId}/freeze")
   public ResponseEntity<?> freeze(
       @PathVariable String workId,
@@ -190,11 +752,40 @@ public class PlatformCommandController {
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
 
+    // ---- v1.11（issue #12）：命题域真实冻结，pRev 只取 FreezeOutcome.result().pRev() ----
+    PropositionBinding binding = kernel.propositionBinding(workId);
+    requirePropositionBinding(work, binding, "命题冻结");
+    String currentDigest = kernel.submissionDigest(work);
+    PropositionWorkspace.Prerequisites prerequisites = kernel.propositionPrerequisites(work);
+    PropositionWorkspace.FreezePayload freezePayload =
+        freezePayload(payload, binding, currentDigest);
+    PropositionWorkspace.FreezeCommand freezeCommand =
+        new PropositionWorkspace.FreezeCommand(idemKey, binding.revision, freezePayload);
+    PropositionWorkspace workspace =
+        PropositionBridge.workspace(
+            binding, work.state, work.activePRev, prerequisites, Clock.systemUTC());
+    PropositionWorkspace.FreezeOutcome outcome;
+    try {
+      outcome =
+          workspace.freezeForPlatform(
+              new PropositionWorkspace.Actor(actor.id(), actor.roles()),
+              freezeCommand,
+              prerequisites);
+    } catch (PropositionViolation ex) {
+      // 领域拒绝原码映射；此时工作项、绑定、回执、迁移与审计均未写入
+      throw PropositionBridge.toApiException(ex);
+    }
+
+    // 命题域全部校验通过：同一事务提交领域状态、活跃 pRev 指针、迁移与审计
+    PropositionBridge.applySnapshot(binding, workspace.snapshot());
+    String newPRev = outcome.result().pRev();
     String from = work.state;
-    // 每次成功冻结生成新的稳定 pRev（sequence 单调递增），不得复用 T09 归档的旧 pRev（FR-F5-11、设计 §3.7.3）
-    String newPRev = nextFreezePRev(work);
     work.activePRev = newPRev;
-    work.state = "PENDING_RELATION_ANNOTATION";
+    work.state = outcome.result().state();
+    work.pRevSequence = outcome.version().sequence();
+    if (!work.pRevHistory.contains(newPRev)) {
+      work.pRevHistory.add(newPRev);
+    }
     // 关系轮在新 pRev 上重新归集有效关系提交（旧 pRev 的提交保留为历史）
     work.relationSubmitters.clear();
     work.relationSubmissionDrafts.clear();
@@ -209,8 +800,10 @@ public class PlatformCommandController {
     resp.put("workId", work.id);
     resp.put("route", action);
     resp.put("state", work.state);
-    resp.put("pRev", work.activePRev);
-    resp.put("pRevSequence", work.pRevSequence);
+    resp.put("pRev", newPRev);
+    resp.put("pRevSequence", outcome.version().sequence());
+    resp.put("frozenAt", outcome.version().frozenAt());
+    resp.put("decisionId", outcome.version().decisionId());
     resp.put("revision", work.revision);
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
@@ -218,17 +811,41 @@ public class PlatformCommandController {
   }
 
   /**
-   * 生成新的冻结版本标识（v1.6 / NC-29）：每次冻结 sequence 递增；跳过已归档或历史出现过的 pRev，
-   * 保证 T09 解冻后重新冻结不复用旧基准。
+   * 冻结确认请求 → 命题域 FreezePayload（v1.11）：confirm/confirmed 二次确认（FZ-11）；
+   * 省略 submissionDigest 视为确认事务中当前提交集合（FZ-10 仍与当前集合摘要比对）；
+   * 省略 reason/guideClauses 时以已保存的裁定依据（decisionDraft）为准（FZ-09）。
    */
-  private static String nextFreezePRev(WorkItem work) {
-    String candidate;
-    do {
-      work.pRevSequence++;
-      candidate = String.format("P-%02d", work.pRevSequence + 2);
-    } while (candidate.equals(work.archivedPRev) || work.pRevHistory.contains(candidate));
-    work.pRevHistory.add(candidate);
-    return candidate;
+  private static PropositionWorkspace.FreezePayload freezePayload(
+      JsonNode payload, PropositionBinding binding, String currentDigest) {
+    boolean confirmed = false;
+    String digest = currentDigest;
+    boolean carriesBasis = false;
+    String reason = null;
+    List<String> clauses = List.of();
+    if (payload != null && payload.isObject()) {
+      JsonNode confirmNode = payload.has("confirm") ? payload.get("confirm") : payload.get("confirmed");
+      confirmed = confirmNode != null && confirmNode.isBoolean() && confirmNode.asBoolean();
+      if (payload.hasNonNull("submissionDigest")) {
+        digest = payload.get("submissionDigest").asText();
+      }
+      if (payload.has("reason") || payload.has("guideClauses")) {
+        carriesBasis = true;
+        reason = payload.hasNonNull("reason") ? payload.get("reason").asText() : null;
+        List<String> parsed = new ArrayList<>();
+        JsonNode gc = payload.get("guideClauses");
+        if (gc != null && gc.isArray()) {
+          for (JsonNode n : gc) {
+            parsed.add(n.asText());
+          }
+        }
+        clauses = parsed;
+      }
+    }
+    if (!carriesBasis && binding.decisionDraft != null) {
+      reason = binding.decisionDraft.reason();
+      clauses = binding.decisionDraft.guideClauses();
+    }
+    return new PropositionWorkspace.FreezePayload(confirmed, digest, reason, clauses);
   }
 
   /** 确认关系定稿（T08）：全部关系提交 + 人工确认与复核后写 rRev 与 FinalSnapshot，关系集只读（L2）。 */

@@ -62,11 +62,11 @@
 
 | 域 | 状态 |
 |---|---|
-| `platform/` | **已签收**（丙 修源 2026-12-19，issue #2）：v1 签收；P-02、P-05 已确认；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可；v1.7 复核通过；v1.8 复核发现 4 项实现边界 → v1.9 修订；丙 2026-12-20 复核 v1.9（评论 7884605884）：原 v1.8 意见已验证闭环，新提 3 项实现边界（任务级可见性仍读发布配置、裁定阶段追加人员补交写 T05/T07 自环、被拒写快照/审计 before 兼任标记缺失）；**v1.10（甲 2026-12-20）修订并实现：发布后任务可见性按当前有效工作项分配派生（rounds 保留快照、works[].currentAssignments）、裁定阶段新增人员置 PENDING_RECHECK 且补交不写自环、只读分配查询不得写空集合、轮次兼任标记保存并进入审计 before/after（platform 77 条全绿，root 248），待丙复核**；T06 接入命题域真实冻结结果（PR #9 `freezeForPlatform`/`findFrozenVersion`）与关系内容/图版本事务按 issue #12 推进 |
+| `platform/` | **已签收**（丙 修源 2026-12-19，issue #2）：v1 签收；P-02、P-05 已确认；v1.1~v1.3 复核通过；v1.4/v1.5 复核认可；v1.6 复核认可；v1.7 复核通过；v1.8 复核发现 4 项实现边界 → v1.9 修订；丙 2026-12-20 复核 v1.9（评论 7884605884）：原 v1.8 意见已验证闭环，新提 3 项实现边界（任务级可见性仍读发布配置、裁定阶段追加人员补交写 T05/T07 自环、被拒写快照/审计 before 兼任标记缺失）；**v1.10（甲 2026-12-20）修订并实现：发布后任务可见性按当前有效工作项分配派生（rounds 保留快照、works[].currentAssignments）、裁定阶段新增人员置 PENDING_RECHECK 且补交不写自环、只读分配查询不得写空集合、轮次兼任标记保存并进入审计 before/after（platform 77 条全绿，root 248），待丙复核**；**v1.11（甲 2026-12-20，issue #12 平台接线）已完成并推 main：T06 调 `freezeForPlatform` 真实冻结（pRev 只取真实结果、FrozenVersion 落盘）、新增关系经 `findFrozenVersion` + `RelationValidator.validateCreate` 校验并同事务落内容/表达式/graphRevision+1/graphDirty、新增 GET 草稿回读；NC-50~54 共 54 条，platform 86 条全绿（root 257），待丙复核** |
 | `input/` | **已签收**（丁 王贵晨 2026-12-19，issue #2）：v1.2 签收；v1.3 经丁确认并合并（PR #4 `0819b48`）；**甲复核合并 PR #10（`a993f8d`，README 同步 + m=0 文案统一）与 PR #13（`a90b406`，GuideParser/DocumentExtractor/CutRevisionEditor + InputCapabilitiesTest 11 条），input 37/37 全绿** |
 | `proposition/` | **已认领 + v1.2 甲复核通过**（丙 修源 2026-12-19 认领；v1.1 Q-05 经甲复核合并 PR #3 `c1b59e6`；**v1.2（issue #7 关系确定性配对与严格多数平票）经甲复核签收并合并 PR #8 `b101ca8`；PR #9（报告组装 + `freezeForPlatform`/`findFrozenVersion`，样例 excluded=2 修正）复核合并 `75a527e`；proposition 44/44 全绿**） |
 | `relation-render/` | **已签收**（乙 徐凡 2026-12-19，issue #2）：v1 签收；**甲复核合并 PR #11 `887ac89`（F6 关系文法/引用校验/嵌套深度 + 87 条测试，relation-render 87/87 全绿）；NC-R-11「六层合法保存」样例待丁在契约中澄清（当前模板合法最长 5 层，算法与提示保留）** |
 
-**四域签收回执已齐（4/4，2026-12-19）；platform v1.10 已推 main（可见性/裁定阶段补交/只读查询/审计前值 3 项修订，platform 77 条全绿），待丙复核；proposition v1.2 复核通过并合并 PR #8/#9（44 条）、input 合并 PR #10/#13（37 条）、relation-render F6 PR #11 合并（87 条）**：四域归各自 owner 独占，进入各域契约测试与实现阶段（**当前 main 248 条全绿 = core 3 + input 37 + proposition 44 + relation-render 87 + platform 77**）。
+**四域签收回执已齐（4/4，2026-12-19）；platform v1.10（可见性/裁定阶段补交/只读查询/审计前值 3 项修订，77 条全绿）与 v1.11（issue #12 T06 真实冻结与 F6 关系校验/内容/图版本接线，86 条全绿）已推 main，待丙复核；proposition v1.2 复核通过并合并 PR #8/#9（44 条）、input 合并 PR #10/#13（37 条）、relation-render F6 PR #11 合并（87 条）**：四域归各自 owner 独占，进入各域契约测试与实现阶段（**当前 main 257 条全绿 = core 3 + input 37 + proposition 44 + relation-render 87 + platform 86**）。
 
 一句话记法：**签收 = 「这版我认，按它验收，有问题我改我负责」，不是「我看过了」。**

@@ -62,6 +62,8 @@ class PlatformReopenFlowTest {
     work.assigned("PROPOSITION_ANNOTATOR").add("u_p1");
     work.assigned("PROPOSITION_ANNOTATOR").add("u_p2");
     store.putWork(work);
+    // v1.11：w_flow 已有活跃 pRev P-03 → 绑定命题工作区并预置 P-03 冻结历史（重冻结生成新 pRev）
+    PropositionTestSupport.attach(store, work);
   }
 
   @Test
@@ -256,18 +258,31 @@ class PlatformReopenFlowTest {
                 post("/api/v1/annotation/works/w_flow/freeze")
                     .header("X-Actor-Id", "u_prop")
                     .header("Idempotency-Key", "k-ref-freeze")
-                    .header("If-Match", work.etag()))
+                    .header("If-Match", work.etag())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"confirm\":true}"))
             .andExpect(status().isOk())
             .andReturn();
     JsonNode freezeBody =
         mapper.readTree(refrozen.getResponse().getContentAsString(StandardCharsets.UTF_8));
     String newPRev = freezeBody.path("pRev").asText();
-    assertEquals("P-04", newPRev, "重新冻结应生成新 pRev（不复用旧 P-03）");
+    assertEquals("P-03", work.archivedPRev, "归档基准保持为旧 P-03");
+    assertTrue(newPRev.startsWith("pRev-"), "重新冻结应返回命题域真实冻结 pRev：" + newPRev);
+    assertTrue(!"P-03".equals(newPRev), "重新冻结不得复用被归档的旧 pRev");
     assertEquals(2, work.pRevSequence, "冻结序号应递增");
+    assertEquals(2, freezeBody.path("pRevSequence").asInt());
     assertEquals(newPRev, work.activePRev, "活跃 pRev 指向新版本");
-    assertEquals("P-03", work.archivedPRev, "旧 pRev 继续保留为历史");
     assertEquals("PENDING_RELATION_ANNOTATION", work.state);
     assertEquals(0, work.submittedRelation, "新一轮关系轮按新 pRev 重新归集提交");
     assertTrue(work.relationSubmitters.isEmpty());
+    cn.edu.nju.legalargument.platform.kernel.PropositionBinding binding =
+        store.propositionBinding("w_flow");
+    assertNotNull(binding, "命题绑定应存在");
+    assertTrue(
+        binding.versions.stream().anyMatch(v -> v.pRev().equals("P-03") && "SUPERSEDED".equals(v.status())),
+        "旧 P-03 应保留为历史且状态 SUPERSEDED");
+    assertTrue(
+        binding.versions.stream().anyMatch(v -> v.pRev().equals(newPRev) && "ACTIVE".equals(v.status())),
+        "新 pRev 应为 ACTIVE 冻结快照");
   }
 }

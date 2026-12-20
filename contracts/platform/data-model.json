@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.10",
+  "contractVersion": "v1.11",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -115,7 +115,7 @@
       "name": "RelationDraft / DraftChange",
       "key": "draftId / (draftId, seq)",
       "ownerDomain": "relation-render",
-      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）",
+      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）；v1.11：草稿持久化关系内容 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）与图示修订字段 graphRevision / graphDirty（新增关系成功 graphRevision+1 且 graphDirty=true，P-01）；仅所有者可经 GET /works/{w}/drafts/{d} 回读",
       "sources": [
         "设计表 6-2",
         "设计 §6.1.2"
@@ -128,6 +128,19 @@
       "fieldsSummary": "关系快照固定引用同工作项 pRev；保存类型、序号、签名与表达式；提交及定稿快照在 (版本, signature) 去重，布局另表",
       "sources": [
         "设计表 6-2"
+      ]
+    },
+    {
+      "name": "PropositionBinding / FrozenVersion",
+      "key": "workId / (workId, pRev)",
+      "ownerDomain": "platform（绑定与事务）/ proposition（冻结版本与校验）",
+      "fieldsSummary": "v1.11（issue #12）：平台侧命题工作区绑定（PropositionBinding）按 workId 持有 taskId、docId、dRev、gRev、cRev、文书说理范围原文、统一切割版单元、启用的标签编码、当前命题要素草稿、命题裁定依据 decisionDraft（reason/guideClauses）、冻结历史 FrozenVersion[]、冻结幂等回执与命题域修订号；docId 取自 WorkItem.docId（不以 workId 或 dRev 替代）。冻结（T06）在事务内调用命题域 freezeForPlatform，落盘返回的不可变 FrozenVersion（pRev、sequence、status ACTIVE|SUPERSEDED、frozenAt、adjudicatorId、participantIds、sourceSubmissionIds、decisionId、reason、guideClauses、elements、labelCounts、unmatchedRate、schemaVersion）并以 result().pRev() 作为唯一 activePRev；关系轮以 findFrozenVersion(workId, activePRev) 精确读取当前 ACTIVE 快照（旧版本保留历史），关系校验 Scope 取 (WorkItem.docId, activePRev)",
+      "sources": [
+        "设计表 6-2",
+        "设计 §3.7.3",
+        "contracts/proposition/versioning.json pRevRecord",
+        "contracts/proposition/adjudication-and-freeze.json",
+        "issue #12"
       ]
     },
     {
@@ -300,6 +313,12 @@
       "id": "INV-15",
       "ownerDomain": "platform",
       "text": "（v1.10）发布后任务可见性由创建者与当前有效工作项分配派生（DRAFT 按草稿配置）；rounds 仅作发布配置快照，works[].currentAssignments 展示逐案现行人员；移出分配者立即失去工作项与任务可见性。权限/门禁读取不得创建空分配集合（被拒请求快照不变）。每轮兼任标记随当前配置保存，人员变更审计 before/after 记录真实前后值。已进入待命题裁定/待关系裁定后追加人员并补交只改集合/计数并置 PENDING_RECHECK，不得写 T05/T07 自环迁移。"
+    }
+,
+    {
+      "id": "INV-16",
+      "ownerDomain": "platform",
+      "text": "（v1.11）T06 冻结的 pRev 唯一来源为命题域 freezeForPlatform 的 FreezeOutcome.result().pRev()，平台不得自行生成或复用 pRev；冻结快照（FrozenVersion）按 (workId, pRev) 持久化且不可改写，活跃指针 activePRev 至多一个，旧版本保留为历史。新增关系（F6）只在当前 ACTIVE 冻结快照上校验与写入：Scope = (WorkItem.docId, activePRev)，docId 取 WorkItem.docId 并核验与绑定及 dRev 一致；经 RelationValidator.validateCreate 通过并完成人工确认（需确认告警须附 confirmationReason）后才在同一事务写入关系内容、draftRevision+1、graphRevision+1、graphDirty=true、回执与审计；Rejected/Pending/需确认未确认一律零写入（FR-F6-03/04/08、FR-F5-11、P-01、设计表 4-4）。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

@@ -23,6 +23,9 @@ public class PlatformStore {
   private final Map<String, WorkItem> works = new ConcurrentHashMap<>();
   private final Map<String, Task> tasks = new ConcurrentHashMap<>();
   private final Map<String, Draft> drafts = new ConcurrentHashMap<>();
+  /** 命题工作区绑定（v1.11 / issue #12）：workId → 绑定（冻结前提与冻结快照）。 */
+  private final Map<String, PropositionBinding> propositionBindings = new ConcurrentHashMap<>();
+
   private final Map<String, Release> releases = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
@@ -35,6 +38,7 @@ public class PlatformStore {
     works.clear();
     tasks.clear();
     drafts.clear();
+    propositionBindings.clear();
     releases.clear();
     receipts.clear();
     reopenRequests.clear();
@@ -85,6 +89,14 @@ public class PlatformStore {
 
   public Map<String, Draft> drafts() {
     return drafts;
+  }
+
+  public void putPropositionBinding(PropositionBinding binding) {
+    propositionBindings.put(binding.workId, binding);
+  }
+
+  public PropositionBinding propositionBinding(String workId) {
+    return workId == null ? null : propositionBindings.get(workId);
   }
 
   public void putRelease(Release release) {
@@ -213,7 +225,15 @@ public class PlatformStore {
                     + "|"
                     + (d.content == null ? "" : d.content)
                     + "|"
-                    + d.boundPRev));
+                    + d.boundPRev
+                    + "|"
+                    + d.graphRevision
+                    + "|"
+                    + d.graphDirty
+                    + "|"
+                    + d.relations.stream().map(StoredRelation::signature).toList()));
+    Map<String, String> bindingSig = new TreeMap<>();
+    propositionBindings.forEach((id, b) -> bindingSig.put(id, b.signature()));
     Map<String, String> reopenSig = new TreeMap<>();
     reopenRequests.forEach(
         (id, r) ->
@@ -269,7 +289,8 @@ public class PlatformStore {
         taskSig,
         auditEvents.size(),
         transitions.size(),
-        receipts.size());
+        receipts.size(),
+        bindingSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -288,5 +309,6 @@ public class PlatformStore {
       Map<String, String> tasks,
       int audits,
       int transitions,
-      int receipts) {}
+      int receipts,
+      Map<String, String> propositionBindings) {}
 }

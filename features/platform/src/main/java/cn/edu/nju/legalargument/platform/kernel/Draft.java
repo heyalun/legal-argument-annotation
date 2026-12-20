@@ -1,5 +1,8 @@
 package cn.edu.nju.legalargument.platform.kernel;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** 个人草稿（命题轮或关系轮）；ETag 标识可写草稿的并发修订（设计 §6.6.1）。 */
 public class Draft {
 
@@ -21,6 +24,15 @@ public class Draft {
    * 命题草稿为 null。旧 pRev 绑定草稿不得在新基准写入或提交（NC-30~32）。
    */
   public String boundPRev;
+
+  /** 关系草稿已保存的关系内容（v1.11 / issue #12；只追加，按 seq 递增）。 */
+  public final List<StoredRelation> relations = new ArrayList<>();
+
+  /** 附图修订号（P-01）：每次成功新增关系在同一事务 +1，供客户端按 graphRevision 请求图示。 */
+  public long graphRevision;
+
+  /** 图示待刷新标记（P-01）：新增关系成功后置 true。 */
+  public boolean graphDirty;
 
   public Draft(String id, String workId, String ownerId, String kind, String operation) {
     this.id = id;

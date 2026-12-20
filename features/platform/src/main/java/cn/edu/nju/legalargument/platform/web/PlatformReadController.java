@@ -4,9 +4,11 @@ import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Release;
+import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -60,8 +62,69 @@ public class PlatformReadController {
     body.put("submittedProposition", kernel.effectiveSubmitted(work, true));
     body.put("requiredRelation", kernel.effectiveRequired(work, false));
     body.put("submittedRelation", kernel.effectiveSubmitted(work, false));
+    body.put("submissionDigest", kernel.submissionDigest(work));
+    body.put("pRevHistory", new ArrayList<>(work.pRevHistory));
     body.put("revision", work.revision);
     body.put("etag", work.etag());
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 读取个人草稿（v1.11；FR-F4-10、FR-F6-12、P-01）：仅所有者可见（他人与不存在同为 404 NOT_VISIBLE）。
+   * 返回草稿修订、绑定 pRev、图示待刷新状态与已保存关系内容（含表达式与告警）。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/drafts/{draftId}")
+  public ResponseEntity<?> getDraft(
+      @PathVariable String workId,
+      @PathVariable String draftId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("draftId", draft.id);
+    body.put("workId", draft.workId);
+    body.put("ownerId", draft.ownerId);
+    body.put("kind", draft.kind);
+    body.put("operation", draft.operation);
+    body.put("revision", draft.revision);
+    body.put("etag", draft.etag());
+    body.put("submitted", draft.submitted);
+    body.put("boundPRev", draft.boundPRev);
+    body.put("graphRevision", draft.graphRevision);
+    body.put("graphDirty", draft.graphDirty);
+    body.put("content", draft.content == null ? "" : draft.content);
+    List<Map<String, Object>> relations = new ArrayList<>();
+    for (StoredRelation relation : draft.relations) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("relationId", relation.relationId);
+      m.put("kind", relation.kind);
+      m.put("pRev", relation.pRev);
+      List<Map<String, Object>> operands = new ArrayList<>();
+      for (StoredRelation.Operand o : relation.operands) {
+        Map<String, Object> om = new LinkedHashMap<>();
+        om.put("role", o.role());
+        om.put("kind", o.kind());
+        om.put("id", o.id());
+        om.put("ordinal", o.ordinal());
+        operands.add(om);
+      }
+      m.put("operands", operands);
+      m.put("expression", relation.expression);
+      List<Map<String, Object>> warnings = new ArrayList<>();
+      for (StoredRelation.Warning w : relation.warnings) {
+        Map<String, Object> wm = new LinkedHashMap<>();
+        wm.put("code", w.code());
+        wm.put("message", w.message());
+        warnings.add(wm);
+      }
+      m.put("warnings", warnings);
+      m.put("exceptionReason", relation.exceptionReason);
+      m.put("confirmationReason", relation.confirmationReason);
+      m.put("seq", relation.seq);
+      relations.add(m);
+    }
+    body.put("relations", relations);
     return kernel.jsonOk(body);
   }
 

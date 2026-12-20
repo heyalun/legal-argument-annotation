@@ -1,0 +1,66 @@
+package cn.edu.nju.legalargument.platform.kernel;
+
+import cn.edu.nju.legalargument.platform.api.ApiException;
+import cn.edu.nju.legalargument.platform.api.ErrorResponse;
+import cn.edu.nju.legalargument.proposition.PropositionViolation;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 命题域 ↔ 平台桥接（v1.11 / issue #12）：按绑定事实重建领域工作区、在成功后提交领域状态、
+ * 把领域拒绝按平台错误外壳原码映射（不新增错误码）。
+ */
+public final class PropositionBridge {
+
+  private PropositionBridge() {}
+
+  /** 以平台绑定事实构造命题域工作区；冻结与快照读取均经此入口。 */
+  public static PropositionWorkspace workspace(
+      PropositionBinding binding,
+      String state,
+      String activePRev,
+      PropositionWorkspace.Prerequisites prerequisites,
+      Clock clock) {
+    PropositionWorkspace.Document document =
+        new PropositionWorkspace.Document(
+            binding.workId,
+            binding.taskId,
+            binding.dRev,
+            binding.gRev,
+            binding.cRev,
+            binding.text,
+            binding.cutUnits,
+            binding.enabledLabelCodes);
+    return new PropositionWorkspace(
+        document,
+        state,
+        activePRev,
+        binding.revision,
+        binding.draft,
+        prerequisites,
+        binding.decisionDraft,
+        binding.versions,
+        binding.receipts,
+        clock);
+  }
+
+  /** 事务提交：仅在命题域全部校验通过后由调用方写入绑定（失败不得调用）。 */
+  public static void applySnapshot(PropositionBinding binding, PropositionWorkspace.Snapshot snapshot) {
+    binding.draft = new ArrayList<>(snapshot.draft());
+    binding.decisionDraft = snapshot.decisionDraft();
+    binding.versions = new ArrayList<>(snapshot.versions());
+    binding.receipts = new ArrayList<>(snapshot.receipts());
+    binding.revision = snapshot.revision();
+  }
+
+  /** 领域拒绝 → 平台 ApiException：错误码原样保留，details 逐项转换。 */
+  public static ApiException toApiException(PropositionViolation violation) {
+    List<ErrorResponse.Detail> details = new ArrayList<>();
+    for (PropositionViolation.Detail d : violation.details()) {
+      details.add(new ErrorResponse.Detail(d.field(), d.objectId(), d.reason(), d.expected()));
+    }
+    return new ApiException(violation.code(), details, violation.getMessage());
+  }
+}

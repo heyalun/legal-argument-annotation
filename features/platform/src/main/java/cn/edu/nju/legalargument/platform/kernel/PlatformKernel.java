@@ -3,6 +3,7 @@ package cn.edu.nju.legalargument.platform.kernel;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -646,5 +647,57 @@ public class PlatformKernel {
   /** 发布任务时生成工作项入库（v1.8 / T01）。 */
   public void saveWork(WorkItem work) {
     store.putWork(work);
+  }
+
+  // ---------- 命题冻结与关系校验接线（v1.11 / issue #12） ----------
+
+  /** 绑定命题工作区（上游统一切割版、命题草稿与裁定依据接入后调用；测试可直接注入）。 */
+  public void bindProposition(PropositionBinding binding) {
+    store.putPropositionBinding(binding);
+  }
+
+  public PropositionBinding propositionBinding(String workId) {
+    return store.propositionBinding(workId);
+  }
+
+  /**
+   * 提交集合摘要（FZ-10）：按事务中当前已归集的命题提交者与提交草稿确定性计算；
+   * 提交集合或人员变化后摘要随之变化。客户端经 GET /works/{w} 读取并在冻结时携带。
+   */
+  public String submissionDigest(WorkItem work) {
+    java.util.TreeSet<String> parts = new java.util.TreeSet<>();
+    for (String id : work.propositionSubmitters) {
+      parts.add("submitter:" + id);
+    }
+    for (String id : work.propositionSubmissionDrafts) {
+      parts.add("draft:" + id);
+    }
+    return RequestHasher.hash("FREEZE_SUBMISSION_DIGEST", work.id, String.join("\n", parts));
+  }
+
+  /**
+   * 事务中当前有效分配与提交集合 → 命题域冻结前提（v1.11）：人数按有效分配归集，
+   * 关系轮标注员数与裁定者取当前有效分配；FZ-01/FZ-02/FZ-10 由命题域冻结再校验。
+   */
+  public PropositionWorkspace.Prerequisites propositionPrerequisites(WorkItem work) {
+    java.util.Set<String> propAnnotators = effectiveAssigned(work, PROPOSITION_ANNOTATOR_ROLE);
+    java.util.Set<String> relAnnotators = effectiveAssigned(work, RELATION_ANNOTATOR_ROLE);
+    java.util.Set<String> relAdjudicators = effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE);
+    String relationAdjudicatorId =
+        relAdjudicators.isEmpty() ? null : relAdjudicators.iterator().next();
+    return new PropositionWorkspace.Prerequisites(
+        effectiveSubmitted(work, true),
+        effectiveRequired(work, true),
+        relAnnotators.size(),
+        relationAdjudicatorId,
+        submissionDigest(work),
+        new ArrayList<>(propAnnotators),
+        new ArrayList<>(work.propositionSubmissionDrafts),
+        java.util.Set.of(),
+        false,
+        true,
+        0.0,
+        java.util.Set.of(),
+        true);
   }
 }

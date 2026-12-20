@@ -154,6 +154,10 @@ class PlatformPersonnelFlowTest {
             task.etag(),
             "{\"confirm\":true}");
     assertEquals(200, published.getResponse().getStatus(), raw(published));
+    // v1.11：发布生成的工作项绑定命题工作区（T06 真实冻结与关系校验需要）
+    for (String workId : store.task(taskId).workIds) {
+      PropositionTestSupport.attach(store, store.work(workId));
+    }
     return taskId;
   }
 
@@ -673,6 +677,10 @@ class PlatformPersonnelFlowTest {
             task.etag(),
             "{\"confirm\":true}");
     assertEquals(200, published.getResponse().getStatus(), raw(published));
+    // v1.11：发布生成的工作项绑定命题工作区（T06 真实冻结与关系校验需要）
+    for (String workId : store.task(taskId).workIds) {
+      PropositionTestSupport.attach(store, store.work(workId));
+    }
     return taskId;
   }
 
