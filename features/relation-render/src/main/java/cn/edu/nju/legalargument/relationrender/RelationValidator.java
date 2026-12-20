@@ -94,7 +94,7 @@ public final class RelationValidator {
   }
 
   /** 三色 DFS。灰色节点在当前路径上，黑色节点已按内层优先顺序输出。 */
-  private static Result traverse(Map<String, Relation> graph, List<Relation> order) {
+  static Result traverse(Map<String, Relation> graph, List<Relation> order) {
     record Frame(Relation relation, Iterator<Operand> remaining) {
       Frame(Relation relation) {
         this(relation, relation.operands().iterator());
@@ -141,7 +141,7 @@ public final class RelationValidator {
     return traverse(graph, new ArrayList<>());
   }
 
-  private static boolean blank(String value) {
+  static boolean blank(String value) {
     return value == null || value.codePoints().allMatch(c ->
         Character.isWhitespace(c) || Character.isSpaceChar(c));
   }
@@ -170,7 +170,7 @@ public final class RelationValidator {
     return type == Category.SF || type == Category.SM;
   }
 
-  private static boolean group(RelationKind kind) {
+  static boolean group(RelationKind kind) {
     return kind == RelationKind.J || kind == RelationKind.I;
   }
 
