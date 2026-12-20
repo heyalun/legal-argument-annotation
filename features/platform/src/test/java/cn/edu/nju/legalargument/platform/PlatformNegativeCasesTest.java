@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.12 共 58 条，含 NC-17~19 切割放行、
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.13 共 63 条，含 NC-17~19 切割放行、
  * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
  * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进、NC-34~40 任务配置草稿与发布 T01
  * （缺项 422、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成每案工作项、同键重放）、
@@ -36,7 +36,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * （FZ-10 摘要不符 409 BASE_CHANGED、FZ-09 裁定依据不一致 422、FZ-11 未二次确认 422）、
  * NC-53 合法新增关系 S(p1,p2) 持久化内容/表达式/图版本并回读、NC-54 非法端点 422 INVALID_OPERAND 零写入、
  * NC-55/56 冻结省略/null 提交集合摘要 → 422 INVALID_OPERAND（FZ-10，不得补默认值）、
- * NC-57/58 全文无 IS 未显式确认（省略/false）→ 422 VALIDATION_FAILED（FZ-12））。
+ * NC-57/58 全文无 IS 未显式确认（省略/false）→ 422 VALIDATION_FAILED（FZ-12）、
+ * NC-59/60 角色被撤销后读取原工作项 → 404 NOT_VISIBLE（有效分配可见性，不泄露存在性）、
+ * NC-61 裁定阶段同人补交 → 置 PENDING_RECHECK 且不重复计数/不写自环、NC-62 冻结清除命题轮子标记、
+ * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空））。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -64,7 +67,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(58, cases.size(), "contracts/platform/negative-cases.json 应含 58 条用例（v1.12）");
+    assertEquals(63, cases.size(), "contracts/platform/negative-cases.json 应含 63 条用例（v1.13）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -92,6 +95,8 @@ class PlatformNegativeCasesTest {
       case "PUBLISH_REPLAY" -> assertPublishReplay(p, status, raw);
       case "FREEZE" -> assertFreeze(p, expect, status, body, raw);
       case "RELATION_ADD" -> assertRelationAdd(c, p, expect, status, body, raw);
+      case "RECHECK_RESUBMIT" -> assertRecheckResubmit(c, p, expect, status, body, raw);
+      case "FINALIZE_FLAGS" -> assertFinalizeFlags(p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
   }
@@ -176,6 +181,73 @@ class PlatformNegativeCasesTest {
                     e.action().equals(expect.path("audit").asText())
                         && e.objectId().equals(p.workId())),
         "应写入 FREEZE_PROPOSITION 强制审计");
+    if (expect.has("subFlags")) {
+      // v1.13（issue #15 意见 4 / NC-62）：冻结成功进入关系轮后清除已结束的命题轮子标记
+      assertEquals(expect.get("subFlags").size(), body.path("subFlags").size(), "冻结响应 subFlags 应与新状态一致：" + raw);
+      assertEquals(expect.get("subFlags").size(), work.subFlags.size(), "冻结成功后不得保留命题轮已结束子标记：" + work.subFlags);
+      for (JsonNode f : expect.get("subFlags")) {
+        assertTrue(work.subFlags.contains(f.asText()), "新状态适用的子标记应保留：" + f.asText());
+      }
+    }
+  }
+
+  /** NC-61（v1.13 / issue #15 意见 3）：裁定阶段同人补交置 PENDING_RECHECK，不重复计数、不写自环迁移。 */
+  private void assertRecheckResubmit(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(expect.path("submitted").asInt(), body.path("submitted").asInt(), "同人补交不得重复计数：" + raw);
+    assertEquals(expect.path("required").asInt(), body.path("required").asInt(), raw);
+    for (JsonNode f : expect.path("subFlags")) {
+      assertTrue(
+          body.path("subFlags").toString().contains("\"" + f.asText() + "\""),
+          "响应应含子标记 " + f.asText() + "：" + raw);
+    }
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state, "裁定阶段补交不得改变主状态");
+    assertEquals(expect.path("submitted").asInt(), work.submittedProposition, "提交人数不得重复累计");
+    for (JsonNode f : expect.path("subFlags")) {
+      assertTrue(work.subFlags.contains(f.asText()), "工作项应置子标记 " + f.asText() + "：" + work.subFlags);
+    }
+    String noTransition = expect.path("noTransition").asText();
+    assertFalse(
+        store.transitions().stream().anyMatch(t -> t.transitionId().equals(noTransition)),
+        "裁定阶段补交不得写入 " + noTransition);
+    assertFalse(
+        store.transitions().stream().anyMatch(t -> t.fromState() != null && t.fromState().equals(t.toState())),
+        "状态迁移不得自环：" + store.transitions());
+    String draftId = c.path("when").path("body").path("draftId").asText();
+    Draft draft = store.draft(draftId);
+    assertNotNull(draft, "补交草稿应存在");
+    assertTrue(draft.submitted, "补交草稿应标记已提交（保留提交历史）：" + draftId);
+    assertTrue(work.propositionSubmissionDrafts.contains(draftId), "提交草稿历史应保留新草稿：" + work.propositionSubmissionDrafts);
+  }
+
+  /** NC-63（v1.13 / issue #15 意见 4）：定稿（T08 → FINALIZED）清除已结束轮次子标记，FINALIZED 不保留子标记。 */
+  private void assertFinalizeFlags(
+      ContractCaseSupport.Prepared p, JsonNode expect, int status, JsonNode body, String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(expect.path("rRev").asText(), body.path("rRev").asText(), raw);
+    assertEquals(expect.path("subFlags").size(), body.path("subFlags").size(), "定稿响应 subFlags 应为空：" + raw);
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals("FINALIZED", work.state, "定稿后主状态应为 FINALIZED");
+    assertEquals(expect.path("rRev").asText(), work.rRev, "定稿应写入 rRev");
+    assertTrue(work.subFlags.isEmpty(), "FINALIZED 不得保留已结束轮次子标记：" + work.subFlags);
+    String transition = expect.path("transition").asText();
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(t -> t.transitionId().equals(transition) && "FINALIZED".equals(t.toState())),
+        "应写入 " + transition + " 状态变更版本记录");
   }
 
   /** NC-40：发布同键同摘要重放返回原成功回执，不重复生成工作项、T01 迁移或审计。 */

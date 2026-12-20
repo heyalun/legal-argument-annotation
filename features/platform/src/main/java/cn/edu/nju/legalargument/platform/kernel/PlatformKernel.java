@@ -72,10 +72,27 @@ public class PlatformKernel {
   /** 工作项不可见或不存在统一 404 NOT_VISIBLE（FR-F14-05，不区分不存在与无权）。 */
   public WorkItem visibleWork(Actor actor, String workId) {
     WorkItem work = store.work(workId);
-    if (work == null || !work.visibleTo(actor)) {
+    if (work == null || !effectivelyVisibleTo(actor, work)) {
       throw new ApiException("NOT_VISIBLE");
     }
     return work;
+  }
+
+  /**
+   * 有效可见性（v1.13 / issue #15 意见 2）：被分配到本工作项某一角色，且当前仍持有该角色
+   * （已分配 ∩ 已注册主体且持对应角色）。角色被撤销后不再可见，与 {@link #effectiveAssigned} 同口径；
+   * 只读判断，不写任何分配集合。
+   */
+  public boolean effectivelyVisibleTo(Actor actor, WorkItem work) {
+    if (actor == null || work == null) {
+      return false;
+    }
+    for (String role : actor.roles()) {
+      if (work.hasAssignment(role, actor.id())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -84,6 +101,7 @@ public class PlatformKernel {
    * <p>v1.10（按丙 2026-12-20 复核意见 1）：DRAFT 任务按草稿配置（创建者与配置人员）可见；
    * 已发布（PUBLISHED）任务保留发布时配置快照，但可见性改由「创建者 + 当前各工作项有效分配」派生：
    * 被移出人员立即失去任务可见性，新分配人员可见；多案任务中仍持有任一案分配者可见（明细仅返回其可见工作项）。
+   * v1.13（issue #15 意见 2）：PUBLISHED 可见性按当前有效分配（角色仍持有）；DRAFT 配置人员同样须持对应角色。
    */
   public Task visibleTask(Actor actor, String taskId) {
     Task task = store.task(taskId);
@@ -101,15 +119,30 @@ public class PlatformKernel {
       return true;
     }
     if ("DRAFT".equals(task.status)) {
-      return task.visibleTo(actor);
+      return taskConfigVisibleTo(actor, task);
     }
     for (String workId : task.workIds) {
       WorkItem work = store.work(workId);
-      if (work != null && work.visibleTo(actor)) {
+      if (work != null && effectivelyVisibleTo(actor, work)) {
         return true;
       }
     }
     return false;
+  }
+
+  /** DRAFT 任务配置可见性：配置中列出的标注员/裁定者且当前仍持有对应角色（v1.13）。 */
+  private static boolean taskConfigVisibleTo(Actor actor, Task task) {
+    if (actor == null || task == null) {
+      return false;
+    }
+    return (task.proposition.annotatorIds().contains(actor.id())
+            && actor.hasRole(PROPOSITION_ANNOTATOR_ROLE))
+        || (actor.id().equals(task.proposition.adjudicatorId())
+            && actor.hasRole(PROPOSITION_ADJUDICATOR_ROLE))
+        || (task.relation.annotatorIds().contains(actor.id())
+            && actor.hasRole(RELATION_ANNOTATOR_ROLE))
+        || (actor.id().equals(task.relation.adjudicatorId())
+            && actor.hasRole(RELATION_ADJUDICATOR_ROLE));
   }
 
   /** 仅校验角色权限矩阵（尚未绑定对象的操作，如新建任务 CREATE_TASK）。 */

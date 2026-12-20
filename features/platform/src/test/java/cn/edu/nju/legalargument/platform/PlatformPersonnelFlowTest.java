@@ -868,6 +868,9 @@ class PlatformPersonnelFlowTest {
             "{}");
     assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
     assertEquals("FINALIZED", store.work(workId).state);
+    assertTrue(
+        store.work(workId).subFlags.isEmpty(),
+        "v1.13：FINALIZED 应清除 ADJUDICATION_DRAFT / PENDING_RECHECK：" + store.work(workId).subFlags);
   }
 
   private long t05Count() {
@@ -938,5 +941,140 @@ class PlatformPersonnelFlowTest {
     JsonNode view = getJson("/api/v1/annotation/tasks/" + coTaskId, "creator");
     assertFalse(view.path("works").get(0).path("currentAssignments").path("proposition").path("coAssignmentAcknowledged").asBoolean());
     assertTrue(view.path("rounds").path("proposition").path("coAssignmentAcknowledged").asBoolean(), "初始配置快照仍为 true");
+  }
+
+  /**
+   * v1.13（issue #15 意见 1/2）：非创建者读取任务时 documents 按可见工作项过滤（创建者保留全量）；
+   * 可见性按当前有效分配判定——角色被撤销即 404，仍持另一有效职责者仍可见。
+   */
+  @Test
+  void taskDocumentsFilteredToVisibleWorksAndRevokedRoleLosesVisibility() throws Exception {
+    String taskId =
+        createAndPublishDocs(
+            2,
+            "MANUAL",
+            "{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}",
+            "k-docf");
+    List<String> workIds = store.task(taskId).workIds;
+    assertEquals(2, workIds.size());
+    String w0 = workIds.get(0);
+    String w1 = workIds.get(1);
+
+    // 第一案关系裁定者 ra → ra2：ra2 仅可见第一案；ra 仅可见第二案
+    MvcResult changed =
+        postJson(
+            "/api/v1/annotation/works/" + w0 + "/assignments",
+            "creator",
+            "k-docf-chg",
+            store.work(w0).etag(),
+            "{\"round\":\"RELATION\",\"annotatorIds\":[\"r1\",\"r2\",\"r3\"],\"adjudicatorId\":\"ra2\",\"coAssignmentAcknowledged\":false,\"reason\":\"更换裁定者\"}");
+    assertEquals(200, changed.getResponse().getStatus(), raw(changed));
+
+    JsonNode ra2View = getJson("/api/v1/annotation/tasks/" + taskId, "ra2");
+    assertEquals(1, ra2View.path("works").size());
+    assertEquals("doc_001", ra2View.path("works").get(0).path("docId").asText());
+    assertEquals(1, ra2View.path("documents").size(), "非创建者 documents 应按可见工作项过滤");
+    assertEquals("doc_001", ra2View.path("documents").get(0).path("docId").asText());
+    assertTrue(ra2View.path("works").get(0).path("subFlags").isArray(), "works[] 应附现行 subFlags");
+
+    JsonNode raView = getJson("/api/v1/annotation/tasks/" + taskId, "ra");
+    assertEquals(1, raView.path("works").size(), "ra 仅可见未变更的第二案");
+    assertEquals("doc_002", raView.path("works").get(0).path("docId").asText());
+    assertEquals(1, raView.path("documents").size(), "ra 的 documents 不得包含不可见的 doc_001");
+    assertEquals("doc_002", raView.path("documents").get(0).path("docId").asText());
+
+    JsonNode creatorView = getJson("/api/v1/annotation/tasks/" + taskId, "creator");
+    assertEquals(2, creatorView.path("works").size());
+    assertEquals(2, creatorView.path("documents").size(), "创建者保留全量文书/发布快照");
+
+    // 角色被撤销：r1 仅剩 STUDENT，历史分配仍在但工作项与任务均不可见（404 NOT_VISIBLE）
+    putActor("r1", "STUDENT");
+    assertTrue(store.work(w0).assignedIds("RELATION_ANNOTATOR").contains("r1"), "历史分配仍留在工作项");
+    assertEquals(404, getStatus("/api/v1/annotation/works/" + w0, "r1"), "角色撤销后工作项不可见");
+    assertEquals(404, getStatus("/api/v1/annotation/tasks/" + taskId, "r1"), "角色撤销后任务不可见");
+    assertEquals(200, getStatus("/api/v1/annotation/works/" + w0, "r2"), "未撤销的关系标注员不受影响");
+
+    // 正向：仍持另一有效职责（bothR 兼关系标注员与关系裁定者）时，撤销其一仍可见
+    String coTaskId =
+        createAndPublishCustom(
+            "{\"name\":\"兼任可见性\",\"guideRevisionId\":\"G-01\",\"documents\":[{\"docId\":\"doc_001\",\"dRev\":\"D-01\",\"title\":\"文书一\",\"caseNo\":\"案号一\"}],\"diffThreshold\":0.10,\"cutToleranceChars\":2,\"advanceMode\":\"MANUAL\",\"rounds\":{\"proposition\":{\"annotatorIds\":[\"p1\",\"p2\"],\"adjudicatorId\":\"pa\"},\"relation\":{\"annotatorIds\":[\"bothR\",\"r2\"],\"adjudicatorId\":\"bothR\",\"coAssignmentAcknowledged\":true}}}",
+            "k-docf-co");
+    String coWorkId = workIdOf(coTaskId);
+    putActor("bothR", "RELATION_ANNOTATOR");
+    assertEquals(200, getStatus("/api/v1/annotation/works/" + coWorkId, "bothR"), "仍持关系标注员职责应可见");
+    JsonNode coView = getJson("/api/v1/annotation/tasks/" + coTaskId, "bothR");
+    assertEquals(1, coView.path("works").size());
+    assertEquals(1, coView.path("documents").size());
+  }
+
+  /**
+   * v1.13（issue #15 意见 3/4）：关系轮裁定阶段同一标注员补交置 PENDING_RECHECK（不重复计数、不写 T07 自环），
+   * GET /works/{w} 暴露现行 subFlags；定稿成功清除已结束子标记。
+   */
+  @Test
+  void relationSamePersonResubmitInAdjudicationSetsPendingRecheckAndFinalizeClearsFlags()
+      throws Exception {
+    String taskId =
+        createAndPublish(
+            "AUTO",
+            "{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}",
+            "k-recheck-rel");
+    String workId = workIdOf(taskId);
+    toPropositionAdjudication(workId, true);
+    MvcResult frozen = freeze(workId, "pa", "fz-recheck");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    String pRev = store.work(workId).activePRev;
+    assertNotNull(pRev);
+    assertTrue(
+        store.work(workId).subFlags.isEmpty(),
+        "冻结成功进入关系轮应清除命题轮子标记：" + store.work(workId).subFlags);
+
+    draft("d_rel_" + workId + "_r1", workId, "r1", "RELATION", pRev);
+    draft("d_rel_" + workId + "_r2", workId, "r2", "RELATION", pRev);
+    assertEquals(
+        200,
+        submit(workId, "r1", "rr-sub-r1", "d_rel_" + workId + "_r1").getResponse().getStatus());
+    MvcResult r2 = submit(workId, "r2", "rr-sub-r2", "d_rel_" + workId + "_r2");
+    assertEquals(200, r2.getResponse().getStatus(), raw(r2));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+    assertTrue(store.work(workId).subFlags.contains("ADJUDICATION_DRAFT"));
+
+    // 同人 r1 另一份草稿（新幂等键）在待关系裁定补交：计数仍 2/2、置 PENDING_RECHECK、不写 T07 自环
+    draft("d_rel_" + workId + "_r1b", workId, "r1", "RELATION", pRev);
+    MvcResult resub = submit(workId, "r1", "rr-sub-r1b", "d_rel_" + workId + "_r1b");
+    assertEquals(200, resub.getResponse().getStatus(), raw(resub));
+    assertEquals("PENDING_RELATION_ADJUDICATION", json(resub).path("state").asText());
+    assertEquals(2, json(resub).path("submitted").asInt(), "同人补交不得重复计数");
+    assertTrue(
+        store.work(workId).subFlags.contains("PENDING_RECHECK"),
+        "裁定阶段同人补交应置 PENDING_RECHECK：" + store.work(workId).subFlags);
+    assertEquals(
+        1,
+        transitionsOf("T07").stream().filter(t -> t.fromState() != null).count(),
+        "裁定阶段补交不得再写 T07");
+    assertNoSelfLoop();
+
+    // GET /works/{w} 暴露现行 subFlags（含 PENDING_RECHECK；仅提示，不作为独立门禁）
+    JsonNode view = getJson("/api/v1/annotation/works/" + workId, "r1");
+    assertTrue(
+        view.path("subFlags").toString().contains("PENDING_RECHECK"),
+        "GET 工作项应返回现行 subFlags：" + view);
+
+    // 定稿成功：清除已结束子标记，FINALIZED 不保留 ADJUDICATION_DRAFT / PENDING_RECHECK
+    MvcResult finalized =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/finalize",
+            "ra",
+            "rr-finalize",
+            store.work(workId).etag(),
+            "{}");
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    assertEquals("FINALIZED", store.work(workId).state);
+    assertTrue(
+        store.work(workId).subFlags.isEmpty(),
+        "FINALIZED 不得保留已结束轮次子标记：" + store.work(workId).subFlags);
+    assertEquals(0, json(finalized).path("subFlags").size(), "定稿响应 subFlags 应为空：" + raw(finalized));
+    JsonNode afterFinalize = getJson("/api/v1/annotation/works/" + workId, "r1");
+    assertEquals(0, afterFinalize.path("subFlags").size(), "GET 工作项 subFlags 应为空：" + afterFinalize);
   }
 }

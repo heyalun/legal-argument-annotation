@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.12",
+  "contractVersion": "v1.13",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -105,7 +105,13 @@
       "domain": "annotation",
       "method": "GET",
       "path": "/tasks/{id}",
-      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。 v1.10：DRAFT 任务按草稿配置可见；PUBLISHED 任务保留发布时配置快照（rounds），可见性改由创建者 + 当前有效工作项分配派生（移出分配者立即 404 NOT_VISIBLE，新分配者可见；多案仍持任一案分配可见）；非创建者 works 仅返回其可见工作项；works[] 增 currentAssignments（逐案现行命题/关系两轮 annotatorIds、adjudicatorId、coAssignmentAcknowledged）。"
+      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。 v1.10：DRAFT 任务按草稿配置可见；PUBLISHED 任务保留发布时配置快照（rounds），可见性改由创建者 + 当前有效工作项分配派生（移出分配者立即 404 NOT_VISIBLE，新分配者可见；多案仍持任一案分配可见）；非创建者 works 仅返回其可见工作项；works[] 增 currentAssignments（逐案现行命题/关系两轮 annotatorIds、adjudicatorId、coAssignmentAcknowledged）。 v1.13（issue #15）：非创建者读取时 documents 同样按其可见工作项（当前有效分配）过滤，创建者保留全量/发布快照（避免经任务元数据绕过工作项可见性，V-01/V-02）；可见性统一按当前有效分配（已分配 ∩ 已注册主体且仍持对应角色，角色被撤销即 404 NOT_VISIBLE）；works[] 附现行 subFlags。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}",
+      "note": "读取工作项（v1.11/v1.13）：仅当前有效分配（已分配 ∩ 已注册主体且仍持对应角色）可见，否则 404 NOT_VISIBLE；返回 workId、taskId、docId、dRev、gRev、state、subFlags（现行子标记，v1.13 供页面显示；PENDING_RECHECK 仅作提示、不作为独立门禁）、activePRev、rRev、有效 required*/submitted* 计数、submissionDigest、pRevHistory、revision 与 ETag。"
     },
     {
       "domain": "annotation",
@@ -135,7 +141,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/submissions",
-      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key） v1.7：关系草稿以服务端绑定 pRev（boundPRev）与当前活跃 pRev 校验，请求 basePRev 不足以证明；旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED，不写入/不标记已提交/不计入人数，旧轮提交保留历史（NC-30/31，正向 NC-33）。"
+      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key） v1.7：关系草稿以服务端绑定 pRev（boundPRev）与当前活跃 pRev 校验，请求 basePRev 不足以证明；旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED，不写入/不标记已提交/不计入人数，旧轮提交保留历史（NC-30/31，正向 NC-33）。 v1.13（issue #15）：裁定阶段（待命题裁定 / 待关系裁定）任何补交（含同一标注员另一份草稿）均使提交集合变化并置 PENDING_RECHECK，不重复计数、不写 T05/T07 自环。"
     },
     {
       "domain": "annotation",
@@ -153,7 +159,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/{action}",
-      "note": "门禁/裁定命令：action ∈ freeze | finalize | reopen-requests（需 If-Match + Idempotency-Key）；freeze 每次成功冻结生成新 pRev（sequence 单调递增），T09 解冻后重新冻结不得复用旧 pRev（FR-F5-11、设计 §3.7.3；v1.6） v1.11（issue #12，T06 真实冻结接线）：freeze 请求体为 `{confirm: true[, submissionDigest, reason, guideClauses, noIssueAcknowledged]}`（`confirm`/`confirmed` 二次确认，缺省或 false → 422 VALIDATION_FAILED，FZ-11）；平台事务内以事务中当前有效分配与命题绑定状态装配 `PropositionWorkspace.Prerequisites`，调用命题域 `freezeForPlatform(actor, command, current)`，以 `FreezeOutcome.result().pRev()` 作为唯一 activePRev（平台不再自行生成 pRev），以 `FreezeOutcome.version()` 持久化冻结快照（供 `findFrozenVersion(workId, pRev)` 按精确复合键读取；旧版本保留历史、状态由活跃指针派生）；请求省略 `submissionDigest` 视为确认事务中当前提交集合（FZ-10 仍以当前集合摘要比对：携带但不一致 → 409 BASE_CHANGED）；省略 `reason`/`guideClauses` 时以已保存的命题裁定依据（decisionDraft）为准，携带但与之不一致 → 422 VALIDATION_FAILED（FZ-09）；命题域拒绝（STAGE_CLOSED / BASE_CHANGED / VALIDATION_FAILED / INVALID_OPERAND / REV_CONFLICT / KEY_REUSED）按平台错误外壳原码映射并保留 details 定位，被拒请求不改工作项、命题绑定、回执、迁移或审计；未绑定命题工作区（统一切割版与命题草稿未接入）→ 409 STAGE_CLOSED；成功写 T06 迁移、FREEZE 强制审计与回执（重放原回执不再调用冻结）；响应含 workId、route=FREEZE_PROPOSITION、state、pRev、pRevSequence（=冻结序号）、frozenAt、decisionId、revision、etag。 v1.12（按丙 2026-12-20 复核 v1.11 评论 7885444395 修订 FZ-10/FZ-12 硬门禁）：freeze 请求体 `submissionDigest` 为必填非空字符串——省略、null、非字符串、空串或空白一律交命题域按 422 `INVALID_OPERAND`（FZ-10）拒绝，平台不得以服务端当前摘要补默认值；携带非空但与当前集合摘要不一致 → 409 `BASE_CHANGED`（NC-50）；请求体 `noIssueAcknowledged` 只承认真实显式布尔 true（缺失/null/false 均视为未确认，平台以 false 传入 Prerequisites）：全文无 IS 且未显式确认 → 422 `VALIDATION_FAILED`（FZ-12，NC-57/58），有 IS 时无需该确认（仍可正常冻结）。"
+      "note": "门禁/裁定命令：action ∈ freeze | finalize | reopen-requests（需 If-Match + Idempotency-Key）；freeze 每次成功冻结生成新 pRev（sequence 单调递增），T09 解冻后重新冻结不得复用旧 pRev（FR-F5-11、设计 §3.7.3；v1.6） v1.11（issue #12，T06 真实冻结接线）：freeze 请求体为 `{confirm: true[, submissionDigest, reason, guideClauses, noIssueAcknowledged]}`（`confirm`/`confirmed` 二次确认，缺省或 false → 422 VALIDATION_FAILED，FZ-11）；平台事务内以事务中当前有效分配与命题绑定状态装配 `PropositionWorkspace.Prerequisites`，调用命题域 `freezeForPlatform(actor, command, current)`，以 `FreezeOutcome.result().pRev()` 作为唯一 activePRev（平台不再自行生成 pRev），以 `FreezeOutcome.version()` 持久化冻结快照（供 `findFrozenVersion(workId, pRev)` 按精确复合键读取；旧版本保留历史、状态由活跃指针派生）；请求省略 `submissionDigest` 视为确认事务中当前提交集合（FZ-10 仍以当前集合摘要比对：携带但不一致 → 409 BASE_CHANGED）；省略 `reason`/`guideClauses` 时以已保存的命题裁定依据（decisionDraft）为准，携带但与之不一致 → 422 VALIDATION_FAILED（FZ-09）；命题域拒绝（STAGE_CLOSED / BASE_CHANGED / VALIDATION_FAILED / INVALID_OPERAND / REV_CONFLICT / KEY_REUSED）按平台错误外壳原码映射并保留 details 定位，被拒请求不改工作项、命题绑定、回执、迁移或审计；未绑定命题工作区（统一切割版与命题草稿未接入）→ 409 STAGE_CLOSED；成功写 T06 迁移、FREEZE 强制审计与回执（重放原回执不再调用冻结）；响应含 workId、route=FREEZE_PROPOSITION、state、pRev、pRevSequence（=冻结序号）、frozenAt、decisionId、revision、etag。 v1.12（按丙 2026-12-20 复核 v1.11 评论 7885444395 修订 FZ-10/FZ-12 硬门禁）：freeze 请求体 `submissionDigest` 为必填非空字符串——省略、null、非字符串、空串或空白一律交命题域按 422 `INVALID_OPERAND`（FZ-10）拒绝，平台不得以服务端当前摘要补默认值；携带非空但与当前集合摘要不一致 → 409 `BASE_CHANGED`（NC-50）；请求体 `noIssueAcknowledged` 只承认真实显式布尔 true（缺失/null/false 均视为未确认，平台以 false 传入 Prerequisites）：全文无 IS 且未显式确认 → 422 `VALIDATION_FAILED`（FZ-12，NC-57/58），有 IS 时无需该确认（仍可正常冻结）。 v1.13（issue #15）：冻结（T06）成功与定稿（T08）成功清除已结束轮次的全部子标记（ADJUDICATION_DRAFT / PENDING_RECHECK / PROPOSITION_REVISION_FLAG，FINALIZED 不保留）；T09 回退执行同样清除已结束子标记后仅置 PROPOSITION_REVISION_FLAG；freeze / finalize 响应附 subFlags；PENDING_RECHECK 仅作提示、不作为独立门禁。"
     },
     {
       "domain": "annotation",

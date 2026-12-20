@@ -56,6 +56,8 @@ public class PlatformReadController {
     body.put("gRev", work.gRev);
     body.put("state", work.state);
     body.put("stateName", catalog.stateName(work.state));
+    // v1.13（issue #15 意见 4）：现行子标记供页面显示（PENDING_RECHECK 仅提示，不作为独立门禁）
+    body.put("subFlags", new ArrayList<>(work.subFlags));
     body.put("activePRev", work.activePRev);
     body.put("rRev", work.rRev);
     body.put("requiredProposition", kernel.effectiveRequired(work, true));
@@ -138,6 +140,23 @@ public class PlatformReadController {
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
     Actor actor = kernel.authenticate(actorHeader);
     cn.edu.nju.legalargument.platform.kernel.Task task = kernel.visibleTask(actor, taskId);
+    boolean creator = actor.id().equals(task.createdBy);
+    // v1.13（issue #15 意见 1/2）：可见性与明细按当前有效工作项分配派生（已分配 ∩ 仍持对应角色）
+    List<WorkItem> visibleWorks = new ArrayList<>();
+    java.util.Set<String> visibleDocIds = new java.util.LinkedHashSet<>();
+    for (String workId : task.workIds) {
+      WorkItem w = store.work(workId);
+      if (w == null) {
+        continue;
+      }
+      if (!creator && !kernel.effectivelyVisibleTo(actor, w)) {
+        continue;
+      }
+      visibleWorks.add(w);
+      if (w.docId != null) {
+        visibleDocIds.add(w.docId);
+      }
+    }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("taskId", task.id);
     body.put("name", task.name);
@@ -146,6 +165,10 @@ public class PlatformReadController {
     body.put("guideRevisionId", task.guideRevisionId);
     List<Map<String, Object>> docs = new ArrayList<>();
     for (cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec.Doc d : task.documents) {
+      // 非创建者：文书元数据只返回其可见工作项对应的文书，不得经任务读取绕过工作项可见性（V-01/V-02）
+      if (!creator && !visibleDocIds.contains(d.docId())) {
+        continue;
+      }
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("docId", d.docId());
       m.put("dRev", d.dRev());
@@ -165,22 +188,16 @@ public class PlatformReadController {
     body.put("configLocked", task.configLocked);
     // v1.10：rounds 保留发布时配置快照；已发布任务的可见性与明细按当前有效工作项分配派生：
     // 非创建者只返回自己可见的工作项，每个工作项附 currentAssignments（逐案现行人员，含兼任标记）
-    boolean creator = actor.id().equals(task.createdBy);
+    // v1.13：工作项视图附现行 subFlags（供页面显示，PENDING_RECHECK 仅作提示，不作为独立门禁）
     List<Map<String, Object>> works = new ArrayList<>();
-    for (String workId : task.workIds) {
-      WorkItem w = store.work(workId);
-      if (w == null) {
-        continue;
-      }
-      if (!creator && !w.visibleTo(actor)) {
-        continue;
-      }
+    for (WorkItem w : visibleWorks) {
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("workId", w.id);
       m.put("taskId", w.taskId);
       m.put("docId", w.docId);
       m.put("dRev", w.dRev);
       m.put("state", w.state);
+      m.put("subFlags", new ArrayList<>(w.subFlags));
       m.put("currentAssignments", currentAssignmentsView(w));
       works.add(m);
     }

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.12",
+  "contractVersion": "v1.13",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -2559,6 +2559,205 @@
         "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-12",
         "states.json T06",
         "issue #2 评论 7885444395"
+      ]
+    },
+    {
+      "id": "NC-59",
+      "kind": "NEGATIVE",
+      "title": "关系裁定者角色被撤销（仅剩 STUDENT）后读取原工作项：404 NOT_VISIBLE，不泄露存在性与残留分配",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "actorRolesAfterRevoke": [
+          "STUDENT"
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/works/w_2026_001"
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "mustNotLeakExistence": true,
+        "persisted": false
+      },
+      "basis": "FR-F14-04/05、V-05、设计 §3.5.3：撤销授权后立即失去该资源读写资格；可见性按当前有效分配（已分配 ∩ 已注册主体且仍持对应角色），角色被撤销后工作项不可见且统一 404 NOT_VISIBLE。",
+      "note": "issue #15 意见 2：仅剩 STUDENT 的当事人在工作项仍保留 raw assignment 时 GET /works/{w} 也必须 404，不泄露存在性；仍持另一有效职责的正向用例见 PlatformVisibilityLifecycleTest。",
+      "sources": [
+        "FR-F14-04",
+        "FR-F14-05",
+        "V-05",
+        "issue #15 意见 2"
+      ]
+    },
+    {
+      "id": "NC-60",
+      "kind": "NEGATIVE",
+      "title": "命题标注员角色被撤销后读取原工作项：404 NOT_VISIBLE，不泄露存在性",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "actorRolesAfterRevoke": [
+          "STUDENT"
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/works/w_2026_001"
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "mustNotLeakExistence": true,
+        "persisted": false
+      },
+      "basis": "FR-F14-04/05、V-05：角色撤销后即失去该资源的读写资格（有效分配 = 已分配 ∩ 已注册主体且仍持对应角色）。",
+      "note": "与 NC-59 配对覆盖两轮标注员/裁定者；被拒读请求零副作用。",
+      "sources": [
+        "FR-F14-04",
+        "FR-F14-05",
+        "V-05",
+        "issue #15 意见 2"
+      ]
+    },
+    {
+      "id": "NC-61",
+      "kind": "RECHECK_RESUBMIT",
+      "title": "裁定阶段同一标注员另一份草稿补交：置 PENDING_RECHECK，不重复计数、不写 T05 自环",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT"
+        ],
+        "draftSubmitted": false
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_prop_2"
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT",
+          "PENDING_RECHECK"
+        ],
+        "noTransition": "T05",
+        "persisted": true
+      },
+      "basis": "BR04 / states.json PENDING_RECHECK / FR-F15-03：提交集合变化（含同一标注员补交另一份草稿）即须按新集合重新核对原裁定草稿；有效标注员去重计数不变，裁定阶段不得写 T05/T07 自环迁移。",
+      "note": "issue #15 意见 3：本次 ACTOR_ID 已是提交者之一（newlyCounted=false），仍应置 PENDING_RECHECK；计数保持 2/2、不新增迁移、提交历史保留。",
+      "sources": [
+        "BR04",
+        "FR-F15-03",
+        "states.json PENDING_RECHECK",
+        "issue #15 意见 3"
+      ]
+    },
+    {
+      "id": "NC-62",
+      "kind": "FREEZE",
+      "title": "冻结成功进入关系轮：清除命题轮已结束子标记（ADJUDICATION_DRAFT / PENDING_RECHECK）",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT",
+          "PENDING_RECHECK"
+        ],
+        "relationStaffRequired": true,
+        "relationStaffComplete": true
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{current}}",
+          "noIssueAcknowledged": true
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "pRevSequence": 1,
+        "transition": "T06",
+        "audit": "FREEZE_PROPOSITION",
+        "subFlags": [],
+        "persisted": true
+      },
+      "basis": "states.json T06 / issue #15 意见 4：成功冻结进入关系轮后，命题轮已结束的子标记按所属轮次清除，不得滞留在待关系标注。",
+      "note": "与 NC-42 同场景但预置命题轮子标记，冻结成功响应与内存态 subFlags 均应为空。",
+      "sources": [
+        "states.json T06",
+        "issue #15 意见 4",
+        "FR-F15-10"
+      ]
+    },
+    {
+      "id": "NC-63",
+      "kind": "FINALIZE_FLAGS",
+      "title": "定稿成功（T08 → FINALIZED）：清除关系轮已结束子标记，FINALIZED 不保留 ADJUDICATION_DRAFT / PENDING_RECHECK",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "subFlags": [
+          "ADJUDICATION_DRAFT",
+          "PENDING_RECHECK"
+        ],
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {}
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "FINALIZED",
+        "rRev": "R-01",
+        "transition": "T08",
+        "subFlags": [],
+        "persisted": true
+      },
+      "basis": "states.json subFlags（ADJUDICATION_DRAFT 与 PENDING_RECHECK 的 appliesToStates 均不含 FINALIZED）/ issue #15 意见 4：阶段转换时清除不属于新状态的子标记。",
+      "note": "定稿成功后响应 subFlags 为空且工作项内存 subFlags 为空；写 T08、rRev=R-01。",
+      "sources": [
+        "states.json subFlags",
+        "states.json T08",
+        "issue #15 意见 4"
       ]
     }
   ]

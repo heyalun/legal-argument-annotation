@@ -127,6 +127,9 @@ class PlatformReopenFlowTest {
     assertEquals("PENDING_RELATION_ADJUDICATION", store.work("w_flow").state, "审批不改变主状态");
 
     // 第三步：命题裁定者建立新稿（T09）
+    // v1.13（issue #15 意见 4）：预置关系轮已结束子标记，T09 执行后应清除并仅保留 PROPOSITION_REVISION_FLAG
+    store.work("w_flow").subFlags.add("ADJUDICATION_DRAFT");
+    store.work("w_flow").subFlags.add("PENDING_RECHECK");
     MvcResult executed =
         mvc.perform(
                 post(base + "/" + requestId + "/execute")
@@ -144,6 +147,13 @@ class PlatformReopenFlowTest {
     WorkItem work = store.work("w_flow");
     assertEquals("PENDING_PROPOSITION_ADJUDICATION", work.state);
     assertTrue(work.subFlags.contains("PROPOSITION_REVISION_FLAG"), "应附命题修订标记");
+    // v1.13（issue #15 意见 4）：回退后清除关系轮已结束子标记，仅保留命题修订标记
+    assertEquals(
+        java.util.Set.of("PROPOSITION_REVISION_FLAG"),
+        work.subFlags,
+        "T09 应清除关系轮已结束子标记（ADJUDICATION_DRAFT / PENDING_RECHECK）");
+    assertEquals(1, execBody.path("subFlags").size(), "响应 subFlags 仅含命题修订标记：" + execBody);
+    assertEquals("PROPOSITION_REVISION_FLAG", execBody.path("subFlags").get(0).asText());
     assertNull(work.activePRev, "应清空活跃 pRev");
     assertEquals("P-03", work.archivedPRev, "旧 pRev 应保留为历史");
     assertTrue(work.relationsPendingReview, "受影响关系应置待复核");

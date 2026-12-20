@@ -34,7 +34,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 把 contracts/platform/negative-cases.json 的 given/when 翻译成平台内核的初始状态与 HTTP 请求。
  *
  * <p>仅用于契约测试：给定字段（state / activePRev / rRev / submitted / required / subFlags /
- * actorRoles / assignedToActor / sameClass / etagStale / priorReceiptExists / sameKey /
+ * actorRoles / actorRolesAfterRevoke（v1.13 角色撤销后仅剩角色）/ assignedToActor / sameClass /
+ * etagStale / priorReceiptExists / sameKey /
  * sameRequestHash / diffRate / threshold / verifyRounds / proportionDisputeRaised /
  * adjudicatorUnifiedCut / cutCount / medianDenominator / independentReports / recutPerformed /
  * adjudicatorBenchmarkCut）逐项落进内存存储；未给出的按路径语义取合理默认（见各 if 分支注释）。
@@ -131,6 +132,15 @@ final class ContractCaseSupport {
         rr.status = g.path("reopenRequestApproved").asBoolean(false) ? "APPROVED" : "SUBMITTED";
         store.putReopenRequest(rr);
       }
+    }
+
+    if (g.has("actorRolesAfterRevoke")) {
+      // v1.13（issue #15）：模拟角色被撤销后的已注册主体（仅剩声明角色；历史分配保留在工作项）
+      Set<String> remaining = new LinkedHashSet<>();
+      for (JsonNode r : g.get("actorRolesAfterRevoke")) {
+        remaining.add(r.asText());
+      }
+      store.putActor(new Actor(ACTOR_ID, remaining, null));
     }
 
     String body = (method.equals("POST") || method.equals("PUT")) ? "{\"case\":\"" + id + "\"}" : "";

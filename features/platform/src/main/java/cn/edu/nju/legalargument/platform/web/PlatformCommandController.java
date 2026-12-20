@@ -807,6 +807,9 @@ public class PlatformCommandController {
     String from = work.state;
     work.activePRev = newPRev;
     work.state = outcome.result().state();
+    // v1.13（issue #15 意见 4）：冻结成功进入关系轮，命题轮已结束的子标记清除
+    // （ADJUDICATION_DRAFT / PENDING_RECHECK / PROPOSITION_REVISION_FLAG 仅属已结束的命题轮）
+    work.subFlags.clear();
     work.pRevSequence = outcome.version().sequence();
     if (!work.pRevHistory.contains(newPRev)) {
       work.pRevHistory.add(newPRev);
@@ -827,6 +830,7 @@ public class PlatformCommandController {
     resp.put("state", work.state);
     resp.put("pRev", newPRev);
     resp.put("pRevSequence", outcome.version().sequence());
+    resp.put("subFlags", new ArrayList<>(work.subFlags));
     resp.put("frozenAt", outcome.version().frozenAt());
     resp.put("decisionId", outcome.version().decisionId());
     resp.put("revision", work.revision);
@@ -926,6 +930,8 @@ public class PlatformCommandController {
     String from = work.state;
     work.state = "FINALIZED";
     work.rRev = "R-01";
+    // v1.13（issue #15 意见 4）：定稿后关系轮结束，已结束子标记（ADJUDICATION_DRAFT / PENDING_RECHECK 等）清除
+    work.subFlags.clear();
     kernel.recalcStaffCounts(work);
     work.revision++;
     kernel.recordTransition("T08", action, from, work.state, actor, "关系裁定确认定稿，写入 rRev 与 FinalSnapshot");
@@ -935,6 +941,7 @@ public class PlatformCommandController {
     resp.put("workId", work.id);
     resp.put("route", action);
     resp.put("state", work.state);
+    resp.put("subFlags", new ArrayList<>(work.subFlags));
     resp.put("rRev", work.rRev);
     resp.put("revision", work.revision);
     resp.put("etag", work.etag());
@@ -1219,17 +1226,19 @@ public class PlatformCommandController {
       boolean newlyCounted = work.propositionSubmitters.add(actor.id());
       // v1.9：按事务中当前有效分配重算应提交/已提交人数
       kernel.recalcStaffCounts(work);
-      if (newlyCounted) {
-        if (work.submittedProposition == 1) {
-          work.subFlags.add("ADJUDICATION_DRAFT");
-        }
-        boolean inAdjudication = "PENDING_PROPOSITION_ADJUDICATION".equals(from);
+      boolean inAdjudication = "PENDING_PROPOSITION_ADJUDICATION".equals(from);
+      if (newlyCounted && work.submittedProposition == 1) {
+        work.subFlags.add("ADJUDICATION_DRAFT");
+      }
+      if (inAdjudication) {
+        // v1.10：裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T05 自环迁移；
+        // v1.13（issue #15 意见 3）：同一标注员补交（newlyCounted=false）同样使提交集合变化，也须置
+        // PENDING_RECHECK（与是否新增有效人数解耦），不重复计数、不写自环
+        work.subFlags.add("PENDING_RECHECK");
+      } else if (newlyCounted) {
         boolean inAnnotating = "PENDING_ELEMENT_ANNOTATION".equals(from);
         boolean staffReady = kernel.roundStaffProblems(work, true).isEmpty();
-        if (inAdjudication) {
-          // v1.10：裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T05 自环迁移
-          work.subFlags.add("PENDING_RECHECK");
-        } else if (inAnnotating
+        if (inAnnotating
             && staffReady
             && work.requiredProposition >= 2
             && work.submittedProposition >= work.requiredProposition
@@ -1244,17 +1253,18 @@ public class PlatformCommandController {
       work.relationSubmissionHistory.add(draft.id);
       boolean newlyCounted = work.relationSubmitters.add(actor.id());
       kernel.recalcStaffCounts(work);
-      if (newlyCounted) {
-        if (work.submittedRelation == 1) {
-          work.subFlags.add("ADJUDICATION_DRAFT");
-        }
-        boolean inAdjudication = "PENDING_RELATION_ADJUDICATION".equals(from);
+      boolean inAdjudication = "PENDING_RELATION_ADJUDICATION".equals(from);
+      if (newlyCounted && work.submittedRelation == 1) {
+        work.subFlags.add("ADJUDICATION_DRAFT");
+      }
+      if (inAdjudication) {
+        // v1.10：待关系裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T07 自环迁移；
+        // v1.13（issue #15 意见 3）：同人补交同样置 PENDING_RECHECK
+        work.subFlags.add("PENDING_RECHECK");
+      } else if (newlyCounted) {
         boolean inAnnotating = "PENDING_RELATION_ANNOTATION".equals(from);
         boolean staffReady = kernel.roundStaffProblems(work, false).isEmpty();
-        if (inAdjudication) {
-          // v1.10：待关系裁定阶段追加人员后补交，只更新集合/计数并置待重新审核（BR04），不得写 T07 自环迁移
-          work.subFlags.add("PENDING_RECHECK");
-        } else if (inAnnotating
+        if (inAnnotating
             && staffReady
             && work.requiredRelation >= 2
             && work.submittedRelation >= work.requiredRelation
@@ -1578,6 +1588,9 @@ public class PlatformCommandController {
     work.relationSubmissionDrafts.clear();
     work.submittedRelation = 0;
     work.state = "PENDING_PROPOSITION_ADJUDICATION";
+    // v1.13（issue #15 意见 4）：回退后关系轮已结束，清除已结束轮次的子标记（ADJUDICATION_DRAFT / PENDING_RECHECK），
+    // 仅保留新命题修订的 PROPOSITION_REVISION_FLAG
+    work.subFlags.clear();
     work.subFlags.add("PROPOSITION_REVISION_FLAG");
     work.relationsPendingReview = true;
     work.revision++;
