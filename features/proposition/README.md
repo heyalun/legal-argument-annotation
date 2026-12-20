@@ -40,3 +40,11 @@
 甲将成功结果中的 pRev 和冻结版本作为唯一冻结输出，同一平台事务写入版本、活跃指针、T06 迁移、审计和幂等回执；replayed=true 时只返回原回执。不得另生成平台 pRev 或重复写审计。领域异常 `PropositionViolation.code/details` 按 platform/errors.json 及 gates 顺序转换。此入口无需 HTTP、SQL 或教学库依赖，正式路由和事务持久化由平台 owner 接线。旧版历史回读应同时载入对应冻结版本和回执。
 
 `PropositionPlatformFreezeTest` 验证新鲜基准、齐备门禁、失败快照、原回执与冻结版本一致、跨状态重放及同键异载荷拒绝。
+
+### F6 关系校验读取基准（Issue #12）
+
+- T06 将 `FreezeOutcome.result().pRev()` 与 `FreezeOutcome.version()` 同事务保存；关系轮的 activePRev 直接取此领域结果。
+- 平台在认证、对象可见性与既有门禁/幂等/版本检查后，通过 `findFrozenVersion(workId, pRev)` 按精确复合键读取内存冻结快照；持久化层按同一键加载，禁止退回其他工作项或最新版本。该查询保留历史，返回的 status 由活跃指针派生；新增关系只能使用工作项当前 activePRev 对应的 ACTIVE 快照。
+- docId 由服务端 WorkItem 的文书关联及冻结版本 dRev 指向的 DocumentRevision.docId 校核取得（设计表 6-2）。关系校验 Scope 使用该 docId 与 pRev；workId、dRev、docId 含义各不相同。FrozenVersion 保留 workId 和 dRev，命题域不另造 docId。
+- FrozenVersion.elements 中 elementId 在同一冻结版本内唯一，跨修订可沿用（拆分、合并、换身份按来源映射生成新 ID）；持久化按 (pRev, elementId) 并校验 workId、文书归属。将各元素的 elementId、typeCode、displayNo 配上服务端 Scope 交给丁域校验；非命题端点、跨版和悬空引用由关系域校验器拒绝。
+- 关系内容、首次绑定、修订、图版本、成功回执、审计及人工确认由平台事务统一写入；校验失败不写业务数据。领域读取不引入关系域或平台依赖。

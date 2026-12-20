@@ -67,6 +67,53 @@ class PropositionPlatformFreezeTest {
     assertEquals(frozen, workspace.snapshot());
   }
 
+  @Test
+  void lookupRequiresExactWorkAndVersionAndReturnsImmutableElements() {
+    var workspace = workspace();
+    var outcome = workspace.freezeForPlatform(ACTOR, command("lookup", "old-digest"),
+        prerequisites("old-digest", 2));
+    var version = outcome.version();
+    var before = workspace.snapshot();
+
+    var read = workspace.findFrozenVersion("w", version.pRev()).orElseThrow();
+    assertEquals(version, read);
+    assertEquals("ACTIVE", read.status());
+    assertEquals("d1", read.dRev());
+    assertEquals("p1", read.elements().get(0).elementId());
+    assertEquals("SF", read.elements().get(0).typeCode());
+    assertEquals(1, read.elements().get(0).displayNo());
+    assertTrue(workspace.findFrozenVersion("another-work", version.pRev()).isEmpty());
+    assertTrue(workspace.findFrozenVersion("w", "missing").isEmpty());
+    assertTrue(workspace.findFrozenVersion("w", null).isEmpty());
+    assertThrows(UnsupportedOperationException.class, () -> read.elements().clear());
+    assertEquals(before, workspace.snapshot());
+  }
+
+  @Test
+  void rollbackAndRefreezeKeepBothSnapshotsAddressableWithoutReusingActiveVersion() {
+    var first = workspace();
+    var previous = first.freezeForPlatform(ACTOR, command("old", "old-digest"),
+        prerequisites("old-digest", 2));
+    var old = first.snapshot();
+    // Platform has approved and executed T09. Restore the same work with the old version inactive.
+    var document = new PropositionWorkspace.Document("w", "t", "d1", "g1", "c1", "甲事实。",
+        List.of(new TextInterval(0, 4)), Set.of("SF"));
+    var reopened = new PropositionWorkspace(document, "PENDING_PROPOSITION_ADJUDICATION",
+        null, old.revision() + 1, previous.version().elements(), prerequisites("new-digest", 2),
+        old.decisionDraft(), old.versions(), old.receipts(), CLOCK);
+    var oldRead = reopened.findFrozenVersion("w", previous.version().pRev()).orElseThrow();
+    assertEquals("SUPERSEDED", oldRead.status());
+
+    var command = new PropositionWorkspace.FreezeCommand("new", old.revision() + 1,
+        new PropositionWorkspace.FreezePayload(true, "new-digest", "统一裁定", List.of("指南 §4.2")));
+    var next = reopened.freezeForPlatform(ACTOR, command, prerequisites("new-digest", 2));
+    assertFalse(previous.version().pRev().equals(next.version().pRev()));
+    assertEquals(2, next.version().sequence());
+    assertEquals("ACTIVE", reopened.findFrozenVersion("w", next.version().pRev()).orElseThrow().status());
+    assertEquals(oldRead, reopened.findFrozenVersion("w", previous.version().pRev()).orElseThrow());
+    assertEquals(oldRead.elements(), next.version().elements());
+  }
+
   private static PropositionWorkspace workspace() {
     String text = "甲事实。";
     var document = new PropositionWorkspace.Document("w", "t", "d1", "g1", "c1", text,

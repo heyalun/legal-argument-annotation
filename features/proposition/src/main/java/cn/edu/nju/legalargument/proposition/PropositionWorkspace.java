@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -192,6 +193,21 @@ public final class PropositionWorkspace {
         Objects.equals(v.pRev(), activePRev) ? "ACTIVE" : "SUPERSEDED")).toList();
     return new Snapshot(state, activePRev, revision, draft, personalDrafts, submissions,
         decisionDraft, prerequisites, lifecycle, new ArrayList<>(receipts.values()), audits, transitions);
+  }
+
+  /**
+   * Read an immutable frozen version by its exact work and version keys.
+   * Platform is responsible for authentication and visibility before calling this method.
+   * Historical versions remain readable, with status derived from the current active pointer.
+   */
+  public synchronized Optional<FrozenVersion> findFrozenVersion(String workId, String pRev) {
+    if (!Objects.equals(document.workId(), workId) || blank(workId) || blank(pRev)) {
+      return Optional.empty();
+    }
+    return versions.stream()
+        .filter(v -> workId.equals(v.workId()) && pRev.equals(v.pRev()))
+        .findFirst()
+        .map(v -> v.withStatus(pRev.equals(activePRev) ? "ACTIVE" : "SUPERSEDED"));
   }
 
   /** Replace an editable draft, always deriving display order from the original text. */
