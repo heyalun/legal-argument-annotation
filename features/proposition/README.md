@@ -14,7 +14,7 @@
 - `PropositionDomainPositiveTest`：补充冻结成功与重放、草稿重排与个人提交隔离、首份提交可起草、回退后新 pRev、命题匹配及关系差异的正向验收。
 - `FreezeDigestValidationTest`（PR #6）：冻结请求缺失 / null / 空串 / 空白 `submissionDigest` → 422 `INVALID_OPERAND`（details 定位 `submissionDigest`）、无副作用，且同一幂等键可用修正请求成功冻结。
 
-当前 proposition 共 45 条测试全绿（14 契约 + 7 正向 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试 + 3 报告组装 + 4 平台冻结联调）。
+当前 proposition 共 47 条测试全绿（14 契约 + 7 正向 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试 + 5 报告组装/计数 + 4 平台冻结联调）。
 
 ## 领域服务边界
 
@@ -31,7 +31,9 @@
 
 `ConsistencyReportAssembler.assemble` 接收平台分配的 reportId、标准集及 sRev、作答/尝试标识、原始可比/一致数量、配置权重、比对参数和已排除的诊断项；复用 `ConsistencyCalculator` 计算得分。以注入 Clock 固定生成时间，保存算法版本、原配置权重、原始计数、各维度排除数与 notComparable 明细。空维度 score 为 null，两维均不可比 overallRate 为 null。不可比诊断项的计数不重复进入分母。报告身份与生成结果由教学平台在权限、幂等和事务内持久化；后续差异定位、逐项对照、页面与 PDF 沿用既有契约。
 
-`ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比和诊断参数校验。
+`ConsistencyReportAssembler.assembleFromComparisons` 接收同一参数集下的 `PropositionComparison.Result`、已在公共对齐键上归一化的标准与作答可比关系、权重及不可比诊断，再复用 `assemble` 生成原报告结构。每个已配对要素只计一个单位，类别和边界均通过才计一致；单独的序号/归属差异不改变这两个得分条件。关系沿用 `RelationComparison.compare` 的确定性配对：每个完全匹配、差异配对或单侧关系只计一个单位。平台与丁域需先隔离依赖未对齐命题的关系并传入诊断清单，不能把它们放入两侧可比关系列表；无法解析的表达式仍按既有错误处理。报告身份、权限、参数与比对基准一致性、持久化和页面路由由平台接线。
+
+`ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比、诊断参数校验及真实比对计数（同一要素多差异仅一个分母、关系精确/差异/单侧单位、不可比排除）。
 
 ## 平台草稿、提交与裁定依据接线（Issue #12）
 
