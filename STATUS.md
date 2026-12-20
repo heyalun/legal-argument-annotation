@@ -104,6 +104,19 @@
 - 待甲复核的开放 PR：**PR #8**（proposition v1.2 关系比对确定性配对与严格多数平票，待甲签收契约）、**PR #9**（proposition 报告组装 + `freezeForPlatform`，待甲复核）、**PR #10/#13**（乙 input 文档/m=0 文案与指南解析/文书抽取/切割预警）、**PR #11**（丁 relation-render 关系文法/引用校验/嵌套深度，待甲复核）；issue #12（F6 联调：关系内容存储、graphRevision、T06 接入 `freezeForPlatform`/`findFrozenVersion`）待甲在平台侧接线。
 - 待：丙复核 platform v1.9（重点：有效人员与单裁定者、人员变更路由只增不减、动态应提交人数、切点容差界限、NC-43~49 与 74 条全绿）；随后甲复核开放 PR、接入 T06 真实冻结结果与关系内容/图版本事务、审计导出、两库隔离、PostgreSQL 迁移。
 
+## 复核触发规则（2026-12-20 起）
+
+1. **复核范围分两类**：
+   - **契约级 PR**：改动 `contracts/**` 或共享内核（路由/认证/迁移/`argument-core`）→ 必须对应域 owner 逐条复核 + 签收。
+   - **实现级 PR**：只改自己 `features/<域>/`、`contracts/**` 未改、契约测试全绿、未越目录 → owner 自查 + 抽查即可合并，不逐条复核。
+2. **自动门禁**（实现级 PR 满足即视同通过）：
+   - `mvn -o -B test` 全绿（含该域契约测试）；
+   - `git diff --name-only` 未触碰他域目录与 `contracts/`；
+   - 无新增错误码/字段/枚举（有则先改契约）。
+3. **争议裁决**：直接按优先级定稿，不再反复讨论——指南 v1.2 > SRS v4.0 > 设计 V5.0 > 用例 V1.1。
+4. **新增发现**：非阻断项一律记 issue，不在当前 PR 内反复协商。
+5. **过渡**：开放 PR（#8/#9/#10/#11/#13）按此规则重分类处理——实现级先合、契约级逐条看；已按旧流程复核完的（platform v1.9）视为已通过，不重走。
+
 ## 每人现在做的一件事（按顺序）
 
 1. **甲（何亚伦）**：platform v1.9 已推 main，**待丙复核**（v1.8 复核 4 项边界中 ①②③ 与 ④ 的 taskId/docId 外键已闭合）；下一步：复核 proposition PR #8/#9（v1.2 关系配对 + 报告/冻结入口）、input PR #10/#13、relation-render PR #11；按 issue #12 接入 `freezeForPlatform`/`findFrozenVersion` 真实冻结结果与关系内容/图版本事务，随后审计导出、两库隔离、PostgreSQL 迁移与端到端联调。
