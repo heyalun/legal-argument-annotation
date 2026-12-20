@@ -27,14 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.11 共 54 条，含 NC-17~19 切割放行、
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.12 共 58 条，含 NC-17~19 切割放行、
  * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
  * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进、NC-34~40 任务配置草稿与发布 T01
  * （缺项 422、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成每案工作项、同键重放）、
  * NC-41/42 冻结前关系轮补齐、NC-43 切点容差超大整数不截断、NC-44 未注册人员发布配置、NC-45 双关系裁定者、
  * NC-46~49 人员变更路由权限/已开始只增不减/无效人员/兼任未确认、NC-50~52 命题域真实冻结拒绝
  * （FZ-10 摘要不符 409 BASE_CHANGED、FZ-09 裁定依据不一致 422、FZ-11 未二次确认 422）、
- * NC-53 合法新增关系 S(p1,p2) 持久化内容/表达式/图版本并回读、NC-54 非法端点 422 INVALID_OPERAND 零写入）。
+ * NC-53 合法新增关系 S(p1,p2) 持久化内容/表达式/图版本并回读、NC-54 非法端点 422 INVALID_OPERAND 零写入、
+ * NC-55/56 冻结省略/null 提交集合摘要 → 422 INVALID_OPERAND（FZ-10，不得补默认值）、
+ * NC-57/58 全文无 IS 未显式确认（省略/false）→ 422 VALIDATION_FAILED（FZ-12））。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -62,7 +64,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(54, cases.size(), "contracts/platform/negative-cases.json 应含 54 条用例（v1.11）");
+    assertEquals(58, cases.size(), "contracts/platform/negative-cases.json 应含 58 条用例（v1.12）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();

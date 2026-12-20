@@ -1,10 +1,10 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.11",
+  "contractVersion": "v1.12",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
-  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。",
+  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。",
   "cases": [
     {
       "id": "NC-01",
@@ -1021,7 +1021,9 @@
           "If-Match"
         ],
         "body": {
-          "confirm": true
+          "confirm": true,
+          "submissionDigest": "{{current}}",
+          "noIssueAcknowledged": true
         }
       },
       "expect": {
@@ -1753,7 +1755,9 @@
           "If-Match"
         ],
         "body": {
-          "confirm": true
+          "confirm": true,
+          "submissionDigest": "{{current}}",
+          "noIssueAcknowledged": true
         }
       },
       "expect": {
@@ -1765,7 +1769,7 @@
         "persisted": true
       },
       "basis": "FR-F2-07 / states.json T06：关系轮人员补齐后冻结生成新稳定 pRev（sequence 递增），原命题集只读（L1），写入 T06 迁移与强制审计，关系轮按新 pRev 重新归集提交。",
-      "note": "与 NC-41 配对的正向验收：补齐后同一冻结命令放行，生成 pRev=P-03、pRevSequence=1，关系轮提交计数清零。",
+      "note": "与 NC-41 配对的正向验收：补齐后同一冻结命令放行（携带当前 submissionDigest 与 noIssueAcknowledged=true），由命题域真实冻结生成 pRev-*、pRevSequence=1，关系轮提交计数清零。",
       "sources": [
         "FR-F2-07",
         "FR-F5-11",
@@ -2195,6 +2199,7 @@
         ],
         "body": {
           "confirm": true,
+          "submissionDigest": "{{current}}",
           "reason": "与已保存裁定依据不一致的说明"
         }
       },
@@ -2240,7 +2245,8 @@
           "If-Match"
         ],
         "body": {
-          "confirm": false
+          "confirm": false,
+          "submissionDigest": "{{current}}"
         }
       },
       "expect": {
@@ -2373,6 +2379,186 @@
         "contracts/relation-render/relation-grammar.json operand.constraints",
         "api-conventions.json POST /works/{w}/drafts/{d}/relations",
         "issue #12"
+      ]
+    },
+    {
+      "id": "NC-55",
+      "kind": "NEGATIVE",
+      "title": "命题冻结请求省略提交集合摘要（FZ-10）：422 INVALID_OPERAND，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "noIssueAcknowledged": true
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "mustReport": [
+          "提交集合摘要"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-10 / 设计 V5.0 §3.5.2：冻结确认请求须携带提交集合摘要；已合并 PR #6（730aa9d）对缺失/null/空串/空白均 422 INVALID_OPERAND；平台不得以服务端当前摘要补默认值（丙 2026-12-20 复核 v1.11 意见 1）。",
+      "note": "body 省略 submissionDigest（即使 confirm 与 noIssueAcknowledged 齐备）→ 由命题域返回 422 INVALID_OPERAND；不生成 pRev、不改工作项/绑定/回执/迁移/审计。",
+      "sources": [
+        "FR-F5-08",
+        "设计 §3.5.2",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-10",
+        "states.json T06",
+        "issue #2 评论 7885444395"
+      ]
+    },
+    {
+      "id": "NC-56",
+      "kind": "NEGATIVE",
+      "title": "命题冻结请求 submissionDigest=null（FZ-10）：422 INVALID_OPERAND，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": null,
+          "noIssueAcknowledged": true
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "mustReport": [
+          "提交集合摘要"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-10 / PR #6（730aa9d）：缺失/null/空串/空白提交集合摘要均为 422 INVALID_OPERAND；平台适配器不得以默认值替代。",
+      "note": "body 显式 submissionDigest=null → 422 INVALID_OPERAND，无写入；与 NC-55 配对。",
+      "sources": [
+        "FR-F5-08",
+        "设计 §3.5.2",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-10",
+        "states.json T06",
+        "issue #2 评论 7885444395"
+      ]
+    },
+    {
+      "id": "NC-57",
+      "kind": "NEGATIVE",
+      "title": "全文无 IS 且未显式确认 noIssueAcknowledged（FZ-12）：422 VALIDATION_FAILED，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{current}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": [
+          "显式确认"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-12 / SRS v4.0 FR-F4-06：全文无 IS 时须显式确认「确认无 IS」；平台不得把 noIssueAcknowledged 恒置 true（丙 2026-12-20 复核 v1.11 意见 2）。",
+      "note": "默认绑定要素为 p1 SF / p2 SF / p3 SM（全文无 IS）；请求省略 noIssueAcknowledged → FZ-12 422 VALIDATION_FAILED，不生成 pRev、不改工作项/绑定/回执/迁移/审计。",
+      "sources": [
+        "FR-F4-06",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-12",
+        "states.json T06",
+        "issue #2 评论 7885444395"
+      ]
+    },
+    {
+      "id": "NC-58",
+      "kind": "NEGATIVE",
+      "title": "全文无 IS 且 noIssueAcknowledged=false（FZ-12）：422 VALIDATION_FAILED，保持待命题裁定且无写入",
+      "given": {
+        "state": "PENDING_PROPOSITION_ADJUDICATION",
+        "submitted": 2,
+        "required": 2,
+        "relationStaffRequired": true,
+        "relationStaffComplete": true,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/freeze",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{current}}",
+          "noIssueAcknowledged": false
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "mustReport": [
+          "显式确认"
+        ],
+        "stateAfter": "PENDING_PROPOSITION_ADJUDICATION",
+        "persisted": false
+      },
+      "basis": "FZ-12 / SRS v4.0 FR-F4-06：全文无 IS 须显式确认；false 不得替代 true（有 IS 场景无需该确认，见 PlatformIntegrationFlowTest）。",
+      "note": "默认绑定无 IS，请求显式 noIssueAcknowledged=false → 422 VALIDATION_FAILED 且零写入；仅显式 true 才放行（NC-42 / NC-29）。",
+      "sources": [
+        "FR-F4-06",
+        "contracts/proposition/adjudication-and-freeze.json propositionFreezeChecklist.FZ-12",
+        "states.json T06",
+        "issue #2 评论 7885444395"
       ]
     }
   ]

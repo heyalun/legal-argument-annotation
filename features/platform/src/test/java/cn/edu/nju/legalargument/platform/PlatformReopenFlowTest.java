@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -253,6 +254,15 @@ class PlatformReopenFlowTest {
     // T09 解冻后再次冻结：全部命题提交齐备（模型注入有效提交者），必须生成新 pRev，不得复用 P-03
     work.propositionSubmitters.add("u_p1");
     work.propositionSubmitters.add("u_p2");
+    MvcResult view =
+        mvc.perform(get("/api/v1/annotation/works/w_flow").header("X-Actor-Id", "u_prop"))
+            .andExpect(status().isOk())
+            .andReturn();
+    String digest =
+        mapper
+            .readTree(view.getResponse().getContentAsString(StandardCharsets.UTF_8))
+            .path("submissionDigest")
+            .asText();
     MvcResult refrozen =
         mvc.perform(
                 post("/api/v1/annotation/works/w_flow/freeze")
@@ -260,7 +270,10 @@ class PlatformReopenFlowTest {
                     .header("Idempotency-Key", "k-ref-freeze")
                     .header("If-Match", work.etag())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"confirm\":true}"))
+                    .content(
+                        "{\"confirm\":true,\"submissionDigest\":\""
+                            + digest
+                            + "\",\"noIssueAcknowledged\":true}"))
             .andExpect(status().isOk())
             .andReturn();
     JsonNode freezeBody =

@@ -253,12 +253,20 @@ class PlatformPersonnelFlowTest {
   }
 
   private MvcResult freeze(String workId, String actor, String key) throws Exception {
+    // v1.12：冻结必须携带客户端经 GET /works/{w} 读取的当前 submissionDigest（FZ-10），
+    // 且默认种子命题集无 IS，须显式 noIssueAcknowledged=true（FZ-12）
+    MvcResult view =
+        mvc.perform(get("/api/v1/annotation/works/" + workId).header("X-Actor-Id", actor)).andReturn();
+    assertEquals(200, view.getResponse().getStatus(), raw(view));
+    String digest = json(view).path("submissionDigest").asText();
     return postJson(
         "/api/v1/annotation/works/" + workId + "/freeze",
         actor,
         key,
         store.work(workId).etag(),
-        "{\"confirm\":true}");
+        "{\"confirm\":true,\"submissionDigest\":\""
+            + digest
+            + "\",\"noIssueAcknowledged\":true}");
   }
 
   // ---------- 测试 ----------

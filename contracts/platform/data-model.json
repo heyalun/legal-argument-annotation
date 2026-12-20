@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.11",
+  "contractVersion": "v1.12",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-20",
@@ -318,7 +318,7 @@
     {
       "id": "INV-16",
       "ownerDomain": "platform",
-      "text": "（v1.11）T06 冻结的 pRev 唯一来源为命题域 freezeForPlatform 的 FreezeOutcome.result().pRev()，平台不得自行生成或复用 pRev；冻结快照（FrozenVersion）按 (workId, pRev) 持久化且不可改写，活跃指针 activePRev 至多一个，旧版本保留为历史。新增关系（F6）只在当前 ACTIVE 冻结快照上校验与写入：Scope = (WorkItem.docId, activePRev)，docId 取 WorkItem.docId 并核验与绑定及 dRev 一致；经 RelationValidator.validateCreate 通过并完成人工确认（需确认告警须附 confirmationReason）后才在同一事务写入关系内容、draftRevision+1、graphRevision+1、graphDirty=true、回执与审计；Rejected/Pending/需确认未确认一律零写入（FR-F6-03/04/08、FR-F5-11、P-01、设计表 4-4）。"
+      "text": "（v1.11）T06 冻结的 pRev 唯一来源为命题域 freezeForPlatform 的 FreezeOutcome.result().pRev()，平台不得自行生成或复用 pRev；冻结快照（FrozenVersion）按 (workId, pRev) 持久化且不可改写，活跃指针 activePRev 至多一个，旧版本保留为历史。新增关系（F6）只在当前 ACTIVE 冻结快照上校验与写入：Scope = (WorkItem.docId, activePRev)，docId 取 WorkItem.docId 并核验与绑定及 dRev 一致；经 RelationValidator.validateCreate 通过并完成人工确认（需确认告警须附 confirmationReason）后才在同一事务写入关系内容、draftRevision+1、graphRevision+1、graphDirty=true、回执与审计；Rejected/Pending/需确认未确认一律零写入（FR-F6-03/04/08、FR-F5-11、P-01、设计表 4-4）。（v1.12）T06 请求 submissionDigest 必填非空，平台不得以当前摘要补默认值（缺失/null/空白 422 INVALID_OPERAND，不一致 409 BASE_CHANGED）；FZ-12 noIssueAcknowledged 只取请求显式 true；新增关系校验失败保留请求操作数位次，成功后 J/I 操作数按规范顺序（命题按显示序号升序在前、关系引用在后）重排并自 1 重编号后保存与生成表达式。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

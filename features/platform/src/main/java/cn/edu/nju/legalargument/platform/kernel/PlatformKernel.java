@@ -662,24 +662,19 @@ public class PlatformKernel {
 
   /**
    * 提交集合摘要（FZ-10）：按事务中当前已归集的命题提交者与提交草稿确定性计算；
-   * 提交集合或人员变化后摘要随之变化。客户端经 GET /works/{w} 读取并在冻结时携带。
+   * 提交集合或人员变化后摘要随之变化。客户端经 GET /works/{w} 读取并在冻结时携带（必填）。
    */
   public String submissionDigest(WorkItem work) {
-    java.util.TreeSet<String> parts = new java.util.TreeSet<>();
-    for (String id : work.propositionSubmitters) {
-      parts.add("submitter:" + id);
-    }
-    for (String id : work.propositionSubmissionDrafts) {
-      parts.add("draft:" + id);
-    }
-    return RequestHasher.hash("FREEZE_SUBMISSION_DIGEST", work.id, String.join("\n", parts));
+    return PropositionBridge.submissionDigest(work);
   }
 
   /**
-   * 事务中当前有效分配与提交集合 → 命题域冻结前提（v1.11）：人数按有效分配归集，
-   * 关系轮标注员数与裁定者取当前有效分配；FZ-01/FZ-02/FZ-10 由命题域冻结再校验。
+   * 事务中当前有效分配与提交集合 → 命题域冻结前提（v1.11/v1.12）：人数按有效分配归集，
+   * 关系轮标注员数与裁定者取当前有效分配；`noIssueAcknowledged` 只取请求中显式确认的 true
+   * （FZ-12：全文无 IS 须显式确认，缺失/null/false 均不得替代）；FZ-01/FZ-02/FZ-10 由命题域冻结再校验。
    */
-  public PropositionWorkspace.Prerequisites propositionPrerequisites(WorkItem work) {
+  public PropositionWorkspace.Prerequisites propositionPrerequisites(
+      WorkItem work, boolean noIssueAcknowledged) {
     java.util.Set<String> propAnnotators = effectiveAssigned(work, PROPOSITION_ANNOTATOR_ROLE);
     java.util.Set<String> relAnnotators = effectiveAssigned(work, RELATION_ANNOTATOR_ROLE);
     java.util.Set<String> relAdjudicators = effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE);
@@ -698,6 +693,6 @@ public class PlatformKernel {
         true,
         0.0,
         java.util.Set.of(),
-        true);
+        noIssueAcknowledged);
   }
 }

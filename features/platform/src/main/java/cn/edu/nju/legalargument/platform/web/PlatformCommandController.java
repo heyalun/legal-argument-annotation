@@ -218,8 +218,12 @@ public class PlatformCommandController {
     }
 
     // ---- 事务提交：Accepted 且确认完成，才首次绑定并写入关系内容/修订/图版本/回执/审计 ----
+    // v1.12：J/I 成功保存前按规范顺序重排并自 1 重编号（命题按显示序号升序在前、关系引用在后）；
+    // 校验失败时 details 的 operands[i] 保留请求当时的规范位次（members 简写同序映射为 1 起）。
+    List<StoredRelation.Operand> canonicalOperands =
+        canonicalizeOperands(relationRequest.kind(), storedOperands, displayNos);
     String expression =
-        buildExpression(relationRequest.kind(), relationRequest.operands(), displayNos, expressions);
+        buildExpression(relationRequest.kind(), canonicalOperands, displayNos, expressions);
     if (bindRelationDraft) {
       draft.boundPRev = work.activePRev;
     }
@@ -228,7 +232,7 @@ public class PlatformCommandController {
             relationId,
             relationRequest.kind(),
             work.activePRev,
-            storedOperands,
+            canonicalOperands,
             expression,
             warnings,
             relationRequest.exceptionReason(),
@@ -246,7 +250,7 @@ public class PlatformCommandController {
     resp.put("pRev", work.activePRev);
     resp.put("boundPRev", draft.boundPRev);
     List<Map<String, Object>> operandsView = new ArrayList<>();
-    for (StoredRelation.Operand o : storedOperands) {
+    for (StoredRelation.Operand o : stored.operands) {
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("role", o.role());
       m.put("kind", o.kind());
@@ -661,33 +665,49 @@ public class PlatformCommandController {
   }
 
   /**
-   * 按稳定结构生成表达式（P-03，v1.11）：命题用显示序号 pN、内层关系展开为其已存表达式；
-   * J/I 成员按显示序号升序（关系引用排后），S/A/M 保留角色方向。
+   * J/I 操作数规范化（v1.12，与 relation-render 规范化口径对齐）：命题成员按显示序号升序排在前面，
+   * 关系引用排在其后（按 id 升序）；S/A/M 保持 SOURCE/TARGET 角色与请求位次。成功后按规范顺序
+   * 自 1 连续重编号保存与回显；校验失败不调用本方法（保留请求原位置供定位）。
+   */
+  private static List<StoredRelation.Operand> canonicalizeOperands(
+      String kind, List<StoredRelation.Operand> operands, Map<String, Integer> displayNos) {
+    if (!"J".equals(kind) && !"I".equals(kind)) {
+      return operands;
+    }
+    List<StoredRelation.Operand> ordered = new ArrayList<>(operands);
+    ordered.sort(
+        (a, b) -> {
+          boolean aProp = "PROPOSITION".equals(a.kind());
+          boolean bProp = "PROPOSITION".equals(b.kind());
+          if (aProp && bProp) {
+            return Integer.compare(
+                displayNos.getOrDefault(a.id(), Integer.MAX_VALUE),
+                displayNos.getOrDefault(b.id(), Integer.MAX_VALUE));
+          }
+          if (aProp != bProp) {
+            return aProp ? -1 : 1;
+          }
+          return a.id().compareTo(b.id());
+        });
+    List<StoredRelation.Operand> renumbered = new ArrayList<>();
+    for (int i = 0; i < ordered.size(); i++) {
+      StoredRelation.Operand o = ordered.get(i);
+      renumbered.add(new StoredRelation.Operand(o.role(), o.kind(), o.id(), i + 1));
+    }
+    return renumbered;
+  }
+
+  /**
+   * 按稳定结构生成表达式（P-03；v1.11/v1.12）：操作数按已规范化的存储顺序；命题用显示序号 pN、
+   * 内层关系展开为其已存表达式（如 S(p1, p2)、J(p1, p2)、J(p2, M(p1, p3)) 中命题在前）。
    */
   private static String buildExpression(
       String kind,
-      List<OperandSpec> operands,
+      List<StoredRelation.Operand> operands,
       Map<String, Integer> displayNos,
       Map<String, String> expressions) {
-    List<OperandSpec> ordered = new ArrayList<>(operands);
-    if ("J".equals(kind) || "I".equals(kind)) {
-      ordered.sort(
-          (a, b) -> {
-            boolean aProp = "PROPOSITION".equals(a.kind());
-            boolean bProp = "PROPOSITION".equals(b.kind());
-            if (aProp && bProp) {
-              return Integer.compare(
-                  displayNos.getOrDefault(a.id(), Integer.MAX_VALUE),
-                  displayNos.getOrDefault(b.id(), Integer.MAX_VALUE));
-            }
-            if (aProp != bProp) {
-              return aProp ? -1 : 1;
-            }
-            return a.id().compareTo(b.id());
-          });
-    }
     List<String> parts = new ArrayList<>();
-    for (OperandSpec op : ordered) {
+    for (StoredRelation.Operand op : operands) {
       if ("PROPOSITION".equals(op.kind())) {
         Integer no = displayNos.get(op.id());
         parts.add(no == null ? op.id() : "p" + no);
@@ -752,13 +772,18 @@ public class PlatformCommandController {
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
 
-    // ---- v1.11（issue #12）：命题域真实冻结，pRev 只取 FreezeOutcome.result().pRev() ----
+    // ---- v1.11/v1.12（issue #12）：命题域真实冻结，pRev 只取 FreezeOutcome.result().pRev() ----
     PropositionBinding binding = kernel.propositionBinding(workId);
     requirePropositionBinding(work, binding, "命题冻结");
-    String currentDigest = kernel.submissionDigest(work);
-    PropositionWorkspace.Prerequisites prerequisites = kernel.propositionPrerequisites(work);
-    PropositionWorkspace.FreezePayload freezePayload =
-        freezePayload(payload, binding, currentDigest);
+    // FZ-12：全文无 IS 须显式确认——只认真实请求中显式提交的 true，缺失/null/false 均传 false
+    boolean noIssueAcknowledged = false;
+    if (payload != null && payload.isObject()) {
+      JsonNode ack = payload.get("noIssueAcknowledged");
+      noIssueAcknowledged = ack != null && ack.isBoolean() && ack.asBoolean();
+    }
+    PropositionWorkspace.Prerequisites prerequisites =
+        kernel.propositionPrerequisites(work, noIssueAcknowledged);
+    PropositionWorkspace.FreezePayload freezePayload = freezePayload(payload, binding);
     PropositionWorkspace.FreezeCommand freezeCommand =
         new PropositionWorkspace.FreezeCommand(idemKey, binding.revision, freezePayload);
     PropositionWorkspace workspace =
@@ -811,22 +836,24 @@ public class PlatformCommandController {
   }
 
   /**
-   * 冻结确认请求 → 命题域 FreezePayload（v1.11）：confirm/confirmed 二次确认（FZ-11）；
-   * 省略 submissionDigest 视为确认事务中当前提交集合（FZ-10 仍与当前集合摘要比对）；
-   * 省略 reason/guideClauses 时以已保存的裁定依据（decisionDraft）为准（FZ-09）。
+   * 冻结确认请求 → 命题域 FreezePayload（v1.11/v1.12）：confirm/confirmed 二次确认（FZ-11）；
+   * submissionDigest 为必填的提交集合摘要（FZ-10）——省略、null、非字符串或空串/空白均交给命题域按
+   * INVALID_OPERAND 拒绝，平台不得以服务端当前摘要补默认值；省略 reason/guideClauses 时以已保存的
+   * 裁定依据（decisionDraft）为准（FZ-09）；noIssueAcknowledged 由 Prerequisites 显式传入（FZ-12）。
    */
   private static PropositionWorkspace.FreezePayload freezePayload(
-      JsonNode payload, PropositionBinding binding, String currentDigest) {
+      JsonNode payload, PropositionBinding binding) {
     boolean confirmed = false;
-    String digest = currentDigest;
+    String digest = null;
     boolean carriesBasis = false;
     String reason = null;
     List<String> clauses = List.of();
     if (payload != null && payload.isObject()) {
       JsonNode confirmNode = payload.has("confirm") ? payload.get("confirm") : payload.get("confirmed");
       confirmed = confirmNode != null && confirmNode.isBoolean() && confirmNode.asBoolean();
-      if (payload.hasNonNull("submissionDigest")) {
-        digest = payload.get("submissionDigest").asText();
+      if (payload.has("submissionDigest")) {
+        JsonNode digestNode = payload.get("submissionDigest");
+        digest = digestNode != null && digestNode.isTextual() ? digestNode.asText() : null;
       }
       if (payload.has("reason") || payload.has("guideClauses")) {
         carriesBasis = true;

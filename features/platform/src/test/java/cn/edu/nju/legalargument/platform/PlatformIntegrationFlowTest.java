@@ -145,6 +145,19 @@ class PlatformIntegrationFlowTest {
         body);
   }
 
+  /** 模拟客户端先 GET /works/{w} 读取当前提交集合摘要，再随冻结请求携带（FZ-10 必填）。 */
+  private String digestOf(String workId, String actor) throws Exception {
+    JsonNode view = json(getWith("/api/v1/annotation/works/" + workId, actor));
+    return view.path("submissionDigest").asText();
+  }
+
+  /** 默认种子命题集无 IS，完整冻结请求须同时携带当前摘要与显式 noIssueAcknowledged=true。 */
+  private String fullFreezeBody(String digest) {
+    return "{\"confirm\":true,\"submissionDigest\":\""
+        + digest
+        + "\",\"noIssueAcknowledged\":true}";
+  }
+
   @Test
   void t06FreezesThroughPropositionDomainWithRealPRevAndPersistsSnapshot() throws Exception {
     String workId = createAndPublish("k-fz");
@@ -160,8 +173,7 @@ class PlatformIntegrationFlowTest {
     String digest = beforeView.path("submissionDigest").asText();
     assertFalse(digest.isBlank(), "应暴露当前提交集合摘要");
 
-    MvcResult frozen =
-        freeze(workId, "pa", "k-fz-go", "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}");
+    MvcResult frozen = freeze(workId, "pa", "k-fz-go", fullFreezeBody(digest));
     String frozenRaw = raw(frozen);
     assertEquals(200, frozen.getResponse().getStatus(), frozenRaw);
     JsonNode fb = json(frozen);
@@ -198,8 +210,7 @@ class PlatformIntegrationFlowTest {
     PlatformStore.Snapshot afterFreeze = store.snapshot();
     int audits = store.auditEvents().size();
     int transitions = store.transitions().size();
-    MvcResult replay =
-        freeze(workId, "pa", "k-fz-go", "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}");
+    MvcResult replay = freeze(workId, "pa", "k-fz-go", fullFreezeBody(digest));
     assertEquals(200, replay.getResponse().getStatus(), raw(replay));
     assertEquals(frozenRaw.trim(), raw(replay).trim(), "重放应返回原冻结回执");
     assertEquals(afterFreeze, store.snapshot(), "重放不得重复写版本/回执/审计/迁移");
@@ -211,10 +222,36 @@ class PlatformIntegrationFlowTest {
   void freezeRejectionsMapDomainCodesAndLeaveEverythingUntouched() throws Exception {
     String workId = createAndPublish("k-fzr");
     moveToPropositionAdjudication(workId);
+    String digest = digestOf(workId, "p1");
     PlatformStore.Snapshot before = store.snapshot();
 
-    // FZ-11：未完成二次确认
-    MvcResult unconfirmed = freeze(workId, "pa", "k-unconfirmed", "{\"confirm\":false}");
+    // FZ-10（硬门禁，v1.12）：省略提交集合摘要不得由平台补当前摘要 → 422 INVALID_OPERAND
+    MvcResult missingDigest =
+        freeze(workId, "pa", "k-missing-digest", "{\"confirm\":true,\"noIssueAcknowledged\":true}");
+    assertEquals(422, missingDigest.getResponse().getStatus(), raw(missingDigest));
+    assertEquals("INVALID_OPERAND", json(missingDigest).path("error").path("code").asText());
+    assertTrue(raw(missingDigest).contains("提交集合摘要"));
+    assertEquals(before, store.snapshot(), "缺失摘要不得产生任何写入");
+
+    // FZ-10：submissionDigest=null → 422 INVALID_OPERAND，零写入
+    MvcResult nullDigest =
+        freeze(
+            workId,
+            "pa",
+            "k-null-digest",
+            "{\"confirm\":true,\"submissionDigest\":null,\"noIssueAcknowledged\":true}");
+    assertEquals(422, nullDigest.getResponse().getStatus(), raw(nullDigest));
+    assertEquals("INVALID_OPERAND", json(nullDigest).path("error").path("code").asText());
+    assertTrue(raw(nullDigest).contains("提交集合摘要"));
+    assertEquals(before, store.snapshot(), "null 摘要不得产生任何写入");
+
+    // FZ-11：未完成二次确认（携带有效摘要后才到达二次确认校验）
+    MvcResult unconfirmed =
+        freeze(
+            workId,
+            "pa",
+            "k-unconfirmed",
+            "{\"confirm\":false,\"submissionDigest\":\"" + digest + "\"}");
     assertEquals(422, unconfirmed.getResponse().getStatus(), raw(unconfirmed));
     assertEquals("VALIDATION_FAILED", json(unconfirmed).path("error").path("code").asText());
     assertTrue(raw(unconfirmed).contains("二次确认"));
@@ -222,9 +259,13 @@ class PlatformIntegrationFlowTest {
     assertEquals("PENDING_PROPOSITION_ADJUDICATION", store.work(workId).state);
     assertNull(store.work(workId).activePRev);
 
-    // FZ-10：提交集合摘要与当前集合不一致
+    // FZ-10：提交集合摘要与当前集合不一致 → 409 BASE_CHANGED
     MvcResult stale =
-        freeze(workId, "pa", "k-stale", "{\"confirm\":true,\"submissionDigest\":\"stale-digest\"}");
+        freeze(
+            workId,
+            "pa",
+            "k-stale",
+            "{\"confirm\":true,\"submissionDigest\":\"stale-digest\",\"noIssueAcknowledged\":true}");
     assertEquals(409, stale.getResponse().getStatus(), raw(stale));
     assertEquals("BASE_CHANGED", json(stale).path("error").path("code").asText());
     assertTrue(raw(stale).contains("提交集合摘要"));
@@ -232,31 +273,108 @@ class PlatformIntegrationFlowTest {
 
     // FZ-09：裁定理由与已保存依据不一致
     MvcResult mismatch =
-        freeze(workId, "pa", "k-mismatch", "{\"confirm\":true,\"reason\":\"另一套理由\"}");
+        freeze(
+            workId,
+            "pa",
+            "k-mismatch",
+            "{\"confirm\":true,\"submissionDigest\":\""
+                + digest
+                + "\",\"noIssueAcknowledged\":true,\"reason\":\"另一套理由\"}");
     assertEquals(422, mismatch.getResponse().getStatus(), raw(mismatch));
     assertEquals("VALIDATION_FAILED", json(mismatch).path("error").path("code").asText());
     assertTrue(raw(mismatch).contains("裁定理由"));
     assertEquals(before, store.snapshot(), "裁定依据不一致不得产生任何写入");
 
-    // 被拒请求不写回执：同一键修正载荷后可成功冻结
-    MvcResult ok = freeze(workId, "pa", "k-unconfirmed", "{\"confirm\":true}");
+    // FZ-12：全文无 IS 但未显式确认（省略 / false）→ 422 VALIDATION_FAILED，不得以默认值替代
+    MvcResult ackOmitted =
+        freeze(
+            workId,
+            "pa",
+            "k-ack-omitted",
+            "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}");
+    assertEquals(422, ackOmitted.getResponse().getStatus(), raw(ackOmitted));
+    assertEquals("VALIDATION_FAILED", json(ackOmitted).path("error").path("code").asText());
+    assertTrue(raw(ackOmitted).contains("显式确认"));
+    assertEquals(before, store.snapshot(), "未显式确认无 IS 不得产生任何写入");
+
+    MvcResult ackFalse =
+        freeze(
+            workId,
+            "pa",
+            "k-ack-false",
+            "{\"confirm\":true,\"submissionDigest\":\""
+                + digest
+                + "\",\"noIssueAcknowledged\":false}");
+    assertEquals(422, ackFalse.getResponse().getStatus(), raw(ackFalse));
+    assertEquals("VALIDATION_FAILED", json(ackFalse).path("error").path("code").asText());
+    assertTrue(raw(ackFalse).contains("显式确认"));
+    assertEquals(before, store.snapshot(), "noIssueAcknowledged=false 不得替代 true");
+
+    // 修正载荷后（同键 k-unconfirmed 此前被拒不写回执）可成功冻结
+    MvcResult ok = freeze(workId, "pa", "k-unconfirmed", fullFreezeBody(digest));
     assertEquals(200, ok.getResponse().getStatus(), raw(ok));
     assertTrue(json(ok).path("pRev").asText().startsWith("pRev-"));
     assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
 
     // 成功回执已写入：同键异摘要 → 409 KEY_REUSED，不改状态、不重写任何记录
     PlatformStore.Snapshot afterOk = store.snapshot();
-    MvcResult reused = freeze(workId, "pa", "k-unconfirmed", "{\"confirm\":false}");
+    MvcResult reused =
+        freeze(
+            workId,
+            "pa",
+            "k-unconfirmed",
+            "{\"confirm\":false,\"submissionDigest\":\"" + digest + "\"}");
     assertEquals(409, reused.getResponse().getStatus(), raw(reused));
     assertEquals("KEY_REUSED", json(reused).path("error").path("code").asText());
     assertEquals(afterOk, store.snapshot());
   }
 
   @Test
+  void freezeWithoutIssueAcknowledgmentSucceedsWhenDraftContainsIssueFocus() throws Exception {
+    String workId = createAndPublish("k-is");
+    moveToPropositionAdjudication(workId);
+    PropositionBinding binding = store.propositionBinding(workId);
+    // 有 IS 的命题集：p1(IS 争议焦点) + p2(SF) + p3(SM)，覆盖全部切割单元
+    String text = PropositionTestSupport.TEXT;
+    binding.draft =
+        new java.util.ArrayList<>(
+            List.of(
+                new cn.edu.nju.legalargument.proposition.PropositionElement(
+                    "p1",
+                    1,
+                    0,
+                    4,
+                    "IS",
+                    cn.edu.nju.legalargument.proposition.PropositionWorkspace.hash(
+                        text.substring(0, 4)),
+                    java.util.Set.of(),
+                    List.of()),
+                binding.draft.get(1),
+                binding.draft.get(2)));
+    String digest = digestOf(workId, "p1");
+    // 有 IS 时无需 noIssueAcknowledged 显式确认（FZ-12 仅针对全文无 IS）
+    MvcResult frozen =
+        freeze(
+            workId,
+            "pa",
+            "k-is-freeze",
+            "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}");
+    String frozenRaw = raw(frozen);
+    assertEquals(200, frozen.getResponse().getStatus(), frozenRaw);
+    assertTrue(json(frozen).path("pRev").asText().startsWith("pRev-"));
+    assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
+    var version = binding.versions.get(0);
+    assertTrue(
+        version.elements().stream().anyMatch(e -> "IS".equals(e.typeCode())),
+        "冻结快照应包含 IS 要素");
+  }
+
+  @Test
   void addRelationValidatesAgainstFrozenSnapshotAndPersistsReadback() throws Exception {
     String workId = createAndPublish("k-rel");
     moveToPropositionAdjudication(workId);
-    MvcResult frozen = freeze(workId, "pa", "k-rel-freeze", "{\"confirm\":true}");
+    String relDigest = digestOf(workId, "p1");
+    MvcResult frozen = freeze(workId, "pa", "k-rel-freeze", fullFreezeBody(relDigest));
     assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
     String pRev = store.work(workId).activePRev;
     assertNotNull(pRev);
@@ -422,7 +540,7 @@ class PlatformIntegrationFlowTest {
     assertEquals(4, draft.revision);
     assertEquals(3, draft.graphRevision);
 
-    // J 成员简写：J(p1, p2) 合法保存，表达式按显示序号升序
+    // J 成员简写：请求顺序 [p2, p1] 校验通过后按显示序号升序重排、自 1 重编号保存并回显（v1.12）
     MvcResult jResult =
         postJson(
             relUrl,
@@ -434,6 +552,12 @@ class PlatformIntegrationFlowTest {
     JsonNode jb = json(jResult);
     assertEquals("R-04", jb.path("relationId").asText());
     assertEquals("J(p1, p2)", jb.path("expression").asText(), "J 成员表达式应按显示序号升序");
+    assertEquals("p1", jb.path("operands").get(0).path("id").asText(), "J/I 成功后操作数按显示序号升序存储");
+    assertEquals(1, jb.path("operands").get(0).path("ordinal").asInt());
+    assertEquals("p2", jb.path("operands").get(1).path("id").asText());
+    assertEquals(2, jb.path("operands").get(1).path("ordinal").asInt());
+    assertEquals("p1", draft.relations.get(3).operands.get(0).id(), "草稿内持久化顺序应与回显一致");
+    assertEquals(1, draft.relations.get(3).operands.get(0).ordinal());
     assertEquals(4, draft.relations.size());
     assertEquals(5, draft.revision);
     assertEquals(4, draft.graphRevision);
@@ -443,6 +567,10 @@ class PlatformIntegrationFlowTest {
     assertEquals(4, finalDraft.path("relations").size());
     assertEquals("S(p1, p2)", finalDraft.path("relations").get(0).path("expression").asText());
     assertEquals("J(p1, p2)", finalDraft.path("relations").get(3).path("expression").asText());
+    assertEquals(
+        "p1", finalDraft.path("relations").get(3).path("operands").get(0).path("id").asText());
+    assertEquals(
+        1, finalDraft.path("relations").get(3).path("operands").get(0).path("ordinal").asInt());
     assertEquals(4, finalDraft.path("graphRevision").asInt());
     assertTrue(finalDraft.path("graphDirty").asBoolean());
   }

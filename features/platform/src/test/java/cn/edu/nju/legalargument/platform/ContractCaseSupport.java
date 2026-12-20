@@ -3,6 +3,7 @@ package cn.edu.nju.legalargument.platform;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
@@ -11,6 +12,7 @@ import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -133,8 +135,18 @@ final class ContractCaseSupport {
 
     String body = (method.equals("POST") || method.equals("PUT")) ? "{\"case\":\"" + id + "\"}" : "";
     if (w.has("body")) {
+      JsonNode reqBody = w.get("body");
+      if (workId != null
+          && reqBody.isObject()
+          && reqBody.has("submissionDigest")
+          && "{{current}}".equals(reqBody.get("submissionDigest").asText())) {
+        // v1.12 夹具占位：模拟客户端先 GET /works/{w} 取得当前提交集合摘要后随冻结请求携带（FZ-10，必填非空）
+        ObjectNode copy = ((ObjectNode) reqBody).deepCopy();
+        copy.put("submissionDigest", PropositionBridge.submissionDigest(store.work(workId)));
+        reqBody = copy;
+      }
       try {
-        body = mapper.writeValueAsString(w.get("body"));
+        body = mapper.writeValueAsString(reqBody);
       } catch (Exception e) {
         throw new IllegalStateException("无法序列化用例请求体：" + id, e);
       }

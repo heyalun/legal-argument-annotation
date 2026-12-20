@@ -16,6 +16,21 @@ public final class PropositionBridge {
 
   private PropositionBridge() {}
 
+  /**
+   * 提交集合摘要（FZ-10）：按事务中当前已归集的命题提交者与提交草稿确定性计算；
+   * 提交集合或人员变化后摘要随之变化。客户端经 GET /works/{w} 读取并在冻结时携带（必填）。
+   */
+  public static String submissionDigest(WorkItem work) {
+    java.util.TreeSet<String> parts = new java.util.TreeSet<>();
+    for (String id : work.propositionSubmitters) {
+      parts.add("submitter:" + id);
+    }
+    for (String id : work.propositionSubmissionDrafts) {
+      parts.add("draft:" + id);
+    }
+    return RequestHasher.hash("FREEZE_SUBMISSION_DIGEST", work.id, String.join("\n", parts));
+  }
+
   /** 以平台绑定事实构造命题域工作区；冻结与快照读取均经此入口。 */
   public static PropositionWorkspace workspace(
       PropositionBinding binding,
