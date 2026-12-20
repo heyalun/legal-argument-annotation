@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.8",
+  "contractVersion": "v1.9",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-20",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -93,19 +93,19 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/tasks",
-      "note": "新建任务草稿（v1.8；FR-F2-01、UC03 步骤 1）：仅 TASK_CREATOR（CREATE_TASK）；body 取 input/task-config.schema.json 结构，草稿允许缺项（guideRevisionId 可缺省、documents 可为空、rounds 可不足 2 人），字段出现即校验：diffThreshold ∈ [0.05,0.30]、cutToleranceChars ∈ [0,10]、启用编码 ∈ 15 个合法码、取消必备子类 SM-C 须 cancelRequiredSubclassAcknowledged=true、同轮兼任须 coAssignmentAcknowledged=true、文书 ≤50；成功返回 taskId、taskStatus=DRAFT、missingForPublish、revision 与 ETag；草稿不通知任何人；同键同摘要重放返回同一任务"
+      "note": "新建任务草稿（v1.8；FR-F2-01、UC03 步骤 1）：仅 TASK_CREATOR（CREATE_TASK）；body 取 input/task-config.schema.json 结构，草稿允许缺项（guideRevisionId 可缺省、documents 可为空、rounds 可不足 2 人），字段出现即校验：diffThreshold ∈ [0.05,0.30]、cutToleranceChars ∈ [0,10]、启用编码 ∈ 15 个合法码、取消必备子类 SM-C 须 cancelRequiredSubclassAcknowledged=true、同轮兼任须 coAssignmentAcknowledged=true、文书 ≤50；成功返回 taskId、taskStatus=DRAFT、missingForPublish、revision 与 ETag；草稿不通知任何人；同键同摘要重放返回同一任务 v1.9：字段出现即校验有效人员（须为已注册主体且持有对应角色，否则 422 VALIDATION_FAILED 一次列出全部无效人员，不建任务，NC-44）；cutToleranceChars 按原始整数数值范围校验、不得 asInt 截断（超大/越界 422 INVALID_OPERAND，NC-43）。"
     },
     {
       "domain": "annotation",
       "method": "PUT",
       "path": "/tasks/{id}",
-      "note": "保存任务草稿配置（v1.8；UC03 步骤 2–4）：仅草稿（DRAFT）与本任务配置者（创建者本人）；须 If-Match + Idempotency-Key；body 同任务配置（整份替换；缺项允许，按上述字段校验）；已发布（PUBLISHED）任务阶段一配置锁定，再配置 → 409 STAGE_CLOSED（FR-F2-09）；成功返回缺失项清单 missingForPublish 与新 ETag"
+      "note": "保存任务草稿配置（v1.8；UC03 步骤 2–4）：仅草稿（DRAFT）与本任务配置者（创建者本人）；须 If-Match + Idempotency-Key；body 同任务配置（整份替换；缺项允许，按上述字段校验）；已发布（PUBLISHED）任务阶段一配置锁定，再配置 → 409 STAGE_CLOSED（FR-F2-09）；成功返回缺失项清单 missingForPublish 与新 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/tasks/{id}",
-      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag"
+      "note": "读取任务摘要（v1.8）：仅任务创建者与已分配人员可见，其他人 404 NOT_VISIBLE；返回 taskId、配置摘要、taskStatus、publishedAt、configLocked、工作项列表（workId/docId/dRev/state）、revision 与 ETag v1.9：保存前同样校验有效人员（无效人员 422 VALIDATION_FAILED，无写入）。"
     },
     {
       "domain": "annotation",
@@ -123,7 +123,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/tasks/{id}/publish",
-      "note": "发布任务（T01，v1.8；FR-F2-06/07/09/10、R-TASK-13、UC03 步骤 4–5）：仅任务配置者（创建者本人）；任务须为 DRAFT，须 If-Match + Idempotency-Key；发布只校验公共配置与命题轮：指南版本已绑定（guideRevisionId 非空；BOUND 状态由输入域指南版本保证）、至少 1 份有效文书、命题轮有效标注员去重 ≥2 人且裁定者 1 人、阈值与推进方式合法、同轮兼任已记录；关系轮人员允许暂缺（冻结前补齐，FR-F2-07）；缺项 → 422 VALIDATION_FAILED 并列出缺失项；成功 → 每份文书生成一个 PENDING_CUT 工作项（(taskId, docId) 唯一）并写入分配（命题/关系标注员与裁定者、任务创建者），任务置 PUBLISHED 并记 publishedAt、阶段一配置锁定，写 T01 迁移与审计 PUBLISH_TASK；已发布任务以新键再次发布 → 409 STAGE_CLOSED；同键同摘要重放原回执，不重复生成工作项/迁移/审计（FR-F2-10）；响应 taskId、taskStatus、publishedAt、configLocked、works[{workId,docId,dRev,state}]、transition=T01、revision、etag"
+      "note": "发布任务（T01，v1.8；FR-F2-06/07/09/10、R-TASK-13、UC03 步骤 4–5）：仅任务配置者（创建者本人）；任务须为 DRAFT，须 If-Match + Idempotency-Key；发布只校验公共配置与命题轮：指南版本已绑定（guideRevisionId 非空；BOUND 状态由输入域指南版本保证）、至少 1 份有效文书、命题轮有效标注员去重 ≥2 人且裁定者 1 人、阈值与推进方式合法、同轮兼任已记录；关系轮人员允许暂缺（冻结前补齐，FR-F2-07）；缺项 → 422 VALIDATION_FAILED 并列出缺失项；成功 → 每份文书生成一个 PENDING_CUT 工作项（(taskId, docId) 唯一）并写入分配（命题/关系标注员与裁定者、任务创建者），任务置 PUBLISHED 并记 publishedAt、阶段一配置锁定，写 T01 迁移与审计 PUBLISH_TASK；已发布任务以新键再次发布 → 409 STAGE_CLOSED；同键同摘要重放原回执，不重复生成工作项/迁移/审计（FR-F2-10）；响应 taskId、taskStatus、publishedAt、configLocked、works[{workId,docId,dRev,state}]、transition=T01、revision、etag v1.9：发布再次校验有效人员（已注册主体 + 对应角色，无效项与缺项一并 422 VALIDATION_FAILED 列出）；成功生成的工作项持久化 taskId/docId 外键（设计表 6-2，不以 workId 解析）；工作项 requiredProposition / requiredRelation 按当前有效分配计算（关系轮暂缺为 0，后续人员变更重算）。"
     },
     {
       "domain": "annotation",
@@ -141,7 +141,13 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/advance-confirm",
-      "note": "人工确认推进（FR-F15-07，默认 MANUAL）：命题轮裁定者确认 T05（待要素标注 → 待命题裁定）、关系轮裁定者确认 T07（待关系标注 → 待关系裁定）；须全部有效标注员已提交（按有效标注员去重，同一标注员多份草稿不增加人数）；自动推进模式下无需调用（v1.5/v1.6）"
+      "note": "人工确认推进（FR-F15-07，默认 MANUAL）：命题轮裁定者确认 T05（待要素标注 → 待命题裁定）、关系轮裁定者确认 T07（待关系标注 → 待关系裁定）；须全部有效标注员已提交（按有效标注员去重，同一标注员多份草稿不增加人数）；自动推进模式下无需调用（v1.5/v1.6） v1.9：应提交人数与已提交人数按事务中当前有效分配（已注册主体 + 对应角色 + 分配）计算；轮次人员不齐备（有效标注员 ≥2 且有效裁定者恰 1）或零提交（0/0）不得推进（409 STAGE_CLOSED）。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/assignments",
+      "note": "人员变更 / 补位（v1.9；FR-F2-09、FR-F2-07、R-TASK-11、FR-F14-08、FR-F16-02、设计 §3.1.1/§3.7.2）：仅本任务配置者（TASK_CREATOR ∩ 本工作项 TASK_CREATOR 分配），须 If-Match + Idempotency-Key；body {round: PROPOSITION|RELATION, annotatorIds[], adjudicatorId?, coAssignmentAcknowledged?, reason?} 整份替换该轮在本工作项的人员分配；字段/枚举/类型非法 422 INVALID_OPERAND；所有人员须为已注册主体且持有对应角色（命题 PROPOSITION_ANNOTATOR/PROPOSITION_ADJUDICATOR；关系 RELATION_ANNOTATOR/RELATION_ADJUDICATOR），否则 422 VALIDATION_FAILED 一次列出全部无效项；同轮兼任须 coAssignmentAcknowledged=true 否则 422 VALIDATION_FAILED；每轮有效裁定者恰 1（单值整份替换，旧裁定者即失去本轮权限）；命题轮始终 ≥2 有效标注员 + 1 有效裁定者，关系轮开始后（activePRev 非空或处于关系轮）≥2 + 1，关系轮未开始允许暂缺（0 人、无裁定者）；轮次未开始前可增可减，已开始后只可增不可减（移除已分配标注员 → 409 STAGE_CLOSED，含已提交标注员提示）；成功更新有效分配、按当前有效分配重算 requiredProposition / requiredRelation / submitted*（兼容 T05/T06/T07/定稿）、追加 PersonnelChange 记录、写 PERSONNEL_CHANGE 强制审计（category=PERSONNEL_CHANGE，before/after 含人员与兼任标记）与回执；同键同摘要重放原回执不重复写；响应 workId/taskId/changeId/round/annotatorIds/adjudicatorId/coAssignmentAcknowledged/required*/submitted*/state/revision/etag；已定稿 → 409 STAGE_CLOSED；不可见 404；非配置者 403；缺 If-Match 428；过期 412；用例 NC-46~49"
     },
     {
       "domain": "annotation",
@@ -195,7 +201,7 @@
       "domain": "annotation",
       "method": "GET",
       "path": "/audit-events",
-      "note": "按操作人、时间区间、对象、操作类型筛选审计日志并导出；不提供修改/删除"
+      "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9）"
     },
     {
       "domain": "teaching",

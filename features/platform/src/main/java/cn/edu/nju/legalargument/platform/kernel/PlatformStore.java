@@ -150,6 +150,10 @@ public class PlatformStore {
           StringBuilder sb = new StringBuilder();
           sb.append(w.state)
               .append('|')
+              .append(w.taskId)
+              .append('|')
+              .append(w.docId)
+              .append('|')
               .append(w.revision)
               .append('|')
               .append(w.activePRev)
@@ -188,7 +192,12 @@ public class PlatformStore {
               .append('/')
               .append(w.relationSubmissionDrafts)
               .append('/')
-              .append(w.relationSubmissionHistory);
+              .append(w.relationSubmissionHistory)
+              .append('|')
+              .append(assignmentsSig(w))
+              .append('|')
+              .append(
+                  w.personnelChanges.stream().map(PersonnelChange::signature).toList());
           workSig.put(id, sb.toString());
         });
     Map<String, String> draftSig = new TreeMap<>();
@@ -259,6 +268,14 @@ public class PlatformStore {
         auditEvents.size(),
         transitions.size(),
         receipts.size());
+  }
+
+  private static String assignmentsSig(WorkItem w) {
+    StringBuilder sb = new StringBuilder();
+    new TreeMap<>(w.assignments)
+        .forEach(
+            (role, ids) -> sb.append(role).append('=').append(new java.util.TreeSet<>(ids)).append(';'));
+    return sb.toString();
   }
 
   /** 状态签名（不可变）。 */

@@ -13,6 +13,12 @@ public class WorkItem {
   public final String id;
   public String state;
 
+  /** 所属任务（v1.9 / 设计表 6-2：T01 发布时固定外键，后续不靠解析 workId 猜 taskId）。 */
+  public String taskId;
+
+  /** 所属文书（v1.9 / 设计表 6-2：T01 发布时固定外键，后续不靠解析 workId 猜 docId）。 */
+  public String docId;
+
   /** 当前活跃 pRev；未冻结为 null。 */
   public String activePRev;
 
@@ -69,6 +75,9 @@ public class WorkItem {
 
   /** 是否要求命题冻结前关系轮人员已补齐（v1.8：由任务发布 T01 生成的工作项为 true；FR-F2-07、T06）。 */
   public boolean relationStaffRequired;
+
+  /** 人员变更记录（v1.9；FR-F14-08、FR-F16-02：只追加，含变更前后值与兼任标记）。 */
+  public final List<PersonnelChange> personnelChanges = new ArrayList<>();
 
   public String disputeEscalationReason;
   public List<String> disputeReports = new ArrayList<>();

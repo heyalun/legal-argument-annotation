@@ -5,6 +5,7 @@ import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,11 @@ public class PlatformKernel {
   private static final Set<String> FROZEN_PROPOSITION_STATES =
       Set.of("PENDING_RELATION_ANNOTATION", "PENDING_RELATION_ADJUDICATION", "FINALIZED");
   private static final MediaType JSON_UTF8 = MediaType.parseMediaType("application/json; charset=UTF-8");
+
+  public static final String PROPOSITION_ANNOTATOR_ROLE = "PROPOSITION_ANNOTATOR";
+  public static final String PROPOSITION_ADJUDICATOR_ROLE = "PROPOSITION_ADJUDICATOR";
+  public static final String RELATION_ANNOTATOR_ROLE = "RELATION_ANNOTATOR";
+  public static final String RELATION_ADJUDICATOR_ROLE = "RELATION_ADJUDICATOR";
 
   private final PlatformStore store;
   private final ContractCatalog catalog;
@@ -135,6 +141,166 @@ public class PlatformKernel {
       throw new ApiException("NOT_VISIBLE");
     }
     return draft;
+  }
+
+  // ---------- 有效人员与应提交人数（v1.9：每次推进按事务中当前有效分配计算，设计 §3.1.1、BR04） ----------
+
+  public static String annotatorRole(boolean propositionRound) {
+    return propositionRound ? PROPOSITION_ANNOTATOR_ROLE : RELATION_ANNOTATOR_ROLE;
+  }
+
+  public static String adjudicatorRole(boolean propositionRound) {
+    return propositionRound ? PROPOSITION_ADJUDICATOR_ROLE : RELATION_ADJUDICATOR_ROLE;
+  }
+
+  public Actor actorOrNull(String userId) {
+    return userId == null ? null : store.findActor(userId).orElse(null);
+  }
+
+  /** 有效分配 = 已分配到该角色 ∩ 已注册主体且持有该角色（丙 2026-12-20 复核意见 2）。 */
+  public java.util.Set<String> effectiveAssigned(WorkItem work, String role) {
+    java.util.Set<String> out = new java.util.LinkedHashSet<>();
+    // 只读查询：不得用 assigned(role)（会 computeIfAbsent 写入空集合，破坏被拒请求零副作用）
+    java.util.Set<String> raw = work.assignments.get(role);
+    if (raw == null) {
+      return out;
+    }
+    for (String id : raw) {
+      Actor a = actorOrNull(id);
+      if (a != null && a.hasRole(role)) {
+        out.add(id);
+      }
+    }
+    return out;
+  }
+
+  public int effectiveRequired(WorkItem work, boolean propositionRound) {
+    return effectiveAssigned(work, annotatorRole(propositionRound)).size();
+  }
+
+  public int effectiveSubmitted(WorkItem work, boolean propositionRound) {
+    java.util.Set<String> ann = effectiveAssigned(work, annotatorRole(propositionRound));
+    java.util.Set<String> subs =
+        propositionRound ? work.propositionSubmitters : work.relationSubmitters;
+    int count = 0;
+    for (String id : subs) {
+      if (ann.contains(id)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** 成功提交/冻结/人员变更后重算缓存的应提交与已提交人数（只在提交成功路径调用）。 */
+  public void recalcStaffCounts(WorkItem work) {
+    work.requiredProposition = effectiveRequired(work, true);
+    work.submittedProposition = effectiveSubmitted(work, true);
+    work.requiredRelation = effectiveRequired(work, false);
+    work.submittedRelation = effectiveSubmitted(work, false);
+  }
+
+  /**
+   * 轮次有效人员齐备条件：有效标注员 ≥ 2 且有效裁定者恰为 1（每轮单裁定者，设计表 6-2 RoleAssignment）。
+   * 只读校验，不修改工作项（被拒请求必须零副作用）。
+   */
+  public List<String> roundStaffProblems(WorkItem work, boolean propositionRound) {
+    String roundZh = propositionRound ? "命题轮" : "关系轮";
+    List<String> problems = new java.util.ArrayList<>();
+    int ann = effectiveAssigned(work, annotatorRole(propositionRound)).size();
+    int adj = effectiveAssigned(work, adjudicatorRole(propositionRound)).size();
+    if (ann < 2) {
+      problems.add(roundZh + "有效标注员不少于 2 人（当前 " + ann + " 人）");
+    }
+    if (adj != 1) {
+      problems.add(roundZh + "有效裁定者恰为 1 人（当前 " + adj + " 人）");
+    }
+    return problems;
+  }
+
+  /** 关系轮是否已开始（已冻结进入关系轮；T09 解冻后回到待命题裁定、activePRev 清空则视为未开始）。 */
+  public boolean relationRoundStarted(WorkItem work) {
+    return work.activePRev != null
+        || "PENDING_RELATION_ANNOTATION".equals(work.state)
+        || "PENDING_RELATION_ADJUDICATION".equals(work.state)
+        || "FINALIZED".equals(work.state);
+  }
+
+  public boolean propositionRoundStarted(WorkItem work) {
+    return !isEarlyState(work.state);
+  }
+
+  /** 校验单个人员是否为有效人员（已注册且持有对应角色）；无效时返回详情与消息。 */
+  public List<ErrorResponse.Detail> invalidStaffUser(
+      String userId, String role, String field, List<String> messages) {
+    Actor a = actorOrNull(userId);
+    if (a == null) {
+      String m = "人员 " + userId + " 未注册，不是有效人员（须为已注册主体且持有 " + role + " 角色）";
+      messages.add(m);
+      return List.of(new ErrorResponse.Detail(field, userId, m, role));
+    }
+    if (!a.hasRole(role)) {
+      String m = "人员 " + userId + " 不具备 " + role + " 角色，不是有效人员";
+      messages.add(m);
+      return List.of(new ErrorResponse.Detail(field, userId, m, role));
+    }
+    return List.of();
+  }
+
+  /** 任务配置（草稿/发布）人员有效性：所有出现的标注员/裁定者须为已注册主体且持对应角色（v1.9）。 */
+  public List<String> taskStaffProblems(Task task) {
+    List<String> problems = new java.util.ArrayList<>();
+    collectRoundStaffProblems(
+        task.proposition, true, "rounds.proposition", problems, null, null);
+    collectRoundStaffProblems(
+        task.relation, false, "rounds.relation", problems, null, null);
+    return problems;
+  }
+
+  /** 创建/更新任务草稿时的人员有效性校验；无效人员一次全部列出（422 VALIDATION_FAILED）。 */
+  public void requireValidTaskStaff(TaskConfigCodec.Config config) {
+    List<String> messages = new ArrayList<>();
+    List<ErrorResponse.Detail> details = new ArrayList<>();
+    collectRoundStaffProblems(
+        config.proposition(), true, "rounds.proposition", messages, details, null);
+    collectRoundStaffProblems(
+        config.relation(), false, "rounds.relation", messages, details, null);
+    if (!details.isEmpty()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          details,
+          "任务配置人员含无效人员（须为已注册主体且持有对应角色）：" + String.join("；", messages));
+    }
+  }
+
+  private void collectRoundStaffProblems(
+      TaskConfigCodec.Round round,
+      boolean propositionRound,
+      String prefix,
+      List<String> messages,
+      List<ErrorResponse.Detail> details,
+      String unused) {
+    if (round == null) {
+      return;
+    }
+    String annRole = annotatorRole(propositionRound);
+    String adjRole = adjudicatorRole(propositionRound);
+    List<String> annIds = Task.distinct(round.annotatorIds());
+    for (String id : annIds) {
+      // annotatorId 字段路径
+      List<ErrorResponse.Detail> d =
+          invalidStaffUser(id, annRole, prefix + ".annotatorIds", messages);
+      if (details != null) {
+        details.addAll(d);
+      }
+    }
+    String adj = round.adjudicatorId();
+    if (adj != null && !adj.isBlank()) {
+      List<ErrorResponse.Detail> d =
+          invalidStaffUser(adj.trim(), adjRole, prefix + ".adjudicatorId", messages);
+      if (details != null) {
+        details.addAll(d);
+      }
+    }
   }
 
   // ---------- 步骤 3：幂等回执 ----------
@@ -364,9 +530,29 @@ public class PlatformKernel {
   }
 
   public void recordAudit(Actor actor, String action, String objectId, String detail) {
+    recordAudit(actor, action, objectId, detail, "OTHER", null, null);
+  }
+
+  /** v1.9：带强制审计类别与变更前后值的审计记录（FR-F16-01/02）。 */
+  public void recordAudit(
+      Actor actor,
+      String action,
+      String objectId,
+      String detail,
+      String category,
+      Object before,
+      Object after) {
     store.appendAudit(
         new AuditEvent(
-            store.nextId("evt"), actor.id(), action, objectId, detail, java.time.Instant.now().toString()));
+            store.nextId("evt"),
+            actor.id(),
+            action,
+            objectId,
+            detail,
+            java.time.Instant.now().toString(),
+            category == null ? "OTHER" : category,
+            before,
+            after));
   }
 
   public void recordSuccess(

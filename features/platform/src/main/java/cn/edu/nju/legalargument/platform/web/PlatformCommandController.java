@@ -6,6 +6,7 @@ import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
+import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
@@ -160,30 +161,30 @@ public class PlatformCommandController {
     if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
       throw kernel.rejectStage(work, freezeMissing(work), freezeNext(work));
     }
-    if (work.submittedProposition < work.requiredProposition) {
+    // v1.9：应提交人数与已提交人数按事务中当前有效分配计算（不写回，被拒请求零副作用）
+    int propRequired = kernel.effectiveRequired(work, true);
+    int propSubmitted = kernel.effectiveSubmitted(work, true);
+    if (propSubmitted < propRequired) {
       throw kernel.rejectStage(
           work,
-          "命题轮全部有效标注员提交（当前 "
-              + work.submittedProposition
-              + "/"
-              + work.requiredProposition
-              + "）并完成人工确认",
+          "命题轮全部有效标注员提交（当前 " + propSubmitted + "/" + propRequired + "）并完成人工确认",
           "等待其余命题标注员提交后确认推进");
     }
-    // T06 守卫（v1.8 / FR-F2-07、R-TASK-08）：发布时关系轮允许暂缺，命题冻结前必须补齐
-    if (work.relationStaffRequired) {
-      int relAnnotators = work.assigned("RELATION_ANNOTATOR").size();
-      boolean hasAdjudicator = !work.assigned("RELATION_ADJUDICATOR").isEmpty();
-      if (relAnnotators < 2 || !hasAdjudicator) {
-        throw kernel.rejectStage(
-            work,
-            "关系轮人员已补齐（有效标注员不少于 2 人且裁定者 1 人；当前标注员 "
-                + relAnnotators
-                + " 人、裁定者 "
-                + (hasAdjudicator ? 1 : 0)
-                + " 人）",
-            "补齐关系轮人员（至少 2 名关系标注员与 1 名关系裁定者）后再冻结");
-      }
+    // T06 守卫（v1.8/v1.9 / FR-F2-07、R-TASK-08）：关系轮人员在命题冻结前须补齐
+    // （有效标注员 ≥2 且有效裁定者恰 1；每轮单裁定者）
+    List<String> relProblems = kernel.roundStaffProblems(work, false);
+    if (!relProblems.isEmpty()) {
+      throw kernel.rejectStage(
+          work,
+          "关系轮人员已补齐（" + String.join("；", relProblems) + "）",
+          "补齐关系轮人员（至少 2 名有效关系标注员与 1 名有效关系裁定者）后再冻结");
+    }
+    List<String> propProblems = kernel.roundStaffProblems(work, true);
+    if (!propProblems.isEmpty()) {
+      throw kernel.rejectStage(
+          work,
+          "命题轮人员已补齐（" + String.join("；", propProblems) + "）",
+          "补齐命题轮人员（至少 2 名有效命题标注员与 1 名有效命题裁定者）后再冻结");
     }
     kernel.requireIfMatch(ifMatch, work.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
@@ -197,10 +198,12 @@ public class PlatformCommandController {
     // 关系轮在新 pRev 上重新归集有效关系提交（旧 pRev 的提交保留为历史）
     work.relationSubmitters.clear();
     work.relationSubmissionDrafts.clear();
-    work.submittedRelation = 0;
+    // 按当前有效分配重算各轮应提交人数并清零关系轮已提交计数（v1.9）
+    kernel.recalcStaffCounts(work);
     work.revision++;
     kernel.recordTransition("T06", action, from, work.state, actor, "命题裁定确认冻结，生成 pRev");
-    kernel.recordAudit(actor, action, workId, "冻结命题集并生成 pRev " + newPRev);
+    kernel.recordAudit(
+        actor, action, workId, "冻结命题集并生成 pRev " + newPRev, "FREEZE", null, null);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
@@ -251,20 +254,25 @@ public class PlatformCommandController {
       throw kernel.rejectStage(
           work,
           "关系轮全部有效关系标注员提交（当前 "
-              + work.submittedRelation
+              + kernel.effectiveSubmitted(work, false)
               + "/"
-              + work.requiredRelation
+              + kernel.effectiveRequired(work, false)
               + "）并完成人工确认与图示复核",
           "等待其余关系标注员提交后确认推进");
     }
-    if (work.submittedRelation < work.requiredRelation) {
+    List<String> relStaffProblems = kernel.roundStaffProblems(work, false);
+    if (!relStaffProblems.isEmpty()) {
       throw kernel.rejectStage(
           work,
-          "关系轮全部有效关系标注员提交（当前 "
-              + work.submittedRelation
-              + "/"
-              + work.requiredRelation
-              + "）",
+          "关系轮人员已补齐（" + String.join("；", relStaffProblems) + "）",
+          "补齐关系轮人员（至少 2 名有效关系标注员与 1 名有效关系裁定者）后再确认定稿");
+    }
+    int relRequired = kernel.effectiveRequired(work, false);
+    int relSubmitted = kernel.effectiveSubmitted(work, false);
+    if (relSubmitted < relRequired) {
+      throw kernel.rejectStage(
+          work,
+          "关系轮全部有效关系标注员提交（当前 " + relSubmitted + "/" + relRequired + "）",
           "等待其余关系标注员提交后确认推进");
     }
     kernel.requireIfMatch(ifMatch, work.etag());
@@ -274,9 +282,10 @@ public class PlatformCommandController {
     String from = work.state;
     work.state = "FINALIZED";
     work.rRev = "R-01";
+    kernel.recalcStaffCounts(work);
     work.revision++;
     kernel.recordTransition("T08", action, from, work.state, actor, "关系裁定确认定稿，写入 rRev 与 FinalSnapshot");
-    kernel.recordAudit(actor, action, workId, "定稿关系并写入 rRev / FinalSnapshot");
+    kernel.recordAudit(actor, action, workId, "定稿关系并写入 rRev / FinalSnapshot", "FINALIZE", null, null);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
@@ -497,7 +506,8 @@ public class PlatformCommandController {
     resp.put("gRev", work.gRev);
     resp.put("pRev", work.activePRev);
     resp.put("rRev", work.rRev);
-    kernel.recordAudit(actor, action, workId, "发起导出（携带三版本号，留痕不改状态）");
+    kernel.recordAudit(
+        actor, action, workId, "发起导出（携带三版本号，留痕不改状态）", "EXPORT", null, null);
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
@@ -563,12 +573,16 @@ public class PlatformCommandController {
       // 按有效标注员去重归集：同一标注员多份草稿/不同幂等键只计 1 人，补交保留历史（v1.6 / NC-25）
       work.propositionSubmissionDrafts.add(draft.id);
       boolean newlyCounted = work.propositionSubmitters.add(actor.id());
+      // v1.9：按事务中当前有效分配重算应提交/已提交人数
+      kernel.recalcStaffCounts(work);
       if (newlyCounted) {
-        work.submittedProposition++;
         if (work.submittedProposition == 1) {
           work.subFlags.add("ADJUDICATION_DRAFT");
         }
-        if (work.submittedProposition >= work.requiredProposition
+        boolean staffReady = kernel.roundStaffProblems(work, true).isEmpty();
+        if (staffReady
+            && work.requiredProposition >= 2
+            && work.submittedProposition >= work.requiredProposition
             && "AUTO".equals(work.advanceMode)) {
           work.state = "PENDING_PROPOSITION_ADJUDICATION";
           transitionId = "T05";
@@ -579,12 +593,15 @@ public class PlatformCommandController {
       work.relationSubmissionDrafts.add(draft.id);
       work.relationSubmissionHistory.add(draft.id);
       boolean newlyCounted = work.relationSubmitters.add(actor.id());
+      kernel.recalcStaffCounts(work);
       if (newlyCounted) {
-        work.submittedRelation++;
         if (work.submittedRelation == 1) {
           work.subFlags.add("ADJUDICATION_DRAFT");
         }
-        if (work.submittedRelation >= work.requiredRelation
+        boolean staffReady = kernel.roundStaffProblems(work, false).isEmpty();
+        if (staffReady
+            && work.requiredRelation >= 2
+            && work.submittedRelation >= work.requiredRelation
             && "AUTO".equals(work.advanceMode)) {
           work.state = "PENDING_RELATION_ADJUDICATION";
           transitionId = "T07";
@@ -653,25 +670,37 @@ public class PlatformCommandController {
     }
     kernel.requireWriteScope(actor, work, operation);
     if (propositionRound) {
-      if (work.submittedProposition < work.requiredProposition) {
+      // v1.9：按事务中当前有效分配计算应提交/已提交人数；人员不齐备或零提交不得推进
+      List<String> propProblems = kernel.roundStaffProblems(work, true);
+      if (!propProblems.isEmpty()) {
         throw kernel.rejectStage(
             work,
-            "命题轮全部有效标注员提交（当前 "
-                + work.submittedProposition
-                + "/"
-                + work.requiredProposition
-                + "）",
+            "命题轮人员已补齐（" + String.join("；", propProblems) + "）",
+            "补齐命题轮人员（至少 2 名有效命题标注员与 1 名有效命题裁定者）后再确认推进");
+      }
+      int propRequired = kernel.effectiveRequired(work, true);
+      int propSubmitted = kernel.effectiveSubmitted(work, true);
+      if (propSubmitted < propRequired) {
+        throw kernel.rejectStage(
+            work,
+            "命题轮全部有效标注员提交（当前 " + propSubmitted + "/" + propRequired + "）",
             "等待其余命题标注员提交后再确认推进");
       }
     } else {
-      if (work.submittedRelation < work.requiredRelation) {
+      // v1.9：应提交人数与已提交人数按事务中当前有效分配计算（不写回）；零人/不齐备不得推进（0/0 不可放行）
+      List<String> relProblems = kernel.roundStaffProblems(work, false);
+      if (!relProblems.isEmpty()) {
         throw kernel.rejectStage(
             work,
-            "关系轮全部有效关系标注员提交（当前 "
-                + work.submittedRelation
-                + "/"
-                + work.requiredRelation
-                + "）",
+            "关系轮人员已补齐（" + String.join("；", relProblems) + "）",
+            "补齐关系轮人员（至少 2 名有效关系标注员与 1 名有效关系裁定者）后再确认推进");
+      }
+      int relRequired = kernel.effectiveRequired(work, false);
+      int relSubmitted = kernel.effectiveSubmitted(work, false);
+      if (relSubmitted < relRequired) {
+        throw kernel.rejectStage(
+            work,
+            "关系轮全部有效关系标注员提交（当前 " + relSubmitted + "/" + relRequired + "）",
             "等待其余关系标注员提交后再确认推进");
       }
     }
@@ -691,6 +720,7 @@ public class PlatformCommandController {
       transitionId = "T07";
       actionName = "ALL_RELATION_SUBMISSIONS_IN";
     }
+    kernel.recalcStaffCounts(work);
     work.revision++;
     kernel.recordTransition(
         transitionId, actionName, from, work.state, actor, "人工确认推进（" + work.advanceMode + "）");
@@ -903,7 +933,11 @@ public class PlatformCommandController {
         actor,
         "UNFREEZE",
         workId,
-        "执行定稿前回退：旧 pRev " + work.archivedPRev + " 归档为历史，主状态回待命题裁定并附 PROPOSITION_REVISION_FLAG");
+        "执行定稿前回退：旧 pRev " + work.archivedPRev + " 归档为历史，主状态回待命题裁定并附 PROPOSITION_REVISION_FLAG",
+        "UNFREEZE",
+        null,
+        null);
+    kernel.recalcStaffCounts(work);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", workId);
@@ -918,6 +952,344 @@ public class PlatformCommandController {
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, reqId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  // ---------- 人员变更 / 补位（v1.9；FR-F2-09、R-TASK-11、FR-F14-08、FR-F16-02、设计 §3.1.1/§3.7.2） ----------
+
+  /**
+   * 人员变更 / 补齐（POST /works/{w}/assignments）：本任务配置者按轮次整份提交本轮人员
+   * （annotatorIds + adjudicatorId + coAssignmentAcknowledged）。
+   *
+   * <ul>
+   *   <li>轮次未开始前可增可减；已开始（命题轮进入待要素标注及之后；关系轮已冻结 activePRev
+   *       非空或处于关系轮）只可增不可减（已分配标注员不得移除），裁定者按单裁定者语义可整份替换；
+   *   <li>所有人员须为已注册主体且持有对应角色（否则 422 VALIDATION_FAILED，全部列出）；
+   *       同轮兼任须 coAssignmentAcknowledged=true；每轮有效裁定者恰 1，命题轮始终 ≥2 有效标注员，
+   *       关系轮开始后 ≥2；关系轮未开始允许暂缺；
+   *   <li>成功更新当前有效分配、重算应提交人数、追加人员变更记录与 PERSONNEL_CHANGE 强制审计
+   *       （含 before / after 与兼任标记）、写回执；同键同摘要重放原回执。
+   * </ul>
+   */
+  @PostMapping("/works/{workId}/assignments")
+  public ResponseEntity<?> changeAssignment(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "CHANGE_ASSIGNMENT";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, "CONFIGURE_ASSIGNMENT");
+    if ("FINALIZED".equals(work.state)) {
+      throw kernel.rejectStage(
+          work, "工作项未定稿（已定稿只读，人员不可再变更）", "已定稿版本请按新建任务路径修订");
+    }
+    kernel.requireIfMatch(ifMatch, work.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    AssignmentPayload ap = parseAssignmentPayload(payload);
+
+    boolean propositionRound = "PROPOSITION".equals(ap.round());
+    String annRole = PlatformKernel.annotatorRole(propositionRound);
+    String adjRole = PlatformKernel.adjudicatorRole(propositionRound);
+    String roundZh = propositionRound ? "命题轮" : "关系轮";
+    boolean roundStarted =
+        propositionRound ? kernel.propositionRoundStarted(work) : kernel.relationRoundStarted(work);
+
+    // 已开始轮次只可增不可减（FR-F2-09：人员只可增不可减；不得移除已提交标注员）
+    if (roundStarted) {
+      List<String> currentAnn = new ArrayList<>(work.assigned(annRole));
+      List<String> removed = new ArrayList<>();
+      for (String id : currentAnn) {
+        if (!ap.annotatorIds().contains(id)) {
+          removed.add(id);
+        }
+      }
+      if (!removed.isEmpty()) {
+        java.util.Set<String> submitters =
+            propositionRound ? work.propositionSubmitters : work.relationSubmitters;
+        List<String> removedSubmitted = new ArrayList<>();
+        for (String id : removed) {
+          if (submitters.contains(id)) {
+            removedSubmitted.add(id);
+          }
+        }
+        String missing =
+            removedSubmitted.isEmpty()
+                ? "轮次已开始只可增不可减（不得移除已分配标注员：" + removed + "）"
+                : "轮次已开始只可增不可减（不得移除已提交标注员：" + removedSubmitted + "）";
+        throw kernel.rejectStage(
+            work, missing, "保留现有标注员并以增加人员方式变更；轮次开始前调整人员请先完成调整再推进");
+      }
+    }
+
+    // 有效人员校验：已注册主体且持有对应角色（全部列出，422 VALIDATION_FAILED）
+    List<ErrorResponse.Detail> invalidDetails = new ArrayList<>();
+    List<String> invalidMessages = new ArrayList<>();
+    for (String id : ap.annotatorIds()) {
+      invalidDetails.addAll(
+          kernel.invalidStaffUser(id, annRole, "annotatorIds", invalidMessages));
+    }
+    if (ap.adjudicatorId() != null) {
+      invalidDetails.addAll(
+          kernel.invalidStaffUser(ap.adjudicatorId(), adjRole, "adjudicatorId", invalidMessages));
+    }
+    if (!invalidDetails.isEmpty()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          invalidDetails,
+          roundZh + "人员含无效人员（须为已注册主体且持有对应角色）：" + String.join("；", invalidMessages));
+    }
+
+    // 同轮兼任须记录兼任标记（FR-F2-08、R-TASK-09）
+    if (ap.adjudicatorId() != null
+        && ap.annotatorIds().contains(ap.adjudicatorId())
+        && !ap.coAssignmentAcknowledged()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "coAssignmentAcknowledged",
+                  ap.adjudicatorId(),
+                  roundZh
+                      + "同一人兼任标注员与裁定者（职责冲突），须记录兼任标记 coAssignmentAcknowledged=true",
+                  "true")),
+          roundZh
+              + "同一人兼任标注员与裁定者（职责冲突）：须记录兼任标记 coAssignmentAcknowledged=true");
+    }
+
+    boolean needFullStaff = propositionRound || roundStarted;
+    if (needFullStaff && ap.annotatorIds().size() < 2) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "annotatorIds",
+                  workId,
+                  roundZh + "有效标注员少于 2 人（当前 " + ap.annotatorIds().size() + " 人）",
+                  "≥2")),
+          roundZh + "有效标注员少于 2 人（当前 " + ap.annotatorIds().size() + " 人）");
+    }
+    if (needFullStaff && ap.adjudicatorId() == null) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "adjudicatorId", workId, roundZh + "须指定 1 名有效裁定者", "1 人")),
+          roundZh + "有效裁定者须恰为 1 人（当前 0 人）");
+    }
+
+    List<String> beforeAnn = new ArrayList<>(work.assigned(annRole));
+    String beforeAdj =
+        work.assigned(adjRole).isEmpty() ? null : work.assigned(adjRole).iterator().next();
+    work.assigned(annRole).clear();
+    work.assigned(annRole).addAll(ap.annotatorIds());
+    work.assigned(adjRole).clear();
+    if (ap.adjudicatorId() != null) {
+      work.assigned(adjRole).add(ap.adjudicatorId());
+    }
+    // 当前有效分配变化后重算应提交人数（已提交计数按当前有效标注员归集）
+    kernel.recalcStaffCounts(work);
+
+    String changeId = "pc_" + kernel.nextId("chg");
+    PersonnelChange change =
+        new PersonnelChange(
+            changeId,
+            work.taskId,
+            work.id,
+            ap.round(),
+            beforeAnn,
+            new ArrayList<>(ap.annotatorIds()),
+            beforeAdj,
+            ap.adjudicatorId(),
+            ap.coAssignmentAcknowledged(),
+            actor.id(),
+            java.time.Instant.now().toString(),
+            ap.reason());
+    work.personnelChanges.add(change);
+    work.revision++;
+
+    Map<String, Object> before = new LinkedHashMap<>();
+    before.put("taskId", work.taskId);
+    before.put("workId", work.id);
+    before.put("round", ap.round());
+    before.put("annotatorIds", beforeAnn);
+    before.put("adjudicatorId", beforeAdj);
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("taskId", work.taskId);
+    after.put("workId", work.id);
+    after.put("round", ap.round());
+    after.put("annotatorIds", new ArrayList<>(ap.annotatorIds()));
+    after.put("adjudicatorId", ap.adjudicatorId());
+    after.put("coAssignmentAcknowledged", ap.coAssignmentAcknowledged());
+    kernel.recordAudit(
+        actor,
+        "PERSONNEL_CHANGE",
+        workId,
+        "人员变更（"
+            + roundZh
+            + "）：标注员 "
+            + beforeAnn
+            + " → "
+            + ap.annotatorIds()
+            + "，裁定者 "
+            + beforeAdj
+            + " → "
+            + ap.adjudicatorId()
+            + "，兼任标记="
+            + ap.coAssignmentAcknowledged(),
+        "PERSONNEL_CHANGE",
+        before,
+        after);
+
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("workId", work.id);
+    resp.put("taskId", work.taskId);
+    resp.put("changeId", changeId);
+    resp.put("round", ap.round());
+    resp.put("annotatorIds", new ArrayList<>(ap.annotatorIds()));
+    resp.put("adjudicatorId", ap.adjudicatorId());
+    resp.put("coAssignmentAcknowledged", ap.coAssignmentAcknowledged());
+    resp.put("requiredProposition", work.requiredProposition);
+    resp.put("submittedProposition", work.submittedProposition);
+    resp.put("requiredRelation", work.requiredRelation);
+    resp.put("submittedRelation", work.submittedRelation);
+    resp.put("state", work.state);
+    resp.put("revision", work.revision);
+    resp.put("etag", work.etag());
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  private record AssignmentPayload(
+      String round,
+      List<String> annotatorIds,
+      String adjudicatorId,
+      boolean coAssignmentAcknowledged,
+      String reason) {}
+
+  /** 人员变更请求体结构解析（字段/类型/枚举非法 → 422 INVALID_OPERAND；缺项由业务校验处理）。 */
+  private static AssignmentPayload parseAssignmentPayload(JsonNode payload) {
+    if (payload == null || !payload.isObject()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  null, null, "人员变更请求体应为 JSON 对象", "round/annotatorIds/adjudicatorId")));
+    }
+    java.util.Set<String> known =
+        java.util.Set.of(
+            "round", "annotatorIds", "adjudicatorId", "coAssignmentAcknowledged", "reason");
+    java.util.Iterator<String> names = payload.fieldNames();
+    while (names.hasNext()) {
+      String f = names.next();
+      if (!known.contains(f)) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(new ErrorResponse.Detail(f, null, "未知的人员变更字段：" + f, "contract")));
+      }
+    }
+    JsonNode roundNode = payload.get("round");
+    if (roundNode == null
+        || !roundNode.isTextual()
+        || (!"PROPOSITION".equals(roundNode.asText()) && !"RELATION".equals(roundNode.asText()))) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "round", null, "round 只允许 PROPOSITION 或 RELATION", "PROPOSITION|RELATION")));
+    }
+    String round = roundNode.asText();
+
+    List<String> annotators = new ArrayList<>();
+    if (payload.has("annotatorIds") && !payload.get("annotatorIds").isNull()) {
+      JsonNode arr = payload.get("annotatorIds");
+      if (!arr.isArray()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "annotatorIds", null, "标注员列表应为数组", "userId[]")));
+      }
+      java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+      for (JsonNode n : arr) {
+        if (!n.isTextual() || n.asText().isBlank()) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "annotatorIds", null, "标注员应为非空 userId 字符串", "userId")));
+        }
+        String v = n.asText().trim();
+        if (v.length() > 64) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "annotatorIds", v, "标注员 userId 过长", "≤64")));
+        }
+        set.add(v);
+      }
+      annotators = new ArrayList<>(set);
+    }
+
+    String adjudicatorId = null;
+    if (payload.has("adjudicatorId") && !payload.get("adjudicatorId").isNull()) {
+      JsonNode n = payload.get("adjudicatorId");
+      if (!n.isTextual()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "adjudicatorId", null, "裁定者应为 userId 字符串或 null", "userId")));
+      }
+      String v = n.asText().trim();
+      if (!v.isEmpty()) {
+        if (v.length() > 64) {
+          throw new ApiException(
+              "INVALID_OPERAND",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "adjudicatorId", v, "裁定者 userId 过长", "≤64")));
+        }
+        adjudicatorId = v;
+      }
+    }
+
+    boolean ack = false;
+    if (payload.has("coAssignmentAcknowledged")
+        && !payload.get("coAssignmentAcknowledged").isNull()) {
+      JsonNode n = payload.get("coAssignmentAcknowledged");
+      if (!n.isBoolean()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "coAssignmentAcknowledged", null, "兼任标记应为布尔值", "true|false")));
+      }
+      ack = n.asBoolean();
+    }
+
+    String reason = null;
+    if (payload.has("reason") && !payload.get("reason").isNull()) {
+      JsonNode n = payload.get("reason");
+      if (!n.isTextual() || n.asText().length() > 500) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "reason", null, "变更原因应为不超过 500 字符的字符串", "≤500")));
+      }
+      reason = n.asText();
+    }
+    return new AssignmentPayload(round, annotators, adjudicatorId, ack, reason);
   }
 
   // ---------- 任务配置与发布（v1.8 / T01：FR-F2-01~10、R-TASK-13、UC03） ----------
@@ -944,6 +1316,8 @@ public class PlatformCommandController {
 
     JsonNode payload = kernel.validatePayload(rawBody);
     TaskConfigCodec.Config config = TaskConfigCodec.parse(payload);
+    // v1.9：字段出现即校验有效人员（须为已注册主体且持有对应角色，否则 422 VALIDATION_FAILED，不建任务）
+    kernel.requireValidTaskStaff(config);
     Task task = new Task(kernel.nextId("t"));
     TaskConfigCodec.apply(task, config);
     task.createdBy = actor.id();
@@ -988,6 +1362,7 @@ public class PlatformCommandController {
     kernel.requireIfMatch(ifMatch, task.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
     TaskConfigCodec.Config config = TaskConfigCodec.parse(payload);
+    kernel.requireValidTaskStaff(config);
     TaskConfigCodec.apply(task, config);
     task.revision++;
     kernel.recordAudit(actor, action, taskId, "保存任务草稿配置（整份替换）");
@@ -1030,7 +1405,9 @@ public class PlatformCommandController {
     kernel.requireIfMatch(ifMatch, task.etag());
     kernel.validatePayload(rawBody);
 
-    List<String> missing = TaskConfigCodec.missingForPublish(task);
+    List<String> missing = new ArrayList<>(TaskConfigCodec.missingForPublish(task));
+    // v1.9：发布时再次校验有效人员（已注册主体 + 对应角色）并全部列出
+    missing.addAll(kernel.taskStaffProblems(task));
     if (!missing.isEmpty()) {
       List<ErrorResponse.Detail> details = new ArrayList<>();
       for (String m : missing) {
@@ -1050,12 +1427,12 @@ public class PlatformCommandController {
     for (TaskConfigCodec.Doc doc : task.documents) {
       String workId = "w_" + task.id + "_" + doc.docId();
       WorkItem work = new WorkItem(workId, "PENDING_CUT");
+      // v1.9 / 设计表 6-2：持久化 (taskId, docId) 外键，不靠解析 workId 猜
+      work.taskId = task.id;
+      work.docId = doc.docId();
       work.gRev = task.guideRevisionId;
       work.dRev = doc.dRev();
       work.advanceMode = task.advanceMode;
-      work.requiredProposition = propAnnotators.size();
-      work.requiredRelation = relAnnotators.size();
-      work.relationStaffRequired = true;
       for (String id : propAnnotators) {
         work.assigned("PROPOSITION_ANNOTATOR").add(id);
       }
@@ -1069,6 +1446,9 @@ public class PlatformCommandController {
         work.assigned("RELATION_ADJUDICATOR").add(task.relation.adjudicatorId());
       }
       work.assigned("TASK_CREATOR").add(task.createdBy);
+      work.relationStaffRequired = true;
+      // v1.9：应提交人数按当前有效分配（已注册且持对应角色）计算；关系轮暂缺时为 0，补齐人员后重算
+      kernel.recalcStaffCounts(work);
       kernel.saveWork(work);
       task.workIds.add(workId);
       kernel.recordTransition("T01", action, null, "PENDING_CUT", actor, "发布任务生成工作项 " + workId);

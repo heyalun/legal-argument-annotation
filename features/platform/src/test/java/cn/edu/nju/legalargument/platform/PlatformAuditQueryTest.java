@@ -73,6 +73,31 @@ class PlatformAuditQueryTest {
   }
 
   @Test
+  void filtersByCategoryAndExposesBeforeAfterForPersonnelChange() throws Exception {
+    store.appendAudit(
+        new AuditEvent(
+            "evt_4",
+            "u_c",
+            "PERSONNEL_CHANGE",
+            "w_1",
+            "人员变更",
+            "2026-12-19T11:00:00Z",
+            "PERSONNEL_CHANGE",
+            java.util.Map.of("annotatorIds", java.util.List.of()),
+            java.util.Map.of("annotatorIds", java.util.List.of("u_x"))));
+    mvc.perform(
+            get("/api/v1/annotation/audit-events")
+                .header("X-Actor-Id", "u_admin")
+                .param("category", "PERSONNEL_CHANGE"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.events[0].id").value("evt_4"))
+        .andExpect(jsonPath("$.events[0].category").value("PERSONNEL_CHANGE"))
+        .andExpect(jsonPath("$.events[0].before.annotatorIds").isEmpty())
+        .andExpect(jsonPath("$.events[0].after.annotatorIds[0]").value("u_x"));
+  }
+
+  @Test
   void invalidTimeReturns422AndWritesAreRejected405() throws Exception {
     mvc.perform(
             get("/api/v1/annotation/audit-events")

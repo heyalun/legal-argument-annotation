@@ -43,13 +43,24 @@ class PlatformReopenFlowTest {
     store.putActor(new Actor("u_creator", new LinkedHashSet<>(Set.of("TASK_CREATOR")), null));
     store.putActor(
         new Actor("u_prop", new LinkedHashSet<>(Set.of("PROPOSITION_ADJUDICATOR")), null));
+    // v1.9：冻结/定稿前按有效分配校验两轮人员（≥2 标注员 + 恰 1 裁定者）
+    store.putActor(new Actor("u_p1", new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
+    store.putActor(new Actor("u_p2", new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
+    store.putActor(
+        new Actor("u_r1", new LinkedHashSet<>(Set.of("RELATION_ANNOTATOR")), null));
+    store.putActor(
+        new Actor("u_r2", new LinkedHashSet<>(Set.of("RELATION_ANNOTATOR")), null));
 
     WorkItem work = new WorkItem("w_flow", "PENDING_RELATION_ADJUDICATION");
     work.activePRev = "P-03";
     work.revision = 1;
     work.assigned("RELATION_ADJUDICATOR").add("u_rel");
+    work.assigned("RELATION_ANNOTATOR").add("u_r1");
+    work.assigned("RELATION_ANNOTATOR").add("u_r2");
     work.assigned("TASK_CREATOR").add("u_creator");
     work.assigned("PROPOSITION_ADJUDICATOR").add("u_prop");
+    work.assigned("PROPOSITION_ANNOTATOR").add("u_p1");
+    work.assigned("PROPOSITION_ANNOTATOR").add("u_p2");
     store.putWork(work);
   }
 
@@ -237,9 +248,9 @@ class PlatformReopenFlowTest {
     WorkItem work = store.work("w_flow");
     assertEquals("P-03", work.archivedPRev, "T09 后旧 pRev 应归档为历史");
 
-    // T09 解冻后再次冻结：全部命题提交齐备（模型注入），必须生成新 pRev，不得复用 P-03
-    work.submittedProposition = 2;
-    work.requiredProposition = 2;
+    // T09 解冻后再次冻结：全部命题提交齐备（模型注入有效提交者），必须生成新 pRev，不得复用 P-03
+    work.propositionSubmitters.add("u_p1");
+    work.propositionSubmitters.add("u_p2");
     MvcResult refrozen =
         mvc.perform(
                 post("/api/v1/annotation/works/w_flow/freeze")

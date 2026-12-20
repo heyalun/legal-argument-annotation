@@ -48,10 +48,18 @@ public class PlatformReadController {
     WorkItem work = kernel.visibleWork(actor, workId);
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("workId", work.id);
+    body.put("taskId", work.taskId);
+    body.put("docId", work.docId);
+    body.put("dRev", work.dRev);
+    body.put("gRev", work.gRev);
     body.put("state", work.state);
     body.put("stateName", catalog.stateName(work.state));
     body.put("activePRev", work.activePRev);
     body.put("rRev", work.rRev);
+    body.put("requiredProposition", kernel.effectiveRequired(work, true));
+    body.put("submittedProposition", kernel.effectiveSubmitted(work, true));
+    body.put("requiredRelation", kernel.effectiveRequired(work, false));
+    body.put("submittedRelation", kernel.effectiveSubmitted(work, false));
     body.put("revision", work.revision);
     body.put("etag", work.etag());
     return kernel.jsonOk(body);
@@ -100,6 +108,8 @@ public class PlatformReadController {
       }
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("workId", w.id);
+      m.put("taskId", w.taskId);
+      m.put("docId", w.docId);
       m.put("dRev", w.dRev);
       m.put("state", w.state);
       works.add(m);
@@ -150,6 +160,7 @@ public class PlatformReadController {
       @RequestParam(value = "actor", required = false) String actor,
       @RequestParam(value = "objectId", required = false) String objectId,
       @RequestParam(value = "action", required = false) String action,
+      @RequestParam(value = "category", required = false) String category,
       @RequestParam(value = "from", required = false) String from,
       @RequestParam(value = "to", required = false) String to) {
     kernel.authenticate(actorHeader);
@@ -164,6 +175,9 @@ public class PlatformReadController {
         continue;
       }
       if (action != null && !action.isBlank() && !event.action().equals(action)) {
+        continue;
+      }
+      if (category != null && !category.isBlank() && !event.category().equals(category)) {
         continue;
       }
       Instant at = parseInstant(event.at());
@@ -203,9 +217,12 @@ public class PlatformReadController {
     body.put("id", event.id());
     body.put("actor", event.actor());
     body.put("action", event.action());
+    body.put("category", event.category());
     body.put("objectId", event.objectId());
     body.put("detail", event.detail());
     body.put("at", event.at());
+    body.put("before", event.before());
+    body.put("after", event.after());
     return body;
   }
 

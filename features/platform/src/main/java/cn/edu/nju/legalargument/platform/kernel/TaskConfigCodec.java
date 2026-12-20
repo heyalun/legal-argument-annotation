@@ -147,10 +147,12 @@ public final class TaskConfigCodec {
         throw invalid("diffThreshold", "差异阈值应为数值", THRESHOLD_MIN + ".." + THRESHOLD_MAX);
       }
       diffThreshold = n.asDouble();
-      if (diffThreshold < THRESHOLD_MIN - 1e-12 || diffThreshold > THRESHOLD_MAX + 1e-12) {
+      if (!Double.isFinite(diffThreshold)
+          || diffThreshold < THRESHOLD_MIN - 1e-12
+          || diffThreshold > THRESHOLD_MAX + 1e-12) {
         throw invalid(
             "diffThreshold",
-            "差异阈值超出允许区间 [" + THRESHOLD_MIN + ", " + THRESHOLD_MAX + "]：当前 " + diffThreshold,
+            "差异阈值超出允许区间 [" + THRESHOLD_MIN + ", " + THRESHOLD_MAX + "]：当前 " + n.asText(),
             "0.05~0.30（默认 0.10）");
       }
     }
@@ -158,19 +160,21 @@ public final class TaskConfigCodec {
     int cutToleranceChars = 2;
     if (payload.has("cutToleranceChars") && !payload.get("cutToleranceChars").isNull()) {
       JsonNode n = payload.get("cutToleranceChars");
-      if (!n.isIntegralNumber()) {
+      // v1.9：先校验原始数值范围可无损转为 int，再比较区间；不得 asInt() 截断（NC-43）
+      if (!n.isIntegralNumber() || !n.canConvertToInt()) {
         throw invalid(
             "cutToleranceChars",
-            "切点容差应为整数（代码单元）",
+            "切点容差应为整数（代码单元）且不被截断：当前 " + n.asText(),
             TOLERANCE_MIN + ".." + TOLERANCE_MAX);
       }
-      cutToleranceChars = n.asInt();
-      if (cutToleranceChars < TOLERANCE_MIN || cutToleranceChars > TOLERANCE_MAX) {
+      int tolerance = n.intValue();
+      if (tolerance < TOLERANCE_MIN || tolerance > TOLERANCE_MAX) {
         throw invalid(
             "cutToleranceChars",
-            "切点容差超出允许区间 [" + TOLERANCE_MIN + ", " + TOLERANCE_MAX + "]：当前 " + cutToleranceChars,
+            "切点容差超出允许区间 [" + TOLERANCE_MIN + ", " + TOLERANCE_MAX + "]：当前 " + tolerance,
             "0..10（默认 2）");
       }
+      cutToleranceChars = tolerance;
     }
 
     String advanceMode = "MANUAL";

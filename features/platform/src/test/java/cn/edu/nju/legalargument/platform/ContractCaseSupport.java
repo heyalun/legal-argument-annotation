@@ -70,6 +70,20 @@ final class ContractCaseSupport {
     boolean sameClass = !g.has("sameClass") || g.get("sameClass").asBoolean();
     String actorClass = "CLASS_A";
     store.putActor(new Actor(ACTOR_ID, new LinkedHashSet<>(roles), actorClass));
+    // v1.9：用例可声明额外已注册主体（userId → roles[]），用于人员有效性/双裁定者等守卫
+    JsonNode seedActors = g.path("seedActors");
+    if (seedActors.isObject()) {
+      seedActors
+          .fields()
+          .forEachRemaining(
+              e -> {
+                Set<String> rset = new LinkedHashSet<>();
+                for (JsonNode r : e.getValue()) {
+                  rset.add(r.asText());
+                }
+                store.putActor(new Actor(e.getKey(), rset, null));
+              });
+    }
 
     String workId = null;
     String draftId = null;
@@ -241,6 +255,19 @@ final class ContractCaseSupport {
       }
       task.proposition = seedRound(cfg.path("rounds").path("proposition"));
       task.relation = seedRound(cfg.path("rounds").path("relation"));
+      // v1.9：种子任务配置的人员均视为已注册并持对应角色（正负用例关注缺项/权限/门禁，而非未注册）
+      for (String id : Task.distinct(task.proposition.annotatorIds())) {
+        ensureActor(store, id, "PROPOSITION_ANNOTATOR");
+      }
+      if (task.proposition.adjudicatorId() != null) {
+        ensureActor(store, task.proposition.adjudicatorId(), "PROPOSITION_ADJUDICATOR");
+      }
+      for (String id : Task.distinct(task.relation.annotatorIds())) {
+        ensureActor(store, id, "RELATION_ANNOTATOR");
+      }
+      if (task.relation.adjudicatorId() != null) {
+        ensureActor(store, task.relation.adjudicatorId(), "RELATION_ADJUDICATOR");
+      }
     }
     task.status = g.path("taskStatus").asText("DRAFT");
     if ("PUBLISHED".equals(task.status)) {
@@ -411,6 +438,16 @@ final class ContractCaseSupport {
     if (!roles.contains("TASK_CREATOR")) {
       work.assigned("TASK_CREATOR").add("u_creator");
     }
+    // 命题轮始终物化（发布后命题轮人员齐备）
+    materializeRound(
+        store,
+        work,
+        "PROPOSITION_ANNOTATOR",
+        "PROPOSITION_ADJUDICATOR",
+        work.requiredProposition,
+        work.submittedProposition,
+        g.hasNonNull("priorSubmitter") ? g.get("priorSubmitter").asText() : null,
+        work.propositionSubmitters);
     if (g.path("relationStaffRequired").asBoolean(false)) {
       // v1.8（NC-41/42）：任务发布生成的工作项要求冻结前关系轮人员补齐
       work.relationStaffRequired = true;
@@ -422,7 +459,42 @@ final class ContractCaseSupport {
         work.assigned("RELATION_ANNOTATOR").add("u_rel_other");
         work.assigned("RELATION_ADJUDICATOR").add("u_rel_adj");
       }
+    } else {
+      // v1.9：守卫按有效分配（已注册主体 + 对应角色 + 分配）计算应提交人数；
+      // 把 given.required / submitted / priorSubmitter 物化为真实分配与已注册人员
+      materializeRound(
+          store,
+          work,
+          "RELATION_ANNOTATOR",
+          "RELATION_ADJUDICATOR",
+          work.requiredRelation,
+          work.submittedRelation,
+          g.hasNonNull("priorRelationSubmitter") ? g.get("priorRelationSubmitter").asText() : null,
+          work.relationSubmitters);
     }
+    // 额外分配（如双裁定者负向用例）：role → [userId...]
+    JsonNode extra = g.path("extraAssignments");
+    if (extra.isObject()) {
+      extra
+          .fields()
+          .forEachRemaining(
+              e -> {
+                for (JsonNode idNode : e.getValue()) {
+                  work.assigned(e.getKey()).add(idNode.asText());
+                }
+              });
+    }
+    // 所有已分配人员注册为持有对应角色的主体（未显式声明者）
+    for (var entry : work.assignments.entrySet()) {
+      for (String uid : entry.getValue()) {
+        ensureActor(store, uid, entry.getKey());
+      }
+    }
+    // 物化后按有效分配校正缓存计数（正负用例的 given.required/submitted 与有效分配一致）
+    work.requiredProposition = work.assigned("PROPOSITION_ANNOTATOR").size();
+    work.submittedProposition = work.propositionSubmitters.size();
+    work.requiredRelation = work.assigned("RELATION_ANNOTATOR").size();
+    work.submittedRelation = work.relationSubmitters.size();
 
     // 切割校验上下文（NC-17 / NC-18 / NC-19）
     work.cut.cutCount = g.has("cutCount") ? g.get("cutCount").asInt() : 2;
@@ -452,6 +524,80 @@ final class ContractCaseSupport {
 
     store.putWork(work);
     return work;
+  }
+
+  private static void ensureActor(PlatformStore store, String userId, String role) {
+    if (userId == null || userId.isBlank()) {
+      return;
+    }
+    var existing = store.findActor(userId);
+    if (existing.isEmpty()) {
+      store.putActor(new Actor(userId, new LinkedHashSet<>(Set.of(role)), null));
+      return;
+    }
+    if (!existing.get().hasRole(role)) {
+      Set<String> roles = new LinkedHashSet<>(existing.get().roles());
+      roles.add(role);
+      store.putActor(new Actor(userId, roles, existing.get().classId()));
+    }
+  }
+
+  /**
+   * 物化单轮人员与提交者（v1.9）：确保有效标注员数 = required、有 1 名有效裁定者，
+   * 提交者集合大小 = submitted（priorSubmitter 优先），并注册对应角色主体。
+   */
+  private static void materializeRound(
+      PlatformStore store,
+      WorkItem work,
+      String annRole,
+      String adjRole,
+      int required,
+      int submitted,
+      String priorSubmitter,
+      Set<String> submitters) {
+    LinkedHashSet<String> ann = new LinkedHashSet<>(work.assigned(annRole));
+    if (priorSubmitter != null && !priorSubmitter.isBlank()) {
+      ann.add(priorSubmitter);
+      submitters.add(priorSubmitter);
+    }
+    int n = 2;
+    while (ann.size() < required) {
+      String candidate = (annRole.startsWith("PROPOSITION") ? "u_ann_" : "u_relann_") + n;
+      n++;
+      if (!ann.contains(candidate)) {
+        ann.add(candidate);
+      }
+    }
+    work.assigned(annRole).clear();
+    work.assigned(annRole).addAll(ann);
+    for (String id : ann) {
+      ensureActor(store, id, annRole);
+    }
+    if (work.assigned(adjRole).isEmpty()) {
+      work.assigned(adjRole).add(annRole.startsWith("PROPOSITION") ? "u_adj_prop" : "u_rel_adj");
+    }
+    for (String id : work.assigned(adjRole)) {
+      ensureActor(store, id, adjRole);
+    }
+    // 提交者：prior 优先，其后按标注员顺序补足到 submitted
+    int want = Math.max(0, Math.min(submitted, ann.size()));
+    if (submitters.size() < want) {
+      java.util.List<String> ordered = new ArrayList<>();
+      if (priorSubmitter != null && ann.contains(priorSubmitter)) {
+        ordered.add(priorSubmitter);
+      }
+      for (String id : ann) {
+        if (!ordered.contains(id)) {
+          ordered.add(id);
+        }
+      }
+      for (String id : ordered) {
+        if (submitters.size() >= want) {
+          break;
+        }
+        submitters.add(id);
+      }
+    }
   }
 
   private static void seedDraft(

@@ -359,7 +359,12 @@ class PlatformTaskFlowTest {
 
     assertTrue(store.tasks().isEmpty(), "被拒的新建请求不得留下任务记录");
 
-    // 补齐二次确认/兼任标记后成功
+    // 补齐二次确认/兼任标记后成功（兼任者须同时持有标注员与裁定者两个角色：v1.9 有效人员校验）
+    store.putActor(
+        new Actor(
+            "u_both",
+            roles("PROPOSITION_ANNOTATOR", "PROPOSITION_ADJUDICATOR"),
+            null));
     MvcResult ok =
         postJson(
             "/api/v1/annotation/tasks",
@@ -368,7 +373,7 @@ class PlatformTaskFlowTest {
             null,
             "{\"name\":\"已确认\",\"enabledLabelCodes\":[\"IS\",\"AS\",\"SM\"],"
                 + "\"cancelRequiredSubclassAcknowledged\":true,"
-                + "\"rounds\":{\"proposition\":{\"annotatorIds\":[\"u_a1\",\"u_pa\"],\"adjudicatorId\":\"u_pa\",\"coAssignmentAcknowledged\":true}}}");
+                + "\"rounds\":{\"proposition\":{\"annotatorIds\":[\"u_a1\",\"u_both\"],\"adjudicatorId\":\"u_both\",\"coAssignmentAcknowledged\":true}}}");
     assertEquals(200, ok.getResponse().getStatus(), ok.getResponse().getContentAsString());
     assertEquals("DRAFT", json(ok).path("taskStatus").asText());
   }
