@@ -1,6 +1,6 @@
 {
   "contract": "proposition",
-  "contractVersion": "v1.1",
+  "contractVersion": "v1.2",
   "owner": "丙（修源）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-19",
@@ -114,7 +114,7 @@
     {"id": "AGG-05", "text": "不同标准集或不同权重产生的数字不得直接汇总成「提升值」；整班统计须在同一现行计量口径下比较。", "sources": ["设计 §7.5.3"]}
   ],
   "algorithmInputs": {
-    "note": "每次生成报告保存以下参数与算法标识（algorithmVersion）；v1.1 的算法标识为 consistency-v1.1。跨阶段复算须使用同一参数集；历史报告可回读其原算法标识与原配置权重（设计 §7.5.3）。",
+    "note": "每次生成报告保存以下参数与算法标识（algorithmVersion）；v1.2 的算法标识为 consistency-v1.2（关系配对依 difference-rules.json 的确定性规则；Q-05 公式保持不变）。跨阶段复算须使用同一参数集；历史报告可回读其原算法标识与原配置权重（设计 §7.5.3）。",
     "parameters": ["alignmentScoreThreshold（默认 0.50）", "boundaryToleranceChars（默认 2，按题目/任务配置）", "countingGranularity（element / relation 独立单位）", "weights（element / relation，可配）", "algorithmVersion（算法版本标识）"],
     "determinism": "相同输入、相同参数、相同算法版本下，重复比对结果完全一致（FR-F12-07）。"
   },

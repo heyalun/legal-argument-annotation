@@ -3,7 +3,7 @@
   "standardSetId": "set_001",
   "sRev": "sRev-001",
   "answerId": "ans_2026_001_01",
-  "algorithmVersion": "consistency-v1.1",
+  "algorithmVersion": "consistency-v1.2",
   "weights": {"element": 0.6, "relation": 0.4},
   "dimensions": [
     {"dimension": "element", "comparable": 8, "consistent": 6, "score": 0.75, "excluded": 0},

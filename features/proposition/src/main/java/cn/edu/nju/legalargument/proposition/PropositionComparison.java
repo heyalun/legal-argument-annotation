@@ -131,7 +131,7 @@ public final class PropositionComparison {
 
   // Hungarian algorithm on a padded square matrix. Zero-weight assignments represent unmatched
   // elements. The fixed iteration order and sorted inputs make ties deterministic.
-  private static int[] maximumAssignment(double[][] weights) {
+  static int[] maximumAssignment(double[][] weights) {
     int n = weights.length;
     double[] u = new double[n + 1];
     double[] v = new double[n + 1];

@@ -25,7 +25,7 @@ class PropositionNegativeCasesTest {
     JsonNode cases = contract.path("cases");
     JsonNode dictionary = read("contracts/input/label-dictionary.json");
     JsonNode errors = read("contracts/platform/errors.json").path("codes");
-    assertEquals("v1.1", contract.path("contractVersion").asText());
+    assertEquals("v1.2", contract.path("contractVersion").asText());
     assertEquals(14, cases.size(), "应覆盖命题域所有 14 条契约用例");
     Set<String> ids = new HashSet<>();
 
