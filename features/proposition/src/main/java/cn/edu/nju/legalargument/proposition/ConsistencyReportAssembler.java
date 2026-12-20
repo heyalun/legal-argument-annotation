@@ -75,6 +75,37 @@ public final class ConsistencyReportAssembler {
         parameters.boundaryToleranceChars(), List.of("element", "relation"));
   }
 
+  /**
+   * Count the mutually exclusive units from the existing comparison rules before assembling a
+   * report. The caller supplies the element comparison made with the same parameters and only
+   * comparable relation signatures normalized on the shared element alignment. Relations whose
+   * dependencies cannot be aligned belong in notComparable, outside both relation lists.
+   */
+  public Report assembleFromComparisons(Identity identity, PropositionComparison.Result elements,
+      List<RelationComparison.ParsedRelation> standardRelations,
+      List<RelationComparison.ParsedRelation> answerRelations, ConsistencyCalculator.Weights weights,
+      PropositionComparison.Parameters parameters, List<NotComparable> notComparable) {
+    int comparableElements = elements.matches().size() + elements.unmatchedLeft().size()
+        + elements.unmatchedRight().size();
+    int consistentElements = (int) elements.matches().stream()
+        .filter(match -> !match.differences().contains("LABEL_MISMATCH")
+            && !match.differences().contains("BOUNDARY_MISMATCH"))
+        .count();
+
+    var relationDifferences = new RelationComparison().compare(standardRelations, answerRelations);
+    // Each non-exact pair or unmatched relation contributes one difference. Every remaining
+    // standard relation was matched exactly once by the comparison.
+    int differentStandardRelations = (int) relationDifferences.stream()
+        .filter(difference -> difference.left() != null)
+        .count();
+    int consistentRelations = standardRelations.size() - differentStandardRelations;
+    int comparableRelations = consistentRelations + relationDifferences.size();
+
+    return assemble(identity, new ConsistencyCalculator.Counts(comparableElements, consistentElements),
+        new ConsistencyCalculator.Counts(comparableRelations, consistentRelations), weights,
+        parameters, notComparable);
+  }
+
   private static int excludedCount(String dimension, List<NotComparable> diagnostics) {
     int total = 0;
     for (NotComparable item : diagnostics) {
