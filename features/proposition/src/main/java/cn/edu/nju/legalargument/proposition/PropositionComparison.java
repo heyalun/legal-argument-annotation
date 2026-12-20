@@ -4,8 +4,10 @@ import cn.edu.nju.legalargument.core.TextInterval;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -36,6 +38,16 @@ public final class PropositionComparison {
     }
   }
 
+  /** Pair-local keys anchored to the left/reference elements, with their reference display order. */
+  public record RelationAlignment(Map<String, String> leftKeys, Map<String, String> rightKeys,
+      Map<String, Integer> commonDisplayNos) {
+    public RelationAlignment {
+      leftKeys = Map.copyOf(leftKeys);
+      rightKeys = Map.copyOf(rightKeys);
+      commonDisplayNos = Map.copyOf(commonDisplayNos);
+    }
+  }
+
   public record Result(List<Match> matches, List<PropositionElement> unmatchedLeft,
       List<PropositionElement> unmatchedRight, double unmatchedRate,
       String warningCode, String message, boolean blocked) {
@@ -43,6 +55,52 @@ public final class PropositionComparison {
       matches = List.copyOf(matches);
       unmatchedLeft = List.copyOf(unmatchedLeft);
       unmatchedRight = List.copyOf(unmatchedRight);
+    }
+
+    /**
+     * Project matched propositions into a shared relation key space. The caller must first verify
+     * compatible document/scope versions; these keys are only valid for this comparison.
+     * Unmatched elements and pairs where either member is a non-proposition have no relation key.
+     */
+    public RelationAlignment relationAlignment() {
+      Map<String, String> leftKeys = new HashMap<>();
+      Map<String, String> rightKeys = new HashMap<>();
+      Map<String, Integer> displayNos = new HashMap<>();
+      Set<String> leftIds = new HashSet<>();
+      Set<String> rightIds = new HashSet<>();
+      for (PropositionElement element : unmatchedLeft) {
+        registerElementId(leftIds, element);
+      }
+      for (PropositionElement element : unmatchedRight) {
+        registerElementId(rightIds, element);
+      }
+      for (Match match : matches) {
+        PropositionElement left = match.left();
+        PropositionElement right = match.right();
+        registerElementId(leftIds, left);
+        registerElementId(rightIds, right);
+        if (isRelationEndpoint(left) && isRelationEndpoint(right)) {
+          String key = left.elementId();
+          leftKeys.put(left.elementId(), key);
+          rightKeys.put(right.elementId(), key);
+          displayNos.put(key, left.displayNo());
+        }
+      }
+      return new RelationAlignment(leftKeys, rightKeys, displayNos);
+    }
+  }
+
+  private static final Set<String> RELATION_ENDPOINT_TYPES = Set.of(
+      "SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O");
+
+  private static boolean isRelationEndpoint(PropositionElement element) {
+    return element.typeCode() != null && RELATION_ENDPOINT_TYPES.contains(element.typeCode());
+  }
+
+  private static void registerElementId(Set<String> ids, PropositionElement element) {
+    String id = element.elementId();
+    if (id == null || id.isBlank() || !ids.add(id)) {
+      throw PropositionViolation.invalidOperand("elementId", "同一比对版本的要素标识须非空且唯一");
     }
   }
 
