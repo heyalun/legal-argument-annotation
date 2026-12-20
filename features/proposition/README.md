@@ -26,3 +26,25 @@
 | `ConsistencyCalculator` / `ConsistencySettings` | Q-05 一致率纯计算与独立教学权重配置，保留原配置权重。 |
 
 `PropositionDomainTestDriver` 连接上述真实领域服务，按 `platform/errors.json` 将领域错误映射成契约响应并用完整存储快照检查副作用。它是测试适配器，未在生产 HTTP 路由中注册。正式端到端空壳需由甲接入平台命令调用这些领域服务，并统一平台事务、认证、回执与 PostgreSQL 持久化；有效提交人数归集、AUTO/MANUAL 轮次推进由平台域负责，关系签名解析由丁接入。
+
+## 一致率报告组装
+
+`ConsistencyReportAssembler.assemble` 接收平台分配的 reportId、标准集及 sRev、作答/尝试标识、原始可比/一致数量、配置权重、比对参数和已排除的诊断项；复用 `ConsistencyCalculator` 计算得分。以注入 Clock 固定生成时间，保存算法版本、原配置权重、原始计数、各维度排除数与 notComparable 明细。空维度 score 为 null，两维均不可比 overallRate 为 null。不可比诊断项的计数不重复进入分母。报告身份与生成结果由教学平台在权限、幂等和事务内持久化；后续差异定位、逐项对照、页面与 PDF 沿用既有契约。
+
+`ConsistencyReportAssemblerTest` 覆盖契约样例、单维零配置权重、两维不可比和诊断参数校验。
+
+## 平台冻结联调入口
+
+平台 HTTP 命令在工作项事务内完成认证、可见性、幂等回执、写权限、阶段与 If-Match 校验后，从当前有效提交、关系轮人员、裁定草稿和输入域版本构造 `PropositionWorkspace`（Document、当前状态、修订号、历史冻结版本及回执）与新鲜 `Prerequisites`。调用 `freezeForPlatform(actor, command, current)`，其中 command 传入幂等键、平台修订号和冻结二次确认字段（submissionDigest、reason、guideClauses、confirmed）。领域在同一入口完成事实校验并返回 FreezeOutcome（原 FreezeResult、冻结版本及 replayed），拒绝及重放均不改写领域快照。
+
+甲将成功结果中的 pRev 和冻结版本作为唯一冻结输出，同一平台事务写入版本、活跃指针、T06 迁移、审计和幂等回执；replayed=true 时只返回原回执。不得另生成平台 pRev 或重复写审计。领域异常 `PropositionViolation.code/details` 按 platform/errors.json 及 gates 顺序转换。此入口无需 HTTP、SQL 或教学库依赖，正式路由和事务持久化由平台 owner 接线。旧版历史回读应同时载入对应冻结版本和回执。
+
+`PropositionPlatformFreezeTest` 验证新鲜基准、齐备门禁、失败快照、原回执与冻结版本一致、跨状态重放及同键异载荷拒绝。
+
+### F6 关系校验读取基准（Issue #12）
+
+- T06 将 `FreezeOutcome.result().pRev()` 与 `FreezeOutcome.version()` 同事务保存；关系轮的 activePRev 直接取此领域结果。
+- 平台在认证、对象可见性与既有门禁/幂等/版本检查后，通过 `findFrozenVersion(workId, pRev)` 按精确复合键读取内存冻结快照；持久化层按同一键加载，禁止退回其他工作项或最新版本。该查询保留历史，返回的 status 由活跃指针派生；新增关系只能使用工作项当前 activePRev 对应的 ACTIVE 快照。
+- docId 由服务端 WorkItem 的文书关联及冻结版本 dRev 指向的 DocumentRevision.docId 校核取得（设计表 6-2）。关系校验 Scope 使用该 docId 与 pRev；workId、dRev、docId 含义各不相同。FrozenVersion 保留 workId 和 dRev，命题域不另造 docId。
+- FrozenVersion.elements 中 elementId 在同一冻结版本内唯一，跨修订可沿用（拆分、合并、换身份按来源映射生成新 ID）；持久化按 (pRev, elementId) 并校验 workId、文书归属。将各元素的 elementId、typeCode、displayNo 配上服务端 Scope 交给丁域校验；非命题端点、跨版和悬空引用由关系域校验器拒绝。
+- 关系内容、首次绑定、修订、图版本、成功回执、审计及人工确认由平台事务统一写入；校验失败不写业务数据。领域读取不引入关系域或平台依赖。
