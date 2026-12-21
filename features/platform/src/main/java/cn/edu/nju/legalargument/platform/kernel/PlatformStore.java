@@ -208,6 +208,8 @@ public class PlatformStore {
               .append('|')
               .append(w.rRev)
               .append('|')
+              .append(w.finalId)
+              .append('|')
               .append(w.unifiedCutVersion)
               .append('|')
               .append(w.submittedProposition)

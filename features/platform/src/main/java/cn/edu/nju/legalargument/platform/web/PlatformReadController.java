@@ -1,10 +1,12 @@
 package cn.edu.nju.legalargument.platform.web;
 
 import cn.edu.nju.legalargument.platform.api.ApiException;
+import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.GraphBridge;
 import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
@@ -61,6 +63,7 @@ public class PlatformReadController {
     body.put("subFlags", new ArrayList<>(work.subFlags));
     body.put("activePRev", work.activePRev);
     body.put("rRev", work.rRev);
+    body.put("finalId", work.finalId);
     body.put("requiredProposition", kernel.effectiveRequired(work, true));
     body.put("submittedProposition", kernel.effectiveSubmitted(work, true));
     body.put("requiredRelation", kernel.effectiveRequired(work, false));
@@ -78,6 +81,38 @@ public class PlatformReadController {
    * 读取个人草稿（v1.11；FR-F4-10、FR-F6-12、P-01）：仅所有者可见（他人与不存在同为 404 NOT_VISIBLE）。
    * 返回草稿修订、绑定 pRev、图示待刷新状态与已保存关系内容（含表达式与告警）。
    */
+  /**
+   * 按结构版本读取图示（FR-F8-01 / NC-R-15）：仅支持 {@code rev=formal}；须已定稿（G2 前置），
+   * 未定稿 → 409 STAGE_CLOSED「尚未定稿，暂无法生成正式图示」；只读派生，不写任何状态与审计。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/graph")
+  public ResponseEntity<?> getGraph(
+      @PathVariable String workId,
+      @RequestParam(value = "rev", required = false) String rev,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    kernel.requireWriteScope(actor, work, "VIEW_GRAPH");
+    boolean formal = "formal".equals(rev);
+    if (formal && (!"FINALIZED".equals(work.state) || work.rRev == null || work.finalId == null)) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "state", work.id, "工作项尚未定稿，不能生成正式图示", "FINALIZED")),
+          "尚未定稿，暂无法生成正式图示");
+    }
+    if (!formal) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "rev", work.id, "仅支持 rev=formal（按定稿结构版本读图）", "formal")),
+          "图示版本参数不合法（仅支持 rev=formal）");
+    }
+    return kernel.jsonOk(GraphBridge.formalGraph(kernel, store, work));
+  }
+
   @GetMapping("/api/v1/annotation/works/{workId}/drafts/{draftId}")
   public ResponseEntity<?> getDraft(
       @PathVariable String workId,
