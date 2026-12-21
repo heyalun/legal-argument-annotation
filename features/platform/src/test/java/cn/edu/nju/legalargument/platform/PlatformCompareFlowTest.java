@@ -6,6 +6,7 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * F7 正式多方比对平台接线（platform v1.18；FR-F5-01/02/03/14、FR-F7-01/02/04、设计 §7.2.1、NC-P-11/12）：
@@ -105,6 +107,39 @@ class PlatformCompareFlowTest {
     return mvc.perform(postReq(url, actor)).andReturn();
   }
 
+  private MvcResult putJson(
+      String url, String actor, String key, String etag, String body) throws Exception {
+    var req = put(url).header("X-Actor-Id", actor);
+    if (key != null) {
+      req = req.header("Idempotency-Key", key);
+    }
+    if (etag != null) {
+      req = req.header("If-Match", etag);
+    }
+    return mvc.perform(req.contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+  }
+
+  private static String hash(int start, int end) {
+    return PropositionWorkspace.hash(PropositionTestSupport.TEXT.substring(start, end));
+  }
+
+  private static String el(
+      String id, int displayNo, int start, int end, String typeCode, String extra) {
+    return "{"
+        + "\"elementId\":\"" + id + "\","
+        + "\"displayNo\":" + displayNo + ","
+        + "\"start16\":" + start + ","
+        + "\"end16\":" + end + ","
+        + "\"typeCode\":\"" + typeCode + "\","
+        + "\"quoteHash\":\"" + hash(start, end) + "\""
+        + (extra == null ? "" : "," + extra)
+        + "}";
+  }
+
+  private static String elements(String... items) {
+    return "{\"elements\":[" + String.join(",", items) + "]}";
+  }
+
   private JsonNode getJson(String url, String actor) throws Exception {
     MvcResult r = mvc.perform(get(url).header("X-Actor-Id", actor)).andReturn();
     assertEquals(200, r.getResponse().getStatus(), raw(r));
@@ -162,6 +197,22 @@ class PlatformCompareFlowTest {
     store.putDraft(d);
   }
 
+  private void saveAndSubmit(
+      String workId, String actor, String draftId, String keyPrefix, String body) throws Exception {
+    Draft d = new Draft(draftId, workId, actor, "PROPOSITION", "ANNOTATE_PROPOSITION");
+    store.putDraft(d);
+    MvcResult saved =
+        putJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/" + draftId,
+            actor,
+            keyPrefix + "-save-" + draftId,
+            d.etag(),
+            body);
+    assertEquals(200, saved.getResponse().getStatus(), raw(saved));
+    MvcResult submitted = submit(workId, actor, keyPrefix + "-sub-" + draftId, draftId);
+    assertEquals(200, submitted.getResponse().getStatus(), raw(submitted));
+  }
+
   private void relationDraft(
       String draftId, String workId, String owner, String pRev, List<StoredRelation> relations) {
     Draft d = new Draft(draftId, workId, owner, "RELATION", "ANNOTATE_RELATION");
@@ -196,7 +247,7 @@ class PlatformCompareFlowTest {
   private String toRelationAnnotation(String workId, String keyPrefix) throws Exception {
     toElementAnnotation(workId, keyPrefix);
     String p1 =
-        "{\"elements\":[{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":4,\"typeCode\":\"SF\",\"quoteHash\":\"h1\"},{\"elementId\":\"p2\",\"displayNo\":2,\"start16\":4,\"end16\":8,\"typeCode\":\"SF\",\"quoteHash\":\"h2\"}]}";
+        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SF", null));
     propositionDraft("d_prop_" + workId + "_p1", workId, "p1", p1);
     propositionDraft("d_prop_" + workId + "_p2", workId, "p2", p1);
     assertEquals(
@@ -235,9 +286,8 @@ class PlatformCompareFlowTest {
     String workId = publishWork("k-pwarn");
     toElementAnnotation(workId, "k-pwarn");
     String left =
-        "{\"elements\":[{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":4,\"typeCode\":\"SF\",\"quoteHash\":\"h1\"},{\"elementId\":\"p2\",\"displayNo\":2,\"start16\":4,\"end16\":8,\"typeCode\":\"SF\",\"quoteHash\":\"h2\"}]}";
-    String right =
-        "{\"elements\":[{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":1,\"typeCode\":\"SF\",\"quoteHash\":\"h1\"}]}";
+        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SF", null));
+    String right = elements(el("p1", 1, 0, 1, "SF", null));
     propositionDraft("d_prop_p1", workId, "p1", left);
     propositionDraft("d_prop_p2", workId, "p2", right);
     assertEquals(200, submit(workId, "p1", "k-pwarn-sp1", "d_prop_p1").getResponse().getStatus());
@@ -286,7 +336,7 @@ class PlatformCompareFlowTest {
     assertEquals(beforeState, store.snapshot());
 
     String valid =
-        "{\"elements\":[{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":4,\"typeCode\":\"SF\",\"quoteHash\":\"h1\"},{\"elementId\":\"p2\",\"displayNo\":2,\"start16\":4,\"end16\":8,\"typeCode\":\"SM\",\"quoteHash\":\"h2\"}]}";
+        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SM", null));
     propositionDraft("d_bad_p1", workId, "p1", valid);
     propositionDraft("d_bad_p2", workId, "p2", "seed");
     assertEquals(200, submit(workId, "p1", "k-pbad-sp1", "d_bad_p1").getResponse().getStatus());
@@ -359,13 +409,12 @@ class PlatformCompareFlowTest {
     assertEquals(before, store.snapshot(), "只读比对不得产生任何持久化副作用");
   }
 
-  /** 4）NC-P-11 语义：关系表达式与结构不一致/不能解析 → 422 固定文案、定位 expression/稳定 ID、零副作用。 */
+  /** 4）NC-P-11 语义：关系表达式与结构不一致/不能解析 → 422 固定文案、按版本定位稳定 ID、零副作用。 */
   @Test
   void relationCompareBlocksOnUnparsableExpressionWithFixedMessage() throws Exception {
     String workId = publishWork("k-rbad");
     String pRev = toRelationAnnotation(workId, "k-rbad");
     StoredRelation good = s("R-01", pRev, 1, "p1", "p2");
-    relationDraft("d_rel_r1", workId, "r1", pRev, List.of(good));
     StoredRelation broken =
         new StoredRelation(
             "R-01",
@@ -377,6 +426,7 @@ class PlatformCompareFlowTest {
             null,
             null,
             1);
+    relationDraft("d_rel_r1", workId, "r1", pRev, List.of(broken));
     relationDraft("d_rel_r2", workId, "r2", pRev, List.of(broken));
     assertEquals(200, submit(workId, "r1", "k-rbad-sr1", "d_rel_r1").getResponse().getStatus());
     assertEquals(200, submit(workId, "r2", "k-rbad-sr2", "d_rel_r2").getResponse().getStatus());
@@ -390,15 +440,174 @@ class PlatformCompareFlowTest {
     assertEquals(RELATION_PARSE_MESSAGE, body.path("error").path("message").asText(), raw(result));
     assertTrue(body.path("comparisons").isMissingNode(), "失败响应不得输出部分比对结果：" + raw(result));
     JsonNode details = body.path("error").path("details");
-    assertTrue(details.isArray() && !details.isEmpty(), raw(result));
-    JsonNode detail = details.get(0);
-    assertEquals("expression", detail.path("field").asText());
-    assertEquals("R-01", detail.path("objectId").asText());
-    assertEquals("修正后重新提交", detail.path("expected").asText());
-    String reason = detail.path("reason").asText();
-    assertTrue(reason.contains("S(p1, p2"), "reason 应包含已存表达式原串：" + reason);
-    assertTrue(reason.contains("FN-06"), "reason 应包含校验编号与原因：" + reason);
+    assertTrue(details.isArray() && details.size() == 2, raw(result));
+    boolean sawR1 = false;
+    boolean sawR2 = false;
+    for (JsonNode detail : details) {
+      assertEquals("R-01", detail.path("objectId").asText());
+      assertEquals("修正后重新提交", detail.path("expected").asText());
+      String field = detail.path("field").asText();
+      String reason = detail.path("reason").asText();
+      assertTrue(reason.contains("S(p1, p2"), "reason 应包含已存表达式原串：" + reason);
+      assertTrue(reason.contains("FN-06"), "reason 应包含校验编号与原因：" + reason);
+      if ("submissions[r1].relations[R-01].expression".equals(field)) {
+        sawR1 = true;
+        assertTrue(
+            reason.contains("d_rel_r1") && reason.contains("r1"),
+            "r1 失败详情应定位版本草稿：" + reason);
+      } else if ("submissions[r2].relations[R-01].expression".equals(field)) {
+        sawR2 = true;
+        assertTrue(
+            reason.contains("d_rel_r2") && reason.contains("r2"),
+            "r2 失败详情应定位版本草稿：" + reason);
+      }
+    }
+    assertTrue(sawR1 && sawR2, "同一 relationId 与坏表达式须按版本分别定位：" + details);
     assertEquals(before, store.snapshot(), "解析失败不得产生任何持久化副作用");
+  }
+
+  /** 6）完整 Element 字段投影：flags/reason/sourceRefs 在 versions、matches、unmatched 中原样保留。 */
+  @Test
+  void propositionComparePreservesFullElementFieldsFromSubmittedDrafts() throws Exception {
+    String workId = publishWork("k-pfull");
+    toElementAnnotation(workId, "k-pfull");
+    String p1Extra =
+        "\"flags\":[\"OUT_OF_BOUNDARY_LABEL\"],"
+            + "\"reason\":\"人工坚持\","
+            + "\"sourceRefs\":{\"fromElementIds\":[\"p0\"],\"fromSubmissionIds\":[\"sub_old\"]}";
+    String p2Extra =
+        "\"flags\":[\"BOUNDARY_TOO_LONG\"],\"reason\":\"超长保留\"";
+    String left = elements(el("p1", 1, 0, 4, "SF", p1Extra), el("p2", 2, 4, 8, "SF", p2Extra));
+    String right = elements(el("p1", 1, 0, 4, "SF", "\"reason\":\"一致\""));
+    saveAndSubmit(workId, "p1", "d_full_p1", "k-pfull", left);
+    saveAndSubmit(workId, "p2", "d_full_p2", "k-pfull", right);
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", store.work(workId).state);
+
+    var before = store.snapshot();
+    MvcResult result = compare("/api/v1/annotation/works/" + workId + "/proposition-compare", "pa");
+    assertEquals(200, result.getResponse().getStatus(), raw(result));
+    JsonNode body = json(result);
+    JsonNode p1 = body.path("versions").get(0).path("elements").get(0);
+    assertEquals("p1", p1.path("elementId").asText());
+    assertEquals(1, p1.path("displayNo").asInt());
+    assertEquals(0, p1.path("start16").asInt());
+    assertEquals(4, p1.path("end16").asInt());
+    assertEquals("SF", p1.path("typeCode").asText());
+    assertEquals(hash(0, 4), p1.path("quoteHash").asText());
+    assertEquals("OUT_OF_BOUNDARY_LABEL", p1.path("flags").get(0).asText());
+    assertEquals("人工坚持", p1.path("reason").asText());
+    assertEquals("p0", p1.path("sourceRefs").path("fromElementIds").get(0).asText());
+    assertEquals("sub_old", p1.path("sourceRefs").path("fromSubmissionIds").get(0).asText());
+    assertTrue(
+        p1.path("sourceSubmissionIds").isMissingNode(),
+        "不得输出非契约字段 sourceSubmissionIds：" + p1);
+
+    JsonNode pair = body.path("comparisons").get(0);
+    JsonNode matchLeft = pair.path("matches").get(0).path("left");
+    assertEquals("人工坚持", matchLeft.path("reason").asText());
+    assertEquals("p0", matchLeft.path("sourceRefs").path("fromElementIds").get(0).asText());
+    assertEquals("OUT_OF_BOUNDARY_LABEL", matchLeft.path("flags").get(0).asText());
+    JsonNode unmatched = pair.path("unmatchedLeft").get(0);
+    assertEquals("p2", unmatched.path("elementId").asText());
+    assertEquals("超长保留", unmatched.path("reason").asText());
+    assertEquals("BOUNDARY_TOO_LONG", unmatched.path("flags").get(0).asText());
+    assertEquals(before, store.snapshot(), "只读比对不得产生任何持久化副作用");
+  }
+
+  /** 7）真实 PUT 草稿 + POST 提交保存不拦截，比对时按契约校验并在 422 details 中定位。 */
+  @Test
+  void propositionCompareValidatesSnapshotOnlyAtCompareNotAtSave() throws Exception {
+    String workId = publishWork("k-putbad");
+    toElementAnnotation(workId, "k-putbad");
+    String valid = elements(el("p1", 1, 0, 4, "SF", null));
+    String invalid = elements(el("p1", 1, 0, 4, "SF", "\"flags\":[\"NOT_A_FLAG\"]"));
+    saveAndSubmit(workId, "p1", "d_put_p1", "k-putbad", valid);
+    saveAndSubmit(workId, "p2", "d_put_p2", "k-putbad", invalid);
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", store.work(workId).state);
+
+    var before = store.snapshot();
+    MvcResult result = compare("/api/v1/annotation/works/" + workId + "/proposition-compare", "pa");
+    assertEquals(422, result.getResponse().getStatus(), raw(result));
+    JsonNode error = json(result).path("error");
+    assertEquals("VALIDATION_FAILED", error.path("code").asText(), raw(result));
+    assertEquals(
+        "命题提交快照解析失败，要求标注员修正后重新提交", error.path("message").asText(), raw(result));
+    String details = error.path("details").toString();
+    assertTrue(details.contains("submissions[p2].elements[0].flags"), details);
+    assertTrue(details.contains("NOT_A_FLAG"), details);
+    assertEquals(before, store.snapshot(), "校验失败不得产生任何持久化副作用");
+  }
+
+  /** 8）命题快照契约守卫：越界/坏哈希/重复 displayNo/待补标签/未知编码/无命题要素均 422 定位且零副作用。 */
+  @Test
+  void propositionCompareRejectsSnapshotContractViolations() throws Exception {
+    String outOfRange =
+        "{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":10,"
+            + "\"typeCode\":\"SF\",\"quoteHash\":\""
+            + hash(0, 4)
+            + "\"}";
+    assertBadSnapshot(
+        "k-g-range",
+        elements(outOfRange),
+        "submissions[p2].elements[0].end16",
+        "超出绑定原文长度");
+    String badHash =
+        "{\"elementId\":\"p1\",\"displayNo\":1,\"start16\":0,\"end16\":4,"
+            + "\"typeCode\":\"SF\",\"quoteHash\":\"h1\"}";
+    assertBadSnapshot(
+        "k-g-hash",
+        elements(badHash),
+        "submissions[p2].elements[0].quoteHash",
+        "不匹配");
+    assertBadSnapshot(
+        "k-g-disp",
+        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 1, 4, 8, "SF", null)),
+        "submissions[p2].elements[1].displayNo",
+        "重复");
+    assertBadSnapshot(
+        "k-g-flag",
+        elements(el("p1", 1, 0, 4, "SF", "\"flags\":[\"UNLABELED_PENDING\"]")),
+        "submissions[p2].elements[0].flags",
+        "待补标签");
+    assertBadSnapshot(
+        "k-g-code",
+        elements(el("p1", 1, 0, 4, "GM-C", null)),
+        "submissions[p2].elements[0].typeCode",
+        "未知的标签编码");
+    assertBadSnapshot(
+        "k-g-nop",
+        elements(el("p1", 1, 0, 4, "IS", null), el("p2", 2, 4, 8, "Non-O", null)),
+        "submissions[p2].elements",
+        "至少须包含一个命题");
+  }
+
+  private void assertBadSnapshot(
+      String keyPrefix, String badElements, String expectedField, String expectedSnippet)
+      throws Exception {
+    String workId = publishWork(keyPrefix);
+    toElementAnnotation(workId, keyPrefix);
+    propositionDraft(
+        "d_good_" + keyPrefix, workId, "p1", elements(el("p1", 1, 0, 4, "SF", null)));
+    propositionDraft("d_bad_" + keyPrefix, workId, "p2", badElements);
+    assertEquals(
+        200,
+        submit(workId, "p1", keyPrefix + "-s1", "d_good_" + keyPrefix).getResponse().getStatus());
+    assertEquals(
+        200,
+        submit(workId, "p2", keyPrefix + "-s2", "d_bad_" + keyPrefix).getResponse().getStatus());
+    var before = store.snapshot();
+    MvcResult result = compare("/api/v1/annotation/works/" + workId + "/proposition-compare", "pa");
+    assertEquals(422, result.getResponse().getStatus(), raw(result));
+    JsonNode error = json(result).path("error");
+    assertEquals("VALIDATION_FAILED", error.path("code").asText(), raw(result));
+    String details = error.path("details").toString();
+    assertTrue(
+        details.contains(expectedField),
+        "details 应定位 " + expectedField + "：" + details);
+    assertTrue(
+        details.contains(expectedSnippet),
+        "details 应包含原因 " + expectedSnippet + "：" + details);
+    assertEquals(before, store.snapshot(), "校验失败不得产生任何持久化副作用");
   }
 
   /** 5）关系比对状态门禁：仅在待关系裁定可调用，且权限/状态失败零副作用。 */

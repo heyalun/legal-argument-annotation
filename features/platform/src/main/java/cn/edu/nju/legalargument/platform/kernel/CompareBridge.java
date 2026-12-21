@@ -35,6 +35,19 @@ public final class CompareBridge {
   public static final String PROPOSITION_SNAPSHOT_FAILED =
       "命题提交快照解析失败，要求标注员修正后重新提交";
   private static final ObjectMapper JSON = new ObjectMapper();
+  private static final Set<String> PROPOSITION_CODES =
+      Set.of("SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O");
+  private static final Set<String> ALL_LABEL_CODES =
+      Set.of(
+          "IS", "AS", "SS", "JG", "JD", "Non-O",
+          "SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O");
+  private static final Set<String> ALLOWED_FLAGS =
+      Set.of(
+          "OUT_OF_BOUNDARY_LABEL",
+          "UNLABELED_PENDING",
+          "BOUNDARY_TOO_LONG",
+          "BOUNDARY_TOO_SHORT",
+          "CROSS_PARAGRAPH");
 
   private CompareBridge() {}
 
@@ -65,12 +78,10 @@ public final class CompareBridge {
     List<PropVersion> versions = new ArrayList<>();
     for (String userId : users) {
       Draft draft = latest.get(userId);
+      ParsedPropElements parsed = parsePropositionElements(draft, userId, binding);
       versions.add(
           new PropVersion(
-              userId,
-              draft.id,
-              draft.revision,
-              parsePropositionElements(draft, userId, binding)));
+              userId, draft.id, draft.revision, parsed.elements(), parsed.views()));
     }
 
     PropositionComparison comparator = new PropositionComparison();
@@ -89,9 +100,9 @@ public final class CompareBridge {
           view.put("leftDraftId", left.draftId);
           view.put("rightUserId", right.userId);
           view.put("rightDraftId", right.draftId);
-          view.put("matches", matchesView(result.matches()));
-          view.put("unmatchedLeft", elementsView(result.unmatchedLeft()));
-          view.put("unmatchedRight", elementsView(result.unmatchedRight()));
+          view.put("matches", matchesView(result.matches(), left.views, right.views));
+          view.put("unmatchedLeft", elementsView(result.unmatchedLeft(), left.views));
+          view.put("unmatchedRight", elementsView(result.unmatchedRight(), right.views));
           view.put("unmatchedRate", result.unmatchedRate());
           view.put("warningCode", result.warningCode());
           view.put("message", result.message());
@@ -120,7 +131,7 @@ public final class CompareBridge {
       view.put("userId", version.userId);
       view.put("draftId", version.draftId);
       view.put("revision", version.revision);
-      view.put("elements", elementsView(version.elements));
+      view.put("elements", elementsView(version.elements, version.views));
       versionsView.add(view);
     }
     body.put("versions", versionsView);
@@ -166,9 +177,18 @@ public final class CompareBridge {
         if (row.parseError) {
           parseDetails.add(
               new PropositionViolation.Detail(
-                  "expression",
+                  "submissions["
+                      + version.userId
+                      + "].relations["
+                      + row.stored.relationId
+                      + "].expression",
                   row.stored.relationId,
-                  (row.stored.expression == null ? "" : row.stored.expression)
+                  "草稿 "
+                      + version.draftId
+                      + "（用户 "
+                      + version.userId
+                      + "）已存表达式 "
+                      + (row.stored.expression == null ? "" : row.stored.expression)
                       + "："
                       + row.parseErrorReason,
                   "修正后重新提交"));
@@ -260,8 +280,15 @@ public final class CompareBridge {
 
   // ---------- proposition helpers ----------
 
+  private record ParsedPropElements(
+      List<PropositionElement> elements, Map<String, Map<String, Object>> views) {}
+
   private record PropVersion(
-      String userId, String draftId, long revision, List<PropositionElement> elements) {}
+      String userId,
+      String draftId,
+      long revision,
+      List<PropositionElement> elements,
+      Map<String, Map<String, Object>> views) {}
 
   private static Map<String, Draft> latestPropDrafts(
       PlatformStore store, WorkItem work, Set<String> users) {
@@ -280,9 +307,10 @@ public final class CompareBridge {
     return out;
   }
 
-  private static List<PropositionElement> parsePropositionElements(
+  private static ParsedPropElements parsePropositionElements(
       Draft draft, String userId, PropositionBinding binding) {
     String fieldPrefix = "submissions[" + userId + "]";
+    String text = binding.text == null ? "" : binding.text;
     JsonNode root;
     try {
       root = JSON.readTree(draft.content == null ? "" : draft.content);
@@ -299,7 +327,10 @@ public final class CompareBridge {
           fieldPrefix + ".elements", draft.id, "elements 须为非空数组", "要素数组（至少 1 项）");
     }
     List<PropositionElement> out = new ArrayList<>();
+    Map<String, Map<String, Object>> views = new LinkedHashMap<>();
     Set<String> ids = new HashSet<>();
+    Set<Integer> displayNos = new HashSet<>();
+    boolean hasProposition = false;
     for (int i = 0; i < elements.size(); i++) {
       JsonNode node = elements.get(i);
       String field = fieldPrefix + ".elements[" + i + "]";
@@ -317,21 +348,68 @@ public final class CompareBridge {
       if (displayNo < 1) {
         throw snapshotInvalid(field + ".displayNo", draft.id, "displayNo 须 ≥ 1", "正整数");
       }
+      if (!displayNos.add(displayNo)) {
+        throw snapshotInvalid(
+            field + ".displayNo",
+            draft.id,
+            "同一版本内 displayNo 不得重复：" + displayNo,
+            "正整数且同版唯一");
+      }
       int start16 = intField(node, "start16", field + ".start16", draft.id);
       int end16 = intField(node, "end16", field + ".end16", draft.id);
       if (start16 < 0 || end16 <= start16) {
         throw snapshotInvalid(
-            field + ".start16", draft.id, "要素区间须为合法 UTF-16 半开区间 [start, end)", "[start, end)");
+            field + ".start16",
+            draft.id,
+            "要素区间须满足 0 ≤ start16 < end16",
+            "[start16, end16) UTF-16 半开区间");
+      }
+      if (end16 > text.length()) {
+        throw snapshotInvalid(
+            field + ".end16",
+            draft.id,
+            "end16 超出绑定原文长度 " + text.length(),
+            "0 ≤ start16 < end16 ≤ " + text.length());
+      }
+      if (cutsSurrogate(text, start16)) {
+        throw snapshotInvalid(
+            field + ".start16", draft.id, "start16 不得截断 UTF-16 代理对", "合法 UTF-16 边界");
+      }
+      if (cutsSurrogate(text, end16)) {
+        throw snapshotInvalid(
+            field + ".end16", draft.id, "end16 不得截断 UTF-16 代理对", "合法 UTF-16 边界");
       }
       String typeCode = textField(node, "typeCode", field + ".typeCode", draft.id);
+      if (!ALL_LABEL_CODES.contains(typeCode)) {
+        throw snapshotInvalid(
+            field + ".typeCode",
+            draft.id,
+            "未知的标签编码：" + typeCode,
+            "15 个标签编码之一（非命题 6 类 / 命题 9 类）");
+      }
       if (!binding.enabledLabelCodes.contains(typeCode)) {
         throw snapshotInvalid(
             field + ".typeCode",
             draft.id,
-            "未启用或未知的标签编码：" + typeCode,
+            "当前任务未启用的标签编码：" + typeCode,
             "当前任务启用的命题标签编码");
       }
+      if (PROPOSITION_CODES.contains(typeCode)) {
+        hasProposition = true;
+      }
       String quoteHash = textField(node, "quoteHash", field + ".quoteHash", draft.id);
+      if (quoteHash.isBlank()) {
+        throw snapshotInvalid(
+            field + ".quoteHash", draft.id, "quoteHash 不能为空", "原文区间的 SHA-256 十六进制哈希");
+      }
+      String expectedHash = PropositionWorkspace.hash(text.substring(start16, end16));
+      if (!expectedHash.equals(quoteHash)) {
+        throw snapshotInvalid(
+            field + ".quoteHash",
+            draft.id,
+            "quoteHash 与原文区间 [start16, end16) 不匹配",
+            "原文区间 SHA-256 十六进制哈希");
+      }
       Set<String> flags = new LinkedHashSet<>();
       JsonNode flagsNode = node.get("flags");
       if (flagsNode != null && !flagsNode.isNull()) {
@@ -342,14 +420,61 @@ public final class CompareBridge {
           if (!f.isTextual()) {
             throw snapshotInvalid(field + ".flags", draft.id, "flags 须为字符串数组", "字符串数组");
           }
-          flags.add(f.asText());
+          String flag = f.asText();
+          if (!ALLOWED_FLAGS.contains(flag)) {
+            throw snapshotInvalid(
+                field + ".flags",
+                draft.id,
+                "未知 flags：" + flag,
+                "OUT_OF_BOUNDARY_LABEL|UNLABELED_PENDING|BOUNDARY_TOO_LONG|BOUNDARY_TOO_SHORT|CROSS_PARAGRAPH");
+          }
+          if ("UNLABELED_PENDING".equals(flag)) {
+            throw snapshotInvalid(
+                field + ".flags",
+                draft.id,
+                "UNLABELED_PENDING（待补标签）草稿可存但不可提交",
+                "补齐标签后再提交");
+          }
+          flags.add(flag);
         }
       }
+      String reason = null;
+      JsonNode reasonNode = node.get("reason");
+      if (reasonNode != null && !reasonNode.isNull()) {
+        if (!reasonNode.isTextual()) {
+          throw snapshotInvalid(field + ".reason", draft.id, "reason 须为字符串", "字符串");
+        }
+        reason = reasonNode.asText();
+      }
       List<String> sources = new ArrayList<>();
+      Map<String, Object> sourceRefsView = null;
       JsonNode refs = node.get("sourceRefs");
       if (refs != null && !refs.isNull()) {
         if (!refs.isObject()) {
           throw snapshotInvalid(field + ".sourceRefs", draft.id, "sourceRefs 须为对象", "对象");
+        }
+        Map<String, Object> refsView = new LinkedHashMap<>();
+        JsonNode fromElementIds = refs.get("fromElementIds");
+        if (fromElementIds != null && !fromElementIds.isNull()) {
+          if (!fromElementIds.isArray()) {
+            throw snapshotInvalid(
+                field + ".sourceRefs.fromElementIds",
+                draft.id,
+                "fromElementIds 须为字符串数组",
+                "字符串数组");
+          }
+          List<String> idsView = new ArrayList<>();
+          for (JsonNode idNode : fromElementIds) {
+            if (!idNode.isTextual()) {
+              throw snapshotInvalid(
+                  field + ".sourceRefs.fromElementIds",
+                  draft.id,
+                  "fromElementIds 须为字符串数组",
+                  "字符串数组");
+            }
+            idsView.add(idNode.asText());
+          }
+          refsView.put("fromElementIds", idsView);
         }
         JsonNode fromSubmissionIds = refs.get("fromSubmissionIds");
         if (fromSubmissionIds != null && !fromSubmissionIds.isNull()) {
@@ -360,23 +485,56 @@ public final class CompareBridge {
                 "fromSubmissionIds 须为字符串数组",
                 "字符串数组");
           }
-          for (JsonNode s : fromSubmissionIds) {
-            if (!s.isTextual()) {
+          List<String> submissionsView = new ArrayList<>();
+          for (JsonNode sub : fromSubmissionIds) {
+            if (!sub.isTextual()) {
               throw snapshotInvalid(
                   field + ".sourceRefs.fromSubmissionIds",
                   draft.id,
                   "fromSubmissionIds 须为字符串数组",
                   "字符串数组");
             }
-            sources.add(s.asText());
+            submissionsView.add(sub.asText());
+            sources.add(sub.asText());
           }
+          refsView.put("fromSubmissionIds", submissionsView);
         }
+        sourceRefsView = refsView;
       }
       out.add(
           new PropositionElement(
               elementId, displayNo, start16, end16, typeCode, quoteHash, flags, sources));
+      Map<String, Object> view = new LinkedHashMap<>();
+      view.put("elementId", elementId);
+      view.put("displayNo", displayNo);
+      view.put("start16", start16);
+      view.put("end16", end16);
+      view.put("typeCode", typeCode);
+      view.put("quoteHash", quoteHash);
+      view.put("flags", new ArrayList<>(flags));
+      if (reason != null) {
+        view.put("reason", reason);
+      }
+      if (sourceRefsView != null) {
+        view.put("sourceRefs", sourceRefsView);
+      }
+      views.put(elementId, view);
     }
-    return out;
+    if (!hasProposition) {
+      throw snapshotInvalid(
+          fieldPrefix + ".elements",
+          draft.id,
+          "提交快照至少须包含一个命题（P）要素",
+          "至少一个命题要素（SF/GF/SM/SM-C/GM-L/GM-I/GM-U/GM-M/GM-O）");
+    }
+    return new ParsedPropElements(out, views);
+  }
+
+  private static boolean cutsSurrogate(String text, int offset) {
+    return offset > 0
+        && offset < text.length()
+        && Character.isHighSurrogate(text.charAt(offset - 1))
+        && Character.isLowSurrogate(text.charAt(offset));
   }
 
   private static String textField(JsonNode node, String name, String field, String draftId) {
@@ -404,12 +562,15 @@ public final class CompareBridge {
             List.of(new PropositionViolation.Detail(field, draftId, reason, expected))));
   }
 
-  private static List<Map<String, Object>> matchesView(List<PropositionComparison.Match> matches) {
+  private static List<Map<String, Object>> matchesView(
+      List<PropositionComparison.Match> matches,
+      Map<String, Map<String, Object>> leftViews,
+      Map<String, Map<String, Object>> rightViews) {
     List<Map<String, Object>> out = new ArrayList<>();
     for (PropositionComparison.Match match : matches) {
       Map<String, Object> view = new LinkedHashMap<>();
-      view.put("left", elementView(match.left()));
-      view.put("right", elementView(match.right()));
+      view.put("left", elementView(match.left(), leftViews));
+      view.put("right", elementView(match.right(), rightViews));
       view.put("overlap", match.overlap());
       view.put("differences", match.differences());
       out.add(view);
@@ -417,25 +578,35 @@ public final class CompareBridge {
     return out;
   }
 
-  private static List<Map<String, Object>> elementsView(List<PropositionElement> elements) {
+  private static List<Map<String, Object>> elementsView(
+      List<PropositionElement> elements, Map<String, Map<String, Object>> views) {
     List<Map<String, Object>> out = new ArrayList<>();
     for (PropositionElement element : elements) {
-      out.add(elementView(element));
+      out.add(elementView(element, views));
     }
     return out;
   }
 
-  private static Map<String, Object> elementView(PropositionElement e) {
-    Map<String, Object> view = new LinkedHashMap<>();
-    view.put("elementId", e.elementId());
-    view.put("displayNo", e.displayNo());
-    view.put("start16", e.start16());
-    view.put("end16", e.end16());
-    view.put("typeCode", e.typeCode());
-    view.put("quoteHash", e.quoteHash());
-    view.put("flags", new ArrayList<>(e.flags()));
-    view.put("sourceSubmissionIds", new ArrayList<>(e.sourceSubmissionIds()));
-    return view;
+  private static Map<String, Object> elementView(
+      PropositionElement e, Map<String, Map<String, Object>> views) {
+    Map<String, Object> view = views.get(e.elementId());
+    if (view != null) {
+      return new LinkedHashMap<>(view);
+    }
+    Map<String, Object> fallback = new LinkedHashMap<>();
+    fallback.put("elementId", e.elementId());
+    fallback.put("displayNo", e.displayNo());
+    fallback.put("start16", e.start16());
+    fallback.put("end16", e.end16());
+    fallback.put("typeCode", e.typeCode());
+    fallback.put("quoteHash", e.quoteHash());
+    fallback.put("flags", new ArrayList<>(e.flags()));
+    if (!e.sourceSubmissionIds().isEmpty()) {
+      Map<String, Object> refs = new LinkedHashMap<>();
+      refs.put("fromSubmissionIds", new ArrayList<>(e.sourceSubmissionIds()));
+      fallback.put("sourceRefs", refs);
+    }
+    return fallback;
   }
 
   // ---------- relation helpers ----------
