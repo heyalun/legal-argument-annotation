@@ -60,6 +60,9 @@ public class PlatformKernel {
           NOTIFICATION_STAGE_ADVANCED,
           NOTIFICATION_DEADLINE_APPROACHING);
 
+  /** 系统权限：审计日志读取与导出（v1.16 / issue #24 第 2 项 / R-ROLE-05、R-ROLE-07，单列不入七类业务角色）。 */
+  public static final String AUDIT_READ = "AUDIT_READ";
+
   /** 临近截止提醒窗口（小时）：[deadlineAt-24h, deadlineAt)。 */
   public static final long DEADLINE_REMIND_HOURS = 24;
 
@@ -898,10 +901,12 @@ public class PlatformKernel {
   }
 
   /**
-   * 临近截止提醒（v1.15 / FR-F16-05）：本人调用 GET /notifications 时按当前时间结算——任务 PUBLISHED、
-   * 未归档且配置 deadlineAt，当 now ∈ [deadlineAt-24h, deadlineAt) 时向本人幂等补投 1 条
+   * 临近截止提醒（v1.15 / FR-F16-05；v1.16 / issue #26 并发唯一）：本人调用 GET /notifications 时按当前时间结算——
+   * 任务 PUBLISHED、未归档且配置 deadlineAt，当 now ∈ [deadlineAt-24h, deadlineAt) 时向本人幂等补投 1 条
    * DEADLINE_APPROACHING（每任务每接收人至多 1 条）；仅当本人为该任务创建者（持 TASK_CREATOR）或
-   * 任一工作项当前有效分配人员。该补投只新增通知，不改工作项、草稿、版本记录、审计或回执。
+   * 任一工作项当前有效分配人员。写入经 {@link PlatformStore#appendNotificationIfAbsent(Notification)}：
+   * 以原子去重键 (recipientId, taskId, kind=DEADLINE_APPROACHING) 检查并追加，并发查询也只写 1 条、
+   * 无部分写入。该补投只新增通知，不改工作项、草稿、版本记录、审计或回执。
    */
   public void materializeDeadlineReminders(Actor actor) {
     if (actor == null) {
@@ -925,26 +930,49 @@ public class PlatformKernel {
       if (!isDeadlineRecipient(actor, task)) {
         continue;
       }
-      boolean exists = false;
-      for (Notification n : store.notifications()) {
-        if (actor.id().equals(n.recipientId())
-            && NOTIFICATION_DEADLINE_APPROACHING.equals(n.kind())
-            && task.id.equals(n.taskId())) {
-          exists = true;
-          break;
-        }
-      }
-      if (exists) {
-        continue;
-      }
-      recordNotification(
-          actor.id(),
-          NOTIFICATION_DEADLINE_APPROACHING,
-          task.id,
-          null,
-          null,
-          "截止提醒：任务「" + task.name + "」（" + task.id + "）临近截止时间 " + task.deadlineAt + "，请及时完成标注与裁定。");
+      // 原子去重键 (recipientId, taskId, kind)：先查后写在同一互斥区内完成（issue #26），
+      // 不存在则仅写一次；通知 ID 由原子序号生成，重复竞态未写入者不会留下任何记录。
+      Notification reminder =
+          new Notification(
+              nextId("ntf"),
+              actor.id(),
+              NOTIFICATION_DEADLINE_APPROACHING,
+              task.id,
+              null,
+              null,
+              "截止提醒：任务「" + task.name + "」（" + task.id + "）临近截止时间 " + task.deadlineAt + "，请及时完成标注与裁定。",
+              Instant.now().toString());
+      store.appendNotificationIfAbsent(reminder);
     }
+  }
+
+  // ---------- 审计读取授权（v1.16 / issue #24 第 2 项：系统权限单列，不因业务角色自动获得） ----------
+
+  public boolean hasSystemPermission(Actor actor, String permission) {
+    return actor != null && actor.hasSystemPermission(permission);
+  }
+
+  /** 是否可读取全量审计留痕（持系统权限 AUDIT_READ，R-ROLE-07 / V-08）。 */
+  public boolean canReadAllAudit(Actor actor) {
+    return hasSystemPermission(actor, AUDIT_READ);
+  }
+
+  /**
+   * 审计列表 / 详情 / JSON/CSV 导出统一权限校验（v1.16）：认证（401）之后、参数校验（422）之前，
+   * 未持系统权限 AUDIT_READ 一律 403 SCOPE_DENIED，不返回任何事件、零副作用（V-08）。
+   */
+  public void requireAuditRead(Actor actor) {
+    if (canReadAllAudit(actor)) {
+      return;
+    }
+    throw new ApiException(
+        "SCOPE_DENIED",
+        List.of(
+            new ErrorResponse.Detail(
+                "systemPermission",
+                null,
+                "当前主体不具备系统审计读取权限（须持系统权限 AUDIT_READ，业务角色不自动获得）",
+                AUDIT_READ)));
   }
 
   // ---------- 命题冻结与关系校验接线（v1.11 / issue #12） ----------

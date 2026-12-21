@@ -21,6 +21,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -381,5 +387,104 @@ class PlatformNotificationFlowTest {
     assertTrue(missing.contains("截止时间"), "过去 deadlineAt 应进入 missingForPublish：" + missing);
     assertFalse(draft.path("taskId").asText().isBlank());
     assertNotNull(store.task(draft.path("taskId").asText()), "草稿任务仍应保存");
+  }
+
+  /**
+   * v1.16（issue #26）：同一接收人并发查询临近截止任务时，DEADLINE_APPROACHING 仍满足每任务每人至多 1 条，
+   * 不重复、无部分写入（30 个任务 × 12 线程同时 GET /notifications?kind=DEADLINE_APPROACHING）。
+   */
+  @Test
+  void concurrentDeadlineQueriesWriteAtMostOneReminderPerTaskAndRecipient() throws Exception {
+    String soon = Instant.now().plus(Duration.ofHours(1)).toString();
+    int taskCount = 30;
+    for (int i = 0; i < taskCount; i++) {
+      String taskId = "t_conc_" + i;
+      String workId = "w_conc_" + i;
+      Task t = publishedTask(taskId, "并发截止任务" + i, soon);
+      t.workIds.add(workId);
+      work(workId, taskId, "PENDING_ELEMENT_ANNOTATION")
+          .assigned("PROPOSITION_ANNOTATOR")
+          .add(PA1);
+    }
+    int threads = 12;
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch ready = new CountDownLatch(threads);
+    CountDownLatch go = new CountDownLatch(1);
+    List<Future<Integer>> futures = new ArrayList<>();
+    for (int i = 0; i < threads; i++) {
+      futures.add(
+          pool.submit(
+              () -> {
+                ready.countDown();
+                go.await(30, TimeUnit.SECONDS);
+                MvcResult r =
+                    mvc.perform(
+                            get("/api/v1/annotation/notifications")
+                                .param("kind", "DEADLINE_APPROACHING")
+                                .header("X-Actor-Id", PA1))
+                        .andReturn();
+                return r.getResponse().getStatus();
+              }));
+    }
+    assertTrue(ready.await(30, TimeUnit.SECONDS), "并发线程应就绪");
+    go.countDown();
+    for (Future<Integer> f : futures) {
+      assertEquals(200, f.get(60, TimeUnit.SECONDS), "并发查询均应 200");
+    }
+    pool.shutdownNow();
+
+    List<Notification> all = store.notifications();
+    assertEquals(taskCount, all.size(), "并发查询也只应写入每任务每人 1 条（issue #26）：" + all.size());
+    Set<String> taskIds = new java.util.HashSet<>();
+    for (Notification n : all) {
+      assertEquals(PA1, n.recipientId());
+      assertEquals("DEADLINE_APPROACHING", n.kind());
+      assertTrue(taskIds.add(n.taskId()), "同一任务同一接收人不得重复提醒：" + n);
+    }
+    assertEquals(taskCount, taskIds.size());
+    // 并发结束后再次查询仍为 30 条：不新增、不重复
+    assertEquals(taskCount, getNotifications(PA1).path("total").asInt());
+    assertEquals(taskCount, store.notifications().size());
+  }
+
+  /** v1.16（issue #26）：存储层原子去重键 (recipientId, taskId, kind) 在高并发下只成功写入一次。 */
+  @Test
+  void storeAtomicDeadlineInsertWritesExactlyOnceUnderContention() throws Exception {
+    int threads = 8;
+    int perThread = 40;
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch go = new CountDownLatch(1);
+    AtomicInteger inserted = new AtomicInteger();
+    List<Future<?>> futures = new ArrayList<>();
+    for (int t = 0; t < threads; t++) {
+      futures.add(
+          pool.submit(
+              () -> {
+                go.await(30, TimeUnit.SECONDS);
+                for (int i = 0; i < perThread; i++) {
+                  Notification n =
+                      new Notification(
+                          "ntf_race_" + i,
+                          PA1,
+                          "DEADLINE_APPROACHING",
+                          "t_race",
+                          null,
+                          null,
+                          "截止提醒",
+                          Instant.now().toString());
+                  if (store.appendNotificationIfAbsent(n)) {
+                    inserted.incrementAndGet();
+                  }
+                }
+                return null;
+              }));
+    }
+    go.countDown();
+    for (Future<?> f : futures) {
+      f.get(60, TimeUnit.SECONDS);
+    }
+    pool.shutdownNow();
+    assertEquals(1, inserted.get(), "同一 (recipientId, taskId, kind) 只允许一次原子写入");
+    assertEquals(1, store.notifications().size());
   }
 }

@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
@@ -38,7 +39,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * etagStale / priorReceiptExists / sameKey /
  * sameRequestHash / diffRate / threshold / verifyRounds / proportionDisputeRaised /
  * adjudicatorUnifiedCut / cutCount / medianDenominator / independentReports / recutPerformed /
- * adjudicatorBenchmarkCut）逐项落进内存存储；未给出的按路径语义取合理默认（见各 if 分支注释）。
+ * adjudicatorBenchmarkCut / systemPermissions（v1.16 系统权限如 AUDIT_READ）/ auditEvents（v1.16 预置审计事件））
+ * 逐项落进内存存储；未给出的按路径语义取合理默认（见各 if 分支注释）。
  */
 final class ContractCaseSupport {
 
@@ -72,7 +74,8 @@ final class ContractCaseSupport {
 
     boolean sameClass = !g.has("sameClass") || g.get("sameClass").asBoolean();
     String actorClass = "CLASS_A";
-    store.putActor(new Actor(ACTOR_ID, new LinkedHashSet<>(roles), actorClass));
+    Set<String> sysPerms = systemPermissions(g);
+    store.putActor(new Actor(ACTOR_ID, new LinkedHashSet<>(roles), actorClass, sysPerms));
     // v1.9：用例可声明额外已注册主体（userId → roles[]），用于人员有效性/双裁定者等守卫
     JsonNode seedActors = g.path("seedActors");
     if (seedActors.isObject()) {
@@ -143,7 +146,26 @@ final class ContractCaseSupport {
       for (JsonNode r : g.get("actorRolesAfterRevoke")) {
         remaining.add(r.asText());
       }
-      store.putActor(new Actor(ACTOR_ID, remaining, null));
+      store.putActor(new Actor(ACTOR_ID, remaining, null, sysPerms));
+    }
+
+    // v1.16（issue #24 第 2 项 / NC-75/76）：预置审计事件（objectId 缺省为默认工作项）
+    JsonNode auditSeeds = g.path("auditEvents");
+    if (auditSeeds.isArray()) {
+      for (JsonNode a : auditSeeds) {
+        String action = a.path("action").asText();
+        store.appendAudit(
+            new AuditEvent(
+                a.path("id").asText(),
+                a.path("actor").asText(),
+                action,
+                a.path("objectId").asText(DEFAULT_WORK_ID),
+                a.path("detail").asText(action),
+                a.path("at").asText("2026-12-21T00:00:00Z"),
+                a.path("category").asText("OTHER"),
+                null,
+                null));
+      }
     }
 
     String body = (method.equals("POST") || method.equals("PUT")) ? "{\"case\":\"" + id + "\"}" : "";
@@ -353,6 +375,14 @@ final class ContractCaseSupport {
         node.hasNonNull("adjudicatorId") ? node.get("adjudicatorId").asText() : null;
     boolean ack = node.path("coAssignmentAcknowledged").asBoolean(false);
     return new TaskConfigCodec.Round(annotators, adjudicator, ack);
+  }
+
+  private static Set<String> systemPermissions(JsonNode g) {
+    Set<String> perms = new LinkedHashSet<>();
+    for (JsonNode p : g.path("systemPermissions")) {
+      perms.add(p.asText());
+    }
+    return perms;
   }
 
   private static List<String> roles(JsonNode g, String path) {

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.15",
+  "contractVersion": "v1.16",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -360,6 +360,19 @@
         "FR-F14-04",
         "SRS v4.0 IF-CM-04",
         "设计 V5.0 §6.1.2"
+      ]
+    },
+    {
+      "id": "V-08",
+      "text": "审计读取授权与范围（v1.16，issue #24 第 2 项）：GET /audit-events、GET /audit-events/{eventId}、GET /audit-events/export 须持系统权限 AUDIT_READ（未认证 401 UNAUTHENTICATED；缺权限 403 SCOPE_DENIED，不返回事件、零副作用，权限校验先于筛选/格式参数 422）。未持该权限的业务主体（标注员/裁定者/创建者/教师/学生）不得读取他案审计留痕，不因业务角色或任务创建者身份获得审计读取权；工作项历史版本清单（GET /works/{w}/history）仍按工作项当前有效分配可见（否则 404），其附带 auditEvents 在未持 AUDIT_READ 时仅含 actor=调用者本人的事件。系统权限撤销后下一次读取/导出立即按新资格判定（V-05）。",
+      "sources": [
+        "FR-F14-04",
+        "FR-F14-05",
+        "FR-F16-04",
+        "SR-F16-05",
+        "R-ROLE-05",
+        "V-05",
+        "issue #24"
       ]
     }
   ],

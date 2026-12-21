@@ -3,6 +3,7 @@ package cn.edu.nju.legalargument.platform.kernel;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -155,6 +156,30 @@ public class PlatformStore {
 
   public void appendNotification(Notification notification) {
     notifications.add(notification);
+  }
+
+  /**
+   * 临近截止提醒的原子去重写入（v1.16 / issue #26 / FR-F16-05）：仅对
+   * {@code kind=DEADLINE_APPROACHING} 以固定键 {@code (recipientId, taskId, kind)} 做「检查 + 追加」，
+   * 二者在同一互斥区内完成，并发本人查询也只写入 1 条且无部分写入；返回是否实际新增。
+   *
+   * <p>其他通知类型（TASK_ASSIGNED / STAGE_ADVANCED）仍按每次真实事件生成，不参与该固定键去重。
+   * 正式接 PostgreSQL 时以唯一约束（recipient_id, task_id, kind）与同事务写入等价保证。
+   */
+  public synchronized boolean appendNotificationIfAbsent(Notification notification) {
+    if (!PlatformKernel.NOTIFICATION_DEADLINE_APPROACHING.equals(notification.kind())) {
+      notifications.add(notification);
+      return true;
+    }
+    for (Notification existing : notifications) {
+      if (PlatformKernel.NOTIFICATION_DEADLINE_APPROACHING.equals(existing.kind())
+          && existing.recipientId().equals(notification.recipientId())
+          && Objects.equals(existing.taskId(), notification.taskId())) {
+        return false;
+      }
+    }
+    notifications.add(notification);
+    return true;
   }
 
   public List<Notification> notifications() {

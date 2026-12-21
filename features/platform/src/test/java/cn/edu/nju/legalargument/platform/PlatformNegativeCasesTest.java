@@ -42,7 +42,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * NC-57/58 全文无 IS 未显式确认（省略/false）→ 422 VALIDATION_FAILED（FZ-12）、
  * NC-59/60 角色被撤销后读取原工作项 → 404 NOT_VISIBLE（有效分配可见性，不泄露存在性）、
  * NC-61 裁定阶段同人补交 → 置 PENDING_RECHECK 且不重复计数/不写自环、NC-62 冻结清除命题轮子标记、
- * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空）、NC-64~69 归档/历史版本清单/审计导出、NC-70~73 v1.15 通知 kind 非法 422 / 发布 TASK_ASSIGNED / T03 STAGE_ADVANCED / UNARCHIVE_TASK 审计完整）。
+ * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空）、NC-64~69 归档/历史版本清单/审计导出、NC-70~73 v1.15 通知 kind 非法 422 / 发布 TASK_ASSIGNED / T03 STAGE_ADVANCED / UNARCHIVE_TASK 审计完整、
+ * NC-74 未持 AUDIT_READ 导出审计 403 SCOPE_DENIED、NC-75 可见标注员历史清单附带审计仅本人事件、NC-76 持 AUDIT_READ 筛选审计列表返回全部匹配事件）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -70,7 +71,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(73, cases.size(), "contracts/platform/negative-cases.json 应含 73 条用例（v1.15）");
+    assertEquals(76, cases.size(), "contracts/platform/negative-cases.json 应含 76 条用例（v1.16）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -104,6 +105,8 @@ class PlatformNegativeCasesTest {
       case "NOTIFY_PUBLISH" -> assertNotifyPublish(c, p, expect, status, body, raw);
       case "NOTIFY_STAGE" -> assertNotifyStage(c, p, expect, status, body, raw);
       case "ARCHIVE_AUDIT" -> assertArchiveAudit(c, p, expect, status, body, raw);
+      case "HISTORY_SCOPED" -> assertHistoryScoped(c, p, expect, status, body, raw);
+      case "AUDIT_READ" -> assertAuditRead(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
   }
@@ -636,6 +639,63 @@ class PlatformNegativeCasesTest {
     assertEquals(expect.path("afterArchived").asBoolean(), after.path("archived").asBoolean(), "after.archived：" + after);
     assertTrue(after.has("archivedAt") && after.path("archivedAt").isNull(), "after.archivedAt 显式 null：" + after);
     assertTrue(after.has("archivedBy") && after.path("archivedBy").isNull(), "after.archivedBy 显式 null：" + after);
+  }
+
+  /** NC-75（v1.16 / issue #24 第 2 项）：历史清单附带审计按范围裁剪，未持 AUDIT_READ 仅见本人操作事件。 */
+  private void assertHistoryScoped(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("workId").asText(), body.path("workId").asText(), raw);
+    JsonNode audits = body.path("auditEvents");
+    List<String> ids = new ArrayList<>();
+    for (JsonNode a : audits) {
+      ids.add(a.path("id").asText());
+      assertEquals(
+          expect.path("allAuditActors").asText(),
+          a.path("actor").asText(),
+          "未持 AUDIT_READ 的历史清单只能含本人操作事件：" + a);
+    }
+    for (JsonNode want : expect.path("auditIdsPresent")) {
+      assertTrue(ids.contains(want.asText()), "应含本人预置事件 " + want.asText() + "：" + ids);
+    }
+    for (JsonNode notWant : expect.path("auditIdsAbsent")) {
+      assertFalse(ids.contains(notWant.asText()), "不得含他人预置事件 " + notWant.asText() + "：" + ids);
+      assertFalse(raw.contains(notWant.asText()), "响应不得泄露他人事件 " + notWant.asText());
+    }
+    assertEquals(p.before(), store.snapshot(), "历史清单只读不得有副作用");
+  }
+
+  /** NC-76（v1.16 / issue #24 第 2 项）：持系统权限 AUDIT_READ 的运维主体筛选审计列表返回全部匹配事件。 */
+  private void assertAuditRead(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    JsonNode events = body.path("events");
+    assertEquals(events.size(), body.path("total").asInt(), raw);
+    List<String> ids = new ArrayList<>();
+    for (JsonNode e : events) {
+      ids.add(e.path("id").asText());
+      assertEquals(
+          expect.path("objectId").asText(),
+          e.path("objectId").asText(),
+          "筛选 objectId 应仅返回该对象事件：" + e);
+    }
+    for (JsonNode want : expect.path("auditIdsPresent")) {
+      assertTrue(ids.contains(want.asText()), "持 AUDIT_READ 应返回预置事件 " + want.asText() + "：" + ids);
+    }
+    for (JsonNode notWant : expect.path("auditIdsAbsent")) {
+      assertFalse(ids.contains(notWant.asText()), "不应返回其他对象事件 " + notWant.asText() + "：" + ids);
+    }
+    assertEquals(p.before(), store.snapshot(), "审计查询只读零副作用");
   }
 
   private void assertNegative(

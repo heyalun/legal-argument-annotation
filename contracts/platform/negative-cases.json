@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.15",
+  "contractVersion": "v1.16",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -2767,6 +2767,9 @@
       "given": {
         "actorRoles": [
           "TASK_CREATOR"
+        ],
+        "systemPermissions": [
+          "AUDIT_READ"
         ]
       },
       "when": {
@@ -2781,8 +2784,8 @@
           "format"
         ]
       },
-      "basis": "api-conventions.json GET /audit-events/export（v1.14，FR-F16-04）：format ∈ json|csv，其它 422 INVALID_OPERAND。",
-      "note": "只读导出接口不得因非法 format 写入任何审计、版本或业务记录。",
+      "basis": "api-conventions.json GET /audit-events/export（v1.14 起，v1.16 起须系统权限 AUDIT_READ；FR-F16-04）：format ∈ json|csv，其它 422 INVALID_OPERAND。",
+      "note": "持系统权限 AUDIT_READ 的主体以非法 format 请求导出；只读导出接口不得因非法 format 写入任何审计、版本或业务记录。",
       "sources": [
         "api-conventions.json GET /audit-events/export",
         "FR-F16-04",
@@ -3269,6 +3272,161 @@
         "FR-F16-09",
         "FR-F16-01",
         "INV-18"
+      ]
+    },
+    {
+      "id": "NC-74",
+      "kind": "NEGATIVE",
+      "title": "未持 AUDIT_READ 系统权限的业务主体导出审计 → 403 SCOPE_DENIED，不返回事件、零副作用",
+      "given": {
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/audit-events/export?objectId=w_2026_001&format=json"
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "persisted": false,
+        "mustReport": [
+          "AUDIT_READ"
+        ]
+      },
+      "basis": "api-conventions.json GET /audit-events、/audit-events/{eventId}、/audit-events/export 与 roles.json R-ROLE-07 / systemPermissions（v1.16，issue #24 第 2 项，FR-F16-04、SR-F16-05、R-ROLE-05）：审计读取须系统权限 AUDIT_READ，业务角色不自动获得；缺权限 403 SCOPE_DENIED。",
+      "note": "已认证的业务角色（如命题标注员）未持 AUDIT_READ 时不得读取或导出审计；被拒不得写任何审计、回执或其他记录，错误响应不返回事件内容。",
+      "sources": [
+        "api-conventions.json GET /audit-events/export",
+        "roles.json R-ROLE-07",
+        "permissions.json V-08",
+        "FR-F16-04",
+        "SR-F16-05",
+        "R-ROLE-05",
+        "issue #24"
+      ]
+    },
+    {
+      "id": "NC-75",
+      "kind": "HISTORY_SCOPED",
+      "title": "可见标注员（未持 AUDIT_READ）读取历史版本清单 → 附带 auditEvents 仅含本人操作事件",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "assignedToActor": true,
+        "auditEvents": [
+          {
+            "id": "evt_other_1",
+            "actor": "u_other",
+            "action": "SUBMIT_DRAFT",
+            "objectId": "w_2026_001",
+            "category": "OTHER"
+          },
+          {
+            "id": "evt_self_1",
+            "actor": "u_actor",
+            "action": "SUBMIT_DRAFT",
+            "objectId": "w_2026_001",
+            "category": "OTHER"
+          },
+          {
+            "id": "evt_other_2",
+            "actor": "u_other",
+            "action": "FREEZE_PROPOSITION",
+            "objectId": "w_2026_001",
+            "category": "FREEZE"
+          }
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/works/w_2026_001/history"
+      },
+      "expect": {
+        "httpStatus": 200,
+        "workId": "w_2026_001",
+        "auditIdsPresent": [
+          "evt_self_1"
+        ],
+        "auditIdsAbsent": [
+          "evt_other_1",
+          "evt_other_2"
+        ],
+        "allAuditActors": "u_actor"
+      },
+      "basis": "api-conventions.json GET /works/{w}/history（v1.16，issue #24 第 2 项）：附带 auditEvents 按审计读取范围裁剪——未持 AUDIT_READ 系统权限者仅返回 actor=调用者本人的事件（不借历史清单泄露他人操作留痕），工作项可见性 404 仍先于裁剪；permissions.json V-08。",
+      "note": "命题标注员 u_actor 为当前有效分配可见；工作项 w_2026_001 上预置他人两条事件（evt_other_1、evt_other_2）与本人一条事件（evt_self_1），历史清单只返回本人 actor=u_actor 的事件，不出现他人两条（动态契约用例共享内存存储，断言按预置事件相对核对）。",
+      "sources": [
+        "api-conventions.json GET /works/{w}/history",
+        "permissions.json V-08",
+        "FR-F14-04",
+        "FR-F16-09",
+        "issue #24"
+      ]
+    },
+    {
+      "id": "NC-76",
+      "kind": "AUDIT_READ",
+      "title": "持系统权限 AUDIT_READ 的运维主体筛选审计列表 → 200 返回全部匹配事件（含他人操作）",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "systemPermissions": [
+          "AUDIT_READ"
+        ],
+        "auditEvents": [
+          {
+            "id": "evt_a",
+            "actor": "u_other",
+            "action": "FREEZE_PROPOSITION",
+            "objectId": "w_2026_001",
+            "category": "FREEZE"
+          },
+          {
+            "id": "evt_b",
+            "actor": "u_actor",
+            "action": "SUBMIT_DRAFT",
+            "objectId": "w_2026_001",
+            "category": "OTHER"
+          },
+          {
+            "id": "evt_c",
+            "actor": "u_other",
+            "action": "FINALIZE_RELATION",
+            "objectId": "w_999",
+            "category": "FINALIZE"
+          }
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/audit-events?objectId=w_2026_001"
+      },
+      "expect": {
+        "httpStatus": 200,
+        "objectId": "w_2026_001",
+        "auditIdsPresent": [
+          "evt_a",
+          "evt_b"
+        ],
+        "auditIdsAbsent": [
+          "evt_c"
+        ],
+        "allAuditObjectIds": "w_2026_001"
+      },
+      "basis": "api-conventions.json GET /audit-events 与 roles.json R-ROLE-07（v1.16，issue #24 第 2 项）：持系统权限 AUDIT_READ 者可按筛选读取全部匹配审计事件（含他人操作）；与 NC-74 配对（业务角色无该权限 → 403）。",
+      "note": "对象 w_2026_001 预置 evt_a、evt_b 两条事件、w_999 预置 evt_c 一条；按 objectId=w_2026_001 筛选返回全部匹配事件（含他人操作 evt_a），不出现 evt_c，只读零副作用。",
+      "sources": [
+        "api-conventions.json GET /audit-events",
+        "roles.json R-ROLE-07",
+        "permissions.json V-08",
+        "FR-F16-04",
+        "SR-F16-05",
+        "issue #24"
       ]
     }
   ]

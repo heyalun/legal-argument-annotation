@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.15",
+  "contractVersion": "v1.16",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -347,6 +347,11 @@
       "id": "INV-19",
       "ownerDomain": "platform",
       "text": "（v1.15，FR-F16-05 / IF-CM-04 / FR-F15-11 / SR-F16-03）站内通知与触发它的成功写入（发布、人员变更、工作项状态迁移）同事务生成、只追加，下一次登录/请求可见；失败或被拒请求零通知，幂等重放不重复通知；仅 T01 发布（向全部有效被分配者，任务级）与 POST /works/{w}/assignments（向本轮新增有效被分配者，工作项级）生成 TASK_ASSIGNED；每次 T03~T09 状态迁移成功按目标状态向受影响的当前有效角色生成 STAGE_ADVANCED（CUT_VERIFYING / PENDING_ELEMENT_ANNOTATION → 命题标注员，CUT_ALIGNING → 命题标注员 + 命题裁定者，PENDING_PROPOSITION_ADJUDICATION → 命题裁定者，PENDING_RELATION_ANNOTATION → 关系标注员，PENDING_RELATION_ADJUDICATION → 关系裁定者，FINALIZED → 任务创建者与两轮有效裁定者）；DEADLINE_APPROACHING 仅在任务已发布、未归档、配置了 deadlineAt 且当前时间处于 [deadlineAt-24h, deadlineAt) 时，由接收人本人调用 GET /notifications 幂等补投（每任务每人至多 1 条，不改工作项、草稿、版本记录、审计或回执）；GET /notifications 仅返回当前认证主体本人通知，不支持查询他人。"
+    },
+    {
+      "id": "INV-20",
+      "ownerDomain": "platform",
+      "text": "（v1.16，issue #26 / issue #24 第 2 项 / FR-F16-06~07）① 站内通知 DEADLINE_APPROACHING 以原子去重键 (recipientId, taskId, kind=DEADLINE_APPROACHING) 保证每任务每接收人至多 1 条：并发本人查询也至多写入 1 条，不重复、无部分写入；TASK_ASSIGNED / STAGE_ADVANCED 仍按各次真实事件生成，不使用该固定键去重。② 审计列表、详情与 JSON/CSV 导出统一要求系统权限 AUDIT_READ（系统权限单列，不入七类业务角色，不因业务角色自动获得）；未认证 401、缺权限 403 SCOPE_DENIED 且零副作用；工作项历史清单的附带审计对未持该权限者仅返回本人操作事件（FR-F16-04、SR-F16-05、R-ROLE-05、V-08）。③ 单制品按数据域分别部署，启动自检拒绝加载跨侧数据库连接/凭据（ISO-02）；正式/教学域与各标注域互不导入、argument-core 不依赖数据库或 HTTP（ISO-05/06）。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

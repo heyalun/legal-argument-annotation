@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.15",
+  "contractVersion": "v1.16",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -213,7 +213,13 @@
       "domain": "annotation",
       "method": "GET",
       "path": "/audit-events",
-      "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9） v1.10：PERSONNEL_CHANGE 的 before 记录变更前兼任标记（继承发布配置/上次变更），after 记录新值。"
+      "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9） v1.10：PERSONNEL_CHANGE 的 before 记录变更前兼任标记（继承发布配置/上次变更），after 记录新值。v1.16（issue #24 第 2 项；FR-F16-04、SR-F16-05、R-ROLE-05）：列表、详情 GET /audit-events/{eventId} 与导出统一要求系统权限 AUDIT_READ（roles.json systemPermissions；管理员/受信管理人员的系统权限，单列不入七类业务角色，亦不因 TASK_CREATOR/裁定者/标注员等业务角色自动获得）；未认证 401 UNAUTHENTICATED，已认证但缺该权限 403 SCOPE_DENIED 且不返回任何事件、零副作用、不泄露对象存在性；持 AUDIT_READ 者按筛选返回全部匹配事件。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/audit-events/{eventId}",
+      "note": "审计事件详情（只读；FR-F16-03、FR-F16-04、IF-SW-05）。v1.16（issue #24 第 2 项）：须持系统权限 AUDIT_READ（roles.json systemPermissions；未认证 401 UNAUTHENTICATED，已认证缺权限 403 SCOPE_DENIED 且不返回事件详情、零副作用）；持权限但事件不存在 → 404 NOT_VISIBLE；返回结构同 GET /audit-events 的 events[]（id、actor、action、category、objectId、detail、at、before、after）。"
     },
     {
       "domain": "annotation",
@@ -231,19 +237,19 @@
       "domain": "annotation",
       "method": "GET",
       "path": "/works/{w}/history",
-      "note": "按文书导出历史版本清单（v1.14；FR-F16-09）：只读。仅工作项可见者（当前有效分配，否则 404 NOT_VISIBLE）；归档任务的工作项同样可读。JSON（默认）返回 workId、taskId、docId、dRev、gRev、state、stateName、revision、taskArchived、activePRev、archivedPRev、rRev、pRevSequence、pRevHistory[]（{pRev, sequence, status: ACTIVE|SUPERSEDED|ARCHIVED, frozenAt, decisionId}，有命题绑定冻结快照时取 FrozenVersion 记录，否则按活动/归档指针派生、frozenAt/decisionId 为 null）、rRevHistory[]（定稿后 [{rRev, status: ACTIVE}]）、auditEvents[]（objectId=workId 的只追加审计留痕，含 at 时间，结构同 GET /audit-events）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"work-history-<workId>.csv\"，表头 versionType,versionId,sequence,status,recordedAt,detail，行为 PROPOSITION / RELATION / AUDIT 三类；只读、无副作用（不追加审计或版本记录）。"
+      "note": "按文书导出历史版本清单（v1.14；FR-F16-09）：只读。仅工作项可见者（当前有效分配，否则 404 NOT_VISIBLE）；归档任务的工作项同样可读。JSON（默认）返回 workId、taskId、docId、dRev、gRev、state、stateName、revision、taskArchived、activePRev、archivedPRev、rRev、pRevSequence、pRevHistory[]（{pRev, sequence, status: ACTIVE|SUPERSEDED|ARCHIVED, frozenAt, decisionId}，有命题绑定冻结快照时取 FrozenVersion 记录，否则按活动/归档指针派生、frozenAt/decisionId 为 null）、rRevHistory[]（定稿后 [{rRev, status: ACTIVE}]）、auditEvents[]（objectId=workId 的只追加审计留痕，含 at 时间，结构同 GET /audit-events）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"work-history-<workId>.csv\"，表头 versionType,versionId,sequence,status,recordedAt,detail，行为 PROPOSITION / RELATION / AUDIT 三类；只读、无副作用（不追加审计或版本记录）。v1.16（issue #24 第 2 项）：附带 auditEvents（及 CSV 的 AUDIT 行）按审计读取范围裁剪——调用者持 AUDIT_READ 系统权限时返回该工作项全部 objectId=workId 的审计事件；否则仅返回 actor=调用者本人的事件（不借历史清单泄露他人操作留痕）；工作项可见性 404 NOT_VISIBLE 仍先于审计裁剪。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/audit-events/export",
-      "note": "审计日志导出（v1.14；FR-F16-04 后半，SR-F16-05）：只读。筛选参数与 GET /audit-events 相同（actor、objectId、action、category、from 含、to 不含，UTC ISO-8601）；已认证主体可读（管理员接入前沿用 P-01 暂定）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND；非法时间 422 INVALID_OPERAND）。json 返回 {exportedAt, format: \"json\", filter{actor,objectId,action,category,from,to}, total, events[]}（events 结构同 GET /audit-events）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"audit-events-<yyyyMMdd'T'HHmmss'Z'>.csv\"，表头 id,actor,action,category,objectId,detail,at,before,after（detail/before/after 为紧凑 JSON 字符串；按 RFC 4180 含逗号/引号/换行时加引号、引号双写）；只读、无副作用（导出不追加审计事件，不改业务与版本记录）。"
+      "note": "审计日志导出（v1.14；FR-F16-04 后半，SR-F16-05）：只读。筛选参数与 GET /audit-events 相同（actor、objectId、action、category、from 含、to 不含，UTC ISO-8601）；v1.16（issue #24 第 2 项）须持系统权限 AUDIT_READ（未认证 401 UNAUTHENTICATED；已认证缺权限 403 SCOPE_DENIED，零副作用；权限校验先于 format/时间参数 422 校验）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND；非法时间 422 INVALID_OPERAND）。json 返回 {exportedAt, format: \"json\", filter{actor,objectId,action,category,from,to}, total, events[]}（events 结构同 GET /audit-events）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"audit-events-<yyyyMMdd'T'HHmmss'Z'>.csv\"，表头 id,actor,action,category,objectId,detail,at,before,after（detail/before/after 为紧凑 JSON 字符串；按 RFC 4180 含逗号/引号/换行时加引号、引号双写）；只读、无副作用（导出不追加审计事件，不改业务与版本记录）。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/notifications",
-      "note": "站内通知列表（v1.15；FR-F16-05、SR-F16-03、IF-CM-04、FR-F15-11）：只读，只返回当前认证主体本人的通知（不提供查询他人通知的参数，未认证 401 UNAUTHENTICATED）。可选筛选 `kind` ∈ TASK_ASSIGNED|STAGE_ADVANCED|DEADLINE_APPROACHING（非法 422 INVALID_OPERAND）。返回 {notifications:[{notificationId, recipientId, kind, taskId, workId, transitionId, message, createdAt}], total}，按创建顺序排列；通知持久化后下一次登录/请求即可见（不依赖短信或邮件）。生成规则：① TASK_ASSIGNED——任务发布（T01）成功向全部有效被分配者（两轮有效标注员与有效裁定者按 userId 去重，已注册且持对应角色）各写 1 条任务级通知（workId=null，transitionId=T01）；人员变更（POST /works/{w}/assignments）成功后向本轮新增的有效被分配者各写 1 条（workId=工作项）；草稿保存/校验失败不通知，同键重放不重复。② STAGE_ADVANCED——每次工作项主状态迁移（T03/T04/T05/T06/T07/T08/T09）成功向目标状态受影响的当前有效角色写通知：CUT_VERIFYING / PENDING_ELEMENT_ANNOTATION → 命题标注员；CUT_ALIGNING → 命题标注员 + 命题裁定者；PENDING_PROPOSITION_ADJUDICATION → 命题裁定者；PENDING_RELATION_ANNOTATION → 关系标注员；PENDING_RELATION_ADJUDICATION → 关系裁定者；FINALIZED → 任务创建者（有效持 TASK_CREATOR）与命题/关系有效裁定者；被拒请求零通知，同键重放不重复。③ DEADLINE_APPROACHING——任务配置可选 deadlineAt（UTC ISO-8601，见 POST /tasks；发布时须晚于发布时刻）且任务 PUBLISHED、未归档；当现在处于 [deadlineAt-24h, deadlineAt) 时，本人调用 GET /notifications 幂等补投给本人：若本人为该任务创建者或任一工作项当前有效分配人员且尚无该任务同类通知，则写 1 条（taskId 必填、workId=null、transitionId=null），每任务每接收人至多 1 条；该补投仅新增通知，不改工作项、草稿、版本记录、审计或回执；归档任务不提醒。"
+      "note": "站内通知列表（v1.15；FR-F16-05、SR-F16-03、IF-CM-04、FR-F15-11）：只读，只返回当前认证主体本人的通知（不提供查询他人通知的参数，未认证 401 UNAUTHENTICATED）。可选筛选 `kind` ∈ TASK_ASSIGNED|STAGE_ADVANCED|DEADLINE_APPROACHING（非法 422 INVALID_OPERAND）。返回 {notifications:[{notificationId, recipientId, kind, taskId, workId, transitionId, message, createdAt}], total}，按创建顺序排列；通知持久化后下一次登录/请求即可见（不依赖短信或邮件）。生成规则：① TASK_ASSIGNED——任务发布（T01）成功向全部有效被分配者（两轮有效标注员与有效裁定者按 userId 去重，已注册且持对应角色）各写 1 条任务级通知（workId=null，transitionId=T01）；人员变更（POST /works/{w}/assignments）成功后向本轮新增的有效被分配者各写 1 条（workId=工作项）；草稿保存/校验失败不通知，同键重放不重复。② STAGE_ADVANCED——每次工作项主状态迁移（T03/T04/T05/T06/T07/T08/T09）成功向目标状态受影响的当前有效角色写通知：CUT_VERIFYING / PENDING_ELEMENT_ANNOTATION → 命题标注员；CUT_ALIGNING → 命题标注员 + 命题裁定者；PENDING_PROPOSITION_ADJUDICATION → 命题裁定者；PENDING_RELATION_ANNOTATION → 关系标注员；PENDING_RELATION_ADJUDICATION → 关系裁定者；FINALIZED → 任务创建者（有效持 TASK_CREATOR）与命题/关系有效裁定者；被拒请求零通知，同键重放不重复。③ DEADLINE_APPROACHING——任务配置可选 deadlineAt（UTC ISO-8601，见 POST /tasks；发布时须晚于发布时刻）且任务 PUBLISHED、未归档；当现在处于 [deadlineAt-24h, deadlineAt) 时，本人调用 GET /notifications 幂等补投给本人：若本人为该任务创建者或任一工作项当前有效分配人员且尚无该任务同类通知，则写 1 条（taskId 必填、workId=null、transitionId=null），每任务每接收人至多 1 条；该补投仅新增通知，不改工作项、草稿、版本记录、审计或回执；归档任务不提醒。v1.16（issue #26）：DEADLINE_APPROACHING 的「每任务每接收人至多 1 条」以原子去重键 (recipientId, taskId, kind=DEADLINE_APPROACHING) 保证——并发本人查询（多线程同时 GET /notifications）也至多写入 1 条，不重复、无部分写入（内存态原子互斥，PostgreSQL 以唯一约束与事务保证）；TASK_ASSIGNED / STAGE_ADVANCED 仍按各次真实事件生成，不使用该固定任务级去重键。"
     },
     {
       "domain": "teaching",

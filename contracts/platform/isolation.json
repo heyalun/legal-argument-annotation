@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.15",
+  "contractVersion": "v1.16",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -105,7 +105,35 @@
   "verification": [
     "拆除正式库连接，教学比对仍能生成相同结果（设计表 2-4）。",
     "正式侧另建修订后，教学库继续读取原快照（设计表 2-4）。",
-    "教学侧进程配置中不存在正式库连接串/凭据（启动自检 + 代码评审）。"
+    "教学侧进程配置中不存在正式库连接串/凭据（启动自检 + 代码评审）。",
+    "教学侧进程启动自检：声明 side=TEACHING 且环境含任一正式库连接/凭据键（FORMAL_DB_URL/USER/PASSWORD）时拒绝启动；正式侧对称拒绝教学库凭据（ISO-02，FR-F16-06）。",
+    "模块依赖边界由自动化测试守卫：input / proposition / relation-render 仅依赖自身与 argument-core，互不导入、不导入 platform；argument-core 仅依赖 java.* 且不含 java.sql/javax.sql/HTTP/Web 框架（ISO-05/06，FR-F16-07）。"
   ],
-  "openQuestions": []
+  "openQuestions": [],
+  "deployment": {
+    "sideProperty": "la.deployment.side",
+    "sideEnvVar": "LA_DEPLOYMENT_SIDE",
+    "values": [
+      "FORMAL",
+      "TEACHING"
+    ],
+    "default": "FORMAL",
+    "note": "单制品按数据域分别部署：正式侧进程只注入正式库配置，教学侧进程只注入教学库配置；未声明时按 FORMAL，非法取值启动自检 fail closed。",
+    "formalCredentialKeys": [
+      "FORMAL_DB_URL",
+      "FORMAL_DB_USER",
+      "FORMAL_DB_PASSWORD"
+    ],
+    "teachingCredentialKeys": [
+      "TEACHING_DB_URL",
+      "TEACHING_DB_USER",
+      "TEACHING_DB_PASSWORD"
+    ],
+    "selfCheck": "启动自检 IsolationGuard（v1.16）：TEACHING 侧进程发现任一正式库连接/凭据键（FORMAL_DB_URL/USER/PASSWORD）非空即拒绝启动；FORMAL 侧进程发现任一教学库连接/凭据键（TEACHING_DB_URL/USER/PASSWORD）非空即拒绝启动；报错只列键名、不输出值；GET /api/v1/health 的 components.isolation 反映自检通过与部署侧别。",
+    "sources": [
+      "FR-F16-06",
+      "设计 V5.0 §2.7.2",
+      "AGENTS.md §2"
+    ]
+  }
 }

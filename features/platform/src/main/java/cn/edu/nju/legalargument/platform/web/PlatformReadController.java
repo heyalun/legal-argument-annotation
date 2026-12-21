@@ -309,8 +309,9 @@ public class PlatformReadController {
 
   /**
    * 审计事件筛选查询（FR-F16-04）：按操作人、时间区间、对象、操作类型筛选；只读，不提供修改/删除。
-   * 时间区间为 UTC ISO-8601（from 含、to 不含）。管理员/受信任管理人员的系统权限接入前，
-   * 以已认证主体读取（P-01 暂定：管理员不入 7 类业务角色）。
+   * 时间区间为 UTC ISO-8601（from 含、to 不含）。
+   * v1.16（issue #24 第 2 项）：须持系统权限 AUDIT_READ（未认证 401；缺权限 403 SCOPE_DENIED、零副作用，
+   * 权限校验先于筛选/格式参数 422），业务角色不自动获得；见 roles.json R-ROLE-07、permissions V-08。
    */
   @GetMapping("/api/v1/annotation/audit-events")
   public ResponseEntity<?> listAuditEvents(
@@ -321,7 +322,8 @@ public class PlatformReadController {
       @RequestParam(value = "category", required = false) String category,
       @RequestParam(value = "from", required = false) String from,
       @RequestParam(value = "to", required = false) String to) {
-    kernel.authenticate(actorHeader);
+    Actor caller = kernel.authenticate(actorHeader);
+    kernel.requireAuditRead(caller);
     List<AuditEvent> events =
         filterAuditEvents(actor, objectId, action, category, parseInstant(from), parseInstant(to));
     List<Map<String, Object>> views = new ArrayList<>();
@@ -337,6 +339,7 @@ public class PlatformReadController {
   /**
    * 审计日志导出（FR-F16-04 后半，v1.14）：筛选参数与 GET /audit-events 相同，format ∈ json|csv（默认 json）；
    * 只读、无副作用（导出不追加审计事件，不改业务或版本记录）；csv 为 UTF-8 BOM + RFC 4180 转义。
+   * v1.16（issue #24 第 2 项）：须持系统权限 AUDIT_READ（401 / 403 先于 format、时间参数 422）。
    */
   @GetMapping("/api/v1/annotation/audit-events/export")
   public ResponseEntity<?> exportAuditEvents(
@@ -348,7 +351,8 @@ public class PlatformReadController {
       @RequestParam(value = "from", required = false) String from,
       @RequestParam(value = "to", required = false) String to,
       @RequestParam(value = "format", required = false) String format) {
-    kernel.authenticate(actorHeader);
+    Actor caller = kernel.authenticate(actorHeader);
+    kernel.requireAuditRead(caller);
     String fmt = parseFormat(format);
     List<AuditEvent> events =
         filterAuditEvents(actor, objectId, action, category, parseInstant(from), parseInstant(to));
@@ -457,8 +461,11 @@ public class PlatformReadController {
       relationHistory.add(rm);
     }
     List<AuditEvent> relatedAudits = new ArrayList<>();
+    // v1.16（issue #24 第 2 项）：附带审计按审计读取范围裁剪——持 AUDIT_READ 见该工作项全部事件，
+    // 否则仅见本人操作事件（不借历史清单泄露他人留痕）；工作项不可见 404 已在 visibleWork 先于此处返回。
+    boolean fullAudit = kernel.canReadAllAudit(actor);
     for (AuditEvent e : store.auditEvents()) {
-      if (work.id.equals(e.objectId())) {
+      if (work.id.equals(e.objectId()) && (fullAudit || actor.id().equals(e.actor()))) {
         relatedAudits.add(e);
       }
     }
@@ -597,11 +604,16 @@ public class PlatformReadController {
    * 审计事件只读资源：仅 GET；PUT / PATCH / DELETE 由框架按 405 METHOD_NOT_ALLOWED 拒绝
    * （api-conventions.json readOnlyResources，FR-F16-03、IF-SW-05）。
    */
+  /**
+   * 审计事件详情（v1.16 / issue #24 第 2 项）：须系统权限 AUDIT_READ（先认证 401，再权限 403 SCOPE_DENIED、
+   * 不泄露事件是否存在）；持权限但事件不存在 → 404 NOT_VISIBLE。
+   */
   @GetMapping("/api/v1/annotation/audit-events/{eventId}")
   public ResponseEntity<?> getAuditEvent(
       @PathVariable String eventId,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
-    kernel.authenticate(actorHeader);
+    Actor caller = kernel.authenticate(actorHeader);
+    kernel.requireAuditRead(caller);
     AuditEvent event =
         store.auditEvents().stream()
             .filter(e -> e.id().equals(eventId))

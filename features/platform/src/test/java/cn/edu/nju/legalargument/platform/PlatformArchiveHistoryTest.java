@@ -52,7 +52,9 @@ class PlatformArchiveHistoryTest {
   @BeforeEach
   void reset() {
     store.reset();
-    store.putActor(new Actor(CREATOR, new LinkedHashSet<>(Set.of("TASK_CREATOR")), null));
+    store.putActor(
+        new Actor(
+            CREATOR, new LinkedHashSet<>(Set.of("TASK_CREATOR")), null, Set.of("AUDIT_READ")));
     store.putActor(new Actor(ANNOTATOR, new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
     store.putActor(new Actor("u_other", new LinkedHashSet<>(Set.of("PROPOSITION_ANNOTATOR")), null));
   }
@@ -289,6 +291,9 @@ class PlatformArchiveHistoryTest {
             "evt_h2", CREATOR, "FINALIZE_RELATION", "w_hist", "关系定稿", "2026-12-20T02:00:00Z",
             "FINALIZE", null, null));
     store.appendAudit(
+        new AuditEvent(
+            "evt_h3", ANNOTATOR, "SUBMIT_DRAFT", "w_hist", "提交个人草稿", "2026-12-20T02:30:00Z"));
+    store.appendAudit(
         new AuditEvent("evt_x", CREATOR, "FREEZE_PROPOSITION", "w_other", "其他工作项", "2026-12-20T03:00:00Z"));
     var before = store.snapshot();
 
@@ -316,13 +321,23 @@ class PlatformArchiveHistoryTest {
     assertEquals(1, rHist.size());
     assertEquals("R-01", rHist.get(0).path("rRev").asText());
     assertEquals("ACTIVE", rHist.get(0).path("status").asText());
+    // v1.16（issue #24 第 2 项）：ANNOTATOR 未持 AUDIT_READ → 历史清单附带审计仅本人操作事件
     JsonNode audits = body.path("auditEvents");
-    assertEquals(2, audits.size(), "仅含 objectId=w_hist 的审计留痕：" + audits);
-    assertEquals("evt_h1", audits.get(0).path("id").asText());
-    assertEquals("evt_h2", audits.get(1).path("id").asText());
+    assertEquals(1, audits.size(), "未持 AUDIT_READ 仅返回本人操作事件：" + audits);
+    assertEquals("evt_h3", audits.get(0).path("id").asText());
     assertEquals(before, store.snapshot(), "历史版本清单只读，不得有副作用");
 
-    // CSV：UTF-8 BOM + 表头 + PROPOSITION/RELATION/AUDIT 行
+    // 持 AUDIT_READ 的运维/创建者主体可见该工作项全部审计事件（含他人操作）
+    MvcResult fullRes =
+        perform(get("/api/v1/annotation/works/w_hist/history").header("X-Actor-Id", CREATOR));
+    assertEquals(200, fullRes.getResponse().getStatus(), fullRes.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    JsonNode fullAudits = json(fullRes).path("auditEvents");
+    assertEquals(3, fullAudits.size(), "持 AUDIT_READ 应返回 objectId=w_hist 的全部审计事件：" + fullAudits);
+    assertEquals("evt_h1", fullAudits.get(0).path("id").asText());
+    assertEquals("evt_h2", fullAudits.get(1).path("id").asText());
+    assertEquals("evt_h3", fullAudits.get(2).path("id").asText());
+
+    // CSV：UTF-8 BOM + 表头 + PROPOSITION/RELATION/AUDIT 行（ANNOTATOR 仅本人审计）
     MvcResult csvRes =
         perform(
             get("/api/v1/annotation/works/w_hist/history")
@@ -338,7 +353,19 @@ class PlatformArchiveHistoryTest {
     assertTrue(csv.contains("PROPOSITION,P-03,1,ARCHIVED,,"), "应含归档版本行：" + csv);
     assertTrue(csv.contains("PROPOSITION,P-04,2,ACTIVE,,"), "应含活跃版本行：" + csv);
     assertTrue(csv.contains("RELATION,R-01,1,ACTIVE,,"), "应含关系版本行：" + csv);
-    assertTrue(csv.contains("AUDIT,evt_h1,,FREEZE,2026-12-20T01:02:03Z,FREEZE_PROPOSITION 冻结命题"), "应含审计留痕行：" + csv);
+    assertTrue(csv.contains("AUDIT,evt_h3,,OTHER,2026-12-20T02:30:00Z,SUBMIT_DRAFT 提交个人草稿"), "应含本人审计留痕行：" + csv);
+    assertFalse(csv.contains("evt_h1"), "未持 AUDIT_READ 的 CSV 不得含他人审计行：" + csv);
+
+    // 持 AUDIT_READ 的创建者 CSV 含该工作项全部审计行
+    String csvFull =
+        perform(
+                get("/api/v1/annotation/works/w_hist/history")
+                    .header("X-Actor-Id", CREATOR)
+                    .param("format", "csv"))
+            .getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+    assertTrue(csvFull.contains("AUDIT,evt_h1,,FREEZE,2026-12-20T01:02:03Z,FREEZE_PROPOSITION 冻结命题"), "应含审计留痕行：" + csvFull);
+    assertTrue(csvFull.contains("AUDIT,evt_h3,,"), "应含他人提交行：" + csvFull);
     assertEquals(before, store.snapshot(), "CSV 导出不得有副作用");
 
     // 非法格式 → 422 INVALID_OPERAND；不可见主体 → 404 NOT_VISIBLE；未认证 → 401
