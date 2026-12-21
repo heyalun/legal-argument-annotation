@@ -25,6 +25,9 @@ public class WorkItem {
   /** 定稿后写入的 rRev；未定稿为 null。 */
   public String rRev;
 
+  /** 定稿后写入的 finalId（FinalSnapshot 主键，与 rRev 同事务签发）；未定稿为 null。 */
+  public String finalId;
+
   public String gRev = "G-01";
   public String dRev = "D-01";
 

@@ -1018,6 +1018,7 @@ public class PlatformCommandController {
     String from = work.state;
     work.state = "FINALIZED";
     work.rRev = "R-01";
+    work.finalId = kernel.nextId("final");
     // v1.13（issue #15 意见 4）：定稿后关系轮结束，已结束子标记（ADJUDICATION_DRAFT / PENDING_RECHECK 等）清除
     work.subFlags.clear();
     kernel.recalcStaffCounts(work);
@@ -1043,6 +1044,7 @@ public class PlatformCommandController {
     resp.put("state", work.state);
     resp.put("subFlags", new ArrayList<>(work.subFlags));
     resp.put("rRev", work.rRev);
+    resp.put("finalId", work.finalId);
     resp.put("relationCount", relationCount);
     resp.put("manualConfirmationRequired", manualConfirmationRequired);
     resp.put("warnings", warningsView);
@@ -1701,6 +1703,7 @@ public class PlatformCommandController {
     }
     work.activePRev = null;
     work.rRev = null;
+    work.finalId = null;
     // 旧 pRev 上的关系提交保留为历史，不再计入新一轮关系轮（新 pRev 上须重新提交）
     work.relationSubmitters.clear();
     work.relationSubmissionDrafts.clear();
