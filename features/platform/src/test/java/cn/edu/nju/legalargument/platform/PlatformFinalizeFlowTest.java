@@ -42,7 +42,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>权威关系集结构完整性校验未通过（表达式与结构不一致 FN-06）→ 422 VALIDATION_FAILED 定位且零副作用，
  *       修正后同键重试成功；
  *   <li>零关系定稿仍须显式确认（manualConfirmationRequired=true，审计记录零关系人工确认）；
- *       同一裁定者在活跃 pRev 上多于一份关系定稿草稿 → 409 STAGE_CLOSED。
+ *       同一裁定者在活跃 pRev 上多于一份关系定稿草稿 → 409 STAGE_CLOSED；
+ *   <li>v1.18：先新增引用 p1 的 S(p1,p3) 再新增 I(p1,p2)，定稿保留两条历史关系；
+ *       I 组成立后新建关系仍不得引用非最大显示号旧成员（422 INVALID_OPERAND）。
  * </ol>
  */
 @SpringBootTest
@@ -633,5 +635,78 @@ class PlatformFinalizeFlowTest {
     assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
     assertEquals("FINALIZED", store.work(workId).state);
     assertEquals(1, json(finalized).path("relationCount").asInt(), raw(finalized));
+  }
+
+  /** 4）先 S(p1,p3) 后 I(p1,p2)：定稿保留两条历史关系；I 组成立后新建关系仍受最大显示号约束。 */
+  @Test
+  void finalizePreservesEarlierSupportAfterIdenticalGroupCreatedOverHttp() throws Exception {
+    String workId = publishWork("k-hist");
+    String pRev = toRelationAdjudication(workId, "k-hist");
+    draft("d_adjud_hist", workId, "ra", "RELATION", "ADJUDICATE_RELATION", null);
+    MvcResult bound =
+        putJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_hist",
+            "ra",
+            "k-hist-bind",
+            store.draft("d_adjud_hist").etag(),
+            "{\"note\":\"历史引用顺序回归\"}");
+    assertEquals(200, bound.getResponse().getStatus(), raw(bound));
+
+    MvcResult support =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_hist/relations",
+            "ra",
+            "k-hist-r1",
+            store.draft("d_adjud_hist").etag(),
+            "{\"pRev\":\""
+                + pRev
+                + "\",\"kind\":\"S\",\"operands\":[{\"role\":\"SOURCE\",\"kind\":\"PROPOSITION\",\"id\":\"p1\"},{\"role\":\"TARGET\",\"kind\":\"PROPOSITION\",\"id\":\"p3\"}]}");
+    assertEquals(200, support.getResponse().getStatus(), raw(support));
+    assertEquals("R-01", json(support).path("relationId").asText());
+    assertEquals("S(p1, p3)", json(support).path("expression").asText(), raw(support));
+
+    MvcResult identical =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_hist/relations",
+            "ra",
+            "k-hist-r2",
+            store.draft("d_adjud_hist").etag(),
+            "{\"pRev\":\"" + pRev + "\",\"kind\":\"I\",\"members\":[\"p1\",\"p2\"]}");
+    assertEquals(200, identical.getResponse().getStatus(), raw(identical));
+    assertEquals("R-02", json(identical).path("relationId").asText());
+    assertEquals("I(p1, p2)", json(identical).path("expression").asText(), raw(identical));
+
+    // I 组成立后，新建关系引用旧成员 p1 仍被拒绝且零副作用
+    var beforeOldMember = store.snapshot();
+    MvcResult oldMember =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_hist/relations",
+            "ra",
+            "k-hist-old",
+            store.draft("d_adjud_hist").etag(),
+            "{\"pRev\":\""
+                + pRev
+                + "\",\"kind\":\"S\",\"operands\":[{\"role\":\"SOURCE\",\"kind\":\"PROPOSITION\",\"id\":\"p3\"},{\"role\":\"TARGET\",\"kind\":\"PROPOSITION\",\"id\":\"p1\"}]}");
+    assertEquals(422, oldMember.getResponse().getStatus(), raw(oldMember));
+    assertEquals(
+        "INVALID_OPERAND", json(oldMember).path("error").path("code").asText(), raw(oldMember));
+    assertTrue(
+        json(oldMember).path("error").path("details").toString().contains("请引用同一组内显示序号最大的命题"),
+        "details 应说明旧成员引用限制：" + raw(oldMember));
+    assertEquals(beforeOldMember, store.snapshot(), "旧成员引用被拒不得产生任何副作用");
+
+    // 定稿应保留先建的 S(p1,p3) 与后建的 I(p1,p2)
+    String digest = relationDigest(workId, "ra");
+    MvcResult finalized = finalize(workId, "k-hist-final", finalizeBody(digest));
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    JsonNode body = json(finalized);
+    assertEquals("FINALIZED", body.path("state").asText(), raw(finalized));
+    assertEquals("R-01", body.path("rRev").asText());
+    assertEquals(2, body.path("relationCount").asInt(), raw(finalized));
+    assertEquals(0, body.path("warnings").size(), "历史引用与 I 组应无告警：" + raw(finalized));
+    Draft finalizedDraft = store.draft("d_adjud_hist");
+    assertEquals(2, finalizedDraft.relations.size());
+    assertEquals("S(p1, p3)", finalizedDraft.relations.get(0).expression);
+    assertEquals("I(p1, p2)", finalizedDraft.relations.get(1).expression);
   }
 }
