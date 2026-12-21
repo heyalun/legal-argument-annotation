@@ -1,6 +1,8 @@
 package cn.edu.nju.legalargument.platform;
 
+import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -23,11 +25,12 @@ import org.springframework.test.web.servlet.MvcResult;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
- * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.13 共 63 条，含 NC-17~19 切割放行、
+ * 平台域契约测试：逐条执行 contracts/platform/negative-cases.json（v1.15 共 73 条，含 NC-17~19 切割放行、
  * NC-20~22 回退三步链、NC-23/24 提交推进、NC-25 同人去重、NC-26~28 草稿可见性/只读、NC-29 重新冻结新 pRev、
  * NC-30~32 旧 pRev 关系草稿绑定基准被拒、NC-33 新基准草稿正向推进、NC-34~40 任务配置草稿与发布 T01
  * （缺项 422、非配置者 403、兼任未确认 422、已发布再发布 409、阈值越界 422、发布生成每案工作项、同键重放）、
@@ -39,7 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * NC-57/58 全文无 IS 未显式确认（省略/false）→ 422 VALIDATION_FAILED（FZ-12）、
  * NC-59/60 角色被撤销后读取原工作项 → 404 NOT_VISIBLE（有效分配可见性，不泄露存在性）、
  * NC-61 裁定阶段同人补交 → 置 PENDING_RECHECK 且不重复计数/不写自环、NC-62 冻结清除命题轮子标记、
- * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空））。
+ * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空）、NC-64~69 归档/历史版本清单/审计导出、NC-70~73 v1.15 通知 kind 非法 422 / 发布 TASK_ASSIGNED / T03 STAGE_ADVANCED / UNARCHIVE_TASK 审计完整）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -67,7 +70,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(69, cases.size(), "contracts/platform/negative-cases.json 应含 69 条用例（v1.14）");
+    assertEquals(73, cases.size(), "contracts/platform/negative-cases.json 应含 73 条用例（v1.15）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -98,6 +101,9 @@ class PlatformNegativeCasesTest {
       case "RECHECK_RESUBMIT" -> assertRecheckResubmit(c, p, expect, status, body, raw);
       case "FINALIZE_FLAGS" -> assertFinalizeFlags(p, expect, status, body, raw);
       case "ARCHIVE_TASK" -> assertArchiveTask(c, p, expect, status, body, raw);
+      case "NOTIFY_PUBLISH" -> assertNotifyPublish(c, p, expect, status, body, raw);
+      case "NOTIFY_STAGE" -> assertNotifyStage(c, p, expect, status, body, raw);
+      case "ARCHIVE_AUDIT" -> assertArchiveAudit(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
   }
@@ -519,6 +525,117 @@ class PlatformNegativeCasesTest {
                         && "OTHER".equals(e.category())
                         && String.valueOf(e.after()).contains("archived=true")),
         "应写 ARCHIVE_TASK 审计（category=OTHER，after 含 archived=true）：" + store.auditEvents());
+    // v1.15（issue #24）：before/after 两侧完整、未归档侧显式 null，可直接复算
+    AuditEvent ev =
+        store.auditEvents().stream()
+            .filter(
+                e -> "ARCHIVE_TASK".equals(e.action()) && p.taskId().equals(e.objectId()))
+            .reduce((a, b) -> b)
+            .orElseThrow();
+    JsonNode before = mapper.valueToTree(ev.before());
+    JsonNode after = mapper.valueToTree(ev.after());
+    assertFalse(before.path("archived").asBoolean(), "before.archived=false：" + before);
+    assertTrue(before.has("archivedAt") && before.path("archivedAt").isNull(), "before.archivedAt 显式 null：" + before);
+    assertTrue(before.has("archivedBy") && before.path("archivedBy").isNull(), "before.archivedBy 显式 null：" + before);
+    assertTrue(after.path("archived").asBoolean(), "after.archived=true：" + after);
+    assertFalse(after.path("archivedAt").asText().isBlank(), "after.archivedAt 非空：" + after);
+    assertEquals(ContractCaseSupport.ACTOR_ID, after.path("archivedBy").asText(), "after.archivedBy=操作者：" + after);
+  }
+
+  /** NC-71（v1.15 / FR-F16-05）：发布任务向全部有效被分配者各写 1 条 TASK_ASSIGNED 通知。 */
+  private void assertNotifyPublish(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("taskStatusAfter").asText(), body.path("taskStatus").asText(), raw);
+    assertEquals(expect.path("transition").asText(), body.path("transition").asText(), raw);
+    java.util.Set<String> expected = new java.util.LinkedHashSet<>();
+    for (JsonNode r : expect.path("notificationRecipients")) {
+      expected.add(r.asText());
+    }
+    // @TestFactory 动态用例共享同一内存 store（@BeforeEach 仅在工厂前执行一次）：只取本用例新增的通知
+    List<Notification> list =
+        store.notifications().subList(p.before().notifications().size(), store.notifications().size());
+    java.util.Set<String> actual = new java.util.LinkedHashSet<>();
+    for (Notification n : list) {
+      assertEquals(expect.path("notificationKind").asText(), n.kind(), "通知类型：" + n);
+      assertEquals(p.taskId(), n.taskId(), "通知任务：" + n);
+      assertNull(n.workId(), "任务级通知 workId 应为 null：" + n);
+      assertEquals("T01", n.transitionId(), "任务分配通知 transitionId=T01：" + n);
+      assertTrue(actual.add(n.recipientId()), "同一接收人不应重复收到通知：" + n);
+    }
+    assertEquals(expected, actual, "有效被分配者各 1 条通知：" + list);
+    assertEquals(expected.size(), list.size(), "通知总数：" + list);
+  }
+
+  /** NC-72（v1.15 / FR-F16-05、FR-F15-11）：状态迁移成功向目标状态受影响的有效角色写 STAGE_ADVANCED。 */
+  private void assertNotifyStage(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(expect.path("stateAfter").asText(), store.work(p.workId()).state);
+    java.util.Set<String> expected = new java.util.LinkedHashSet<>();
+    for (JsonNode r : expect.path("notificationRecipients")) {
+      expected.add(r.asText());
+    }
+    String workTaskId = store.work(p.workId()).taskId;
+    List<Notification> list =
+        store.notifications().subList(p.before().notifications().size(), store.notifications().size());
+    java.util.Set<String> actual = new java.util.LinkedHashSet<>();
+    for (Notification n : list) {
+      assertEquals(expect.path("notificationKind").asText(), n.kind(), "通知类型：" + n);
+      assertEquals(expect.path("notificationTransition").asText(), n.transitionId(), "通知迁移：" + n);
+      assertEquals(p.workId(), n.workId(), "工作项级通知 workId：" + n);
+      assertEquals(workTaskId, n.taskId(), "通知任务：" + n);
+      assertTrue(actual.add(n.recipientId()), "同一接收人不应重复收到通知：" + n);
+    }
+    assertEquals(expected, actual, "目标状态受影响有效角色各 1 条：" + list);
+    assertEquals(expected.size(), list.size(), "通知总数：" + list);
+  }
+
+  /** NC-73（v1.15 / issue #24）：UNARCHIVE_TASK 审计 before/after 两侧完整、显式 null。 */
+  private void assertArchiveAudit(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("taskStatusAfter").asText(), body.path("taskStatus").asText(), raw);
+    assertEquals(expect.path("archived").asBoolean(), body.path("archived").asBoolean(), raw);
+    Task task = store.task(p.taskId());
+    assertNotNull(task, "任务应存在");
+    assertFalse(task.archived, "恢复后 archived=false");
+    assertNull(task.archivedAt, "恢复后 archivedAt 清空");
+    assertNull(task.archivedBy, "恢复后 archivedBy 清空");
+    AuditEvent ev =
+        store.auditEvents().stream()
+            .filter(
+                e ->
+                    expect.path("auditAction").asText().equals(e.action())
+                        && p.taskId().equals(e.objectId()))
+            .reduce((a, b) -> b)
+            .orElse(null);
+    assertNotNull(ev, "应写 UNARCHIVE_TASK 审计");
+    assertEquals("OTHER", ev.category(), "审计类别 OTHER");
+    JsonNode before = mapper.valueToTree(ev.before());
+    JsonNode after = mapper.valueToTree(ev.after());
+    assertEquals(expect.path("beforeArchived").asBoolean(), before.path("archived").asBoolean(), "before.archived：" + before);
+    assertTrue(before.has("archivedAt") && !before.path("archivedAt").isNull(), "before 应含原 archivedAt：" + before);
+    assertEquals(expect.path("beforeArchivedBy").asText(), before.path("archivedBy").asText(), "before.archivedBy：" + before);
+    assertEquals(expect.path("afterArchived").asBoolean(), after.path("archived").asBoolean(), "after.archived：" + after);
+    assertTrue(after.has("archivedAt") && after.path("archivedAt").isNull(), "after.archivedAt 显式 null：" + after);
+    assertTrue(after.has("archivedBy") && after.path("archivedBy").isNull(), "after.archivedBy 显式 null：" + after);
   }
 
   private void assertNegative(

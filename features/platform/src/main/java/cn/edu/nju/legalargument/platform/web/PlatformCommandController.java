@@ -826,6 +826,8 @@ public class PlatformCommandController {
     kernel.recordTransition("T06", action, from, work.state, actor, "命题裁定确认冻结，生成 pRev");
     kernel.recordAudit(
         actor, action, workId, "冻结命题集并生成 pRev " + newPRev, "FREEZE", null, null);
+    // v1.15（FR-F16-05 / FR-F15-11）：T06 冻结成功通知当前有效关系标注员
+    kernel.notifyStageAdvanced(work, actor, "T06", from, work.state);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
@@ -940,6 +942,8 @@ public class PlatformCommandController {
     work.revision++;
     kernel.recordTransition("T08", action, from, work.state, actor, "关系裁定确认定稿，写入 rRev 与 FinalSnapshot");
     kernel.recordAudit(actor, action, workId, "定稿关系并写入 rRev / FinalSnapshot", "FINALIZE", null, null);
+    // v1.15（FR-F16-05 / FR-F15-11）：T08 定稿成功通知任务创建者与两轮有效裁定者
+    kernel.notifyStageAdvanced(work, actor, "T08", from, work.state);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
@@ -1052,6 +1056,8 @@ public class PlatformCommandController {
       kernel.recordTransition("T03", action, from, work.state, actor, "切割校验通过（" + route + "）");
       kernel.recordAudit(actor, action, workId, "切割校验通过（" + route + "）");
     }
+    // v1.15（FR-F16-05 / FR-F15-11）：T03 放行成功通知当前有效命题标注员
+    kernel.notifyStageAdvanced(work, actor, "T03", from, work.state);
 
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
@@ -1074,6 +1080,8 @@ public class PlatformCommandController {
     work.revision++;
     kernel.recordTransition("T04", "CUT_VERIFY_FAIL", from, work.state, actor, "差异率超阈值，置切割待对齐");
     kernel.recordAudit(actor, "CUT_VERIFY_FAIL", workId, "差异率超阈值，置切割待对齐");
+    // v1.15（FR-F16-05 / FR-F15-11）：T04 置待对齐通知当前有效命题标注员与命题裁定者
+    kernel.notifyStageAdvanced(work, actor, "T04", from, work.state);
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
     resp.put("route", "FAIL_ALIGNING");
@@ -1292,6 +1300,8 @@ public class PlatformCommandController {
           actor,
           "全部有效标注员提交（自动推进 " + work.advanceMode + "）");
       kernel.recordAudit(actor, actionName, workId, "自动推进：" + from + " → " + work.state);
+      // v1.15（FR-F16-05 / FR-F15-11）：AUTO 自动推进（T05/T07）通知目标状态受影响角色
+      kernel.notifyStageAdvanced(work, actor, transitionId, from, work.state);
     }
     kernel.recordAudit(actor, action, workId, "提交个人草稿 " + draft.id);
 
@@ -1399,6 +1409,8 @@ public class PlatformCommandController {
     kernel.recordTransition(
         transitionId, actionName, from, work.state, actor, "人工确认推进（" + work.advanceMode + "）");
     kernel.recordAudit(actor, actionName, workId, "人工确认推进：" + from + " → " + work.state);
+    // v1.15（FR-F16-05 / FR-F15-11）：人工确认推进（T05/T07）通知目标状态受影响角色
+    kernel.notifyStageAdvanced(work, actor, transitionId, from, work.state);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", workId);
@@ -1617,6 +1629,8 @@ public class PlatformCommandController {
         "UNFREEZE",
         null,
         null);
+    // v1.15（FR-F16-05 / FR-F15-11）：T09 回退执行通知目标状态当前有效命题裁定者
+    kernel.notifyStageAdvanced(work, actor, "T09", from, work.state);
     kernel.recalcStaffCounts(work);
 
     Map<String, Object> resp = new LinkedHashMap<>();
@@ -1773,6 +1787,10 @@ public class PlatformCommandController {
             ? null
             : work.assignedIds(adjRole).iterator().next();
     boolean beforeAck = work.roundCoAssignmentAck.getOrDefault(ap.round(), false);
+    // v1.15（FR-F16-05）：变更前本轮有效被分配者集合（用于识别新增有效被分配者 → TASK_ASSIGNED 通知）
+    java.util.Set<String> beforeEffective = new java.util.LinkedHashSet<>();
+    beforeEffective.addAll(kernel.effectiveAssigned(work, annRole));
+    beforeEffective.addAll(kernel.effectiveAssigned(work, adjRole));
     work.assigned(annRole).clear();
     work.assigned(annRole).addAll(ap.annotatorIds());
     work.assigned(adjRole).clear();
@@ -1846,6 +1864,19 @@ public class PlatformCommandController {
         "PERSONNEL_CHANGE",
         before,
         after);
+    // v1.15（FR-F16-05）：向本轮新增的有效被分配者各写 1 条 TASK_ASSIGNED（工作项级）；无新增不通知
+    java.util.Set<String> afterEffective = new java.util.LinkedHashSet<>();
+    afterEffective.addAll(kernel.effectiveAssigned(work, annRole));
+    afterEffective.addAll(kernel.effectiveAssigned(work, adjRole));
+    List<String> newlyAssigned = new ArrayList<>();
+    for (String id : afterEffective) {
+      if (!beforeEffective.contains(id)) {
+        newlyAssigned.add(id);
+      }
+    }
+    if (!newlyAssigned.isEmpty()) {
+      kernel.notifyTaskAssigned(kernel.taskOf(work), work.id, newlyAssigned);
+    }
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("workId", work.id);
@@ -2026,6 +2057,7 @@ public class PlatformCommandController {
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("taskId", task.id);
     resp.put("taskStatus", task.status);
+    resp.put("deadlineAt", task.deadlineAt);
     resp.put("missingForPublish", TaskConfigCodec.missingForPublish(task));
     resp.put("revision", task.revision);
     resp.put("etag", task.etag());
@@ -2068,6 +2100,7 @@ public class PlatformCommandController {
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("taskId", task.id);
     resp.put("taskStatus", task.status);
+    resp.put("deadlineAt", task.deadlineAt);
     resp.put("missingForPublish", TaskConfigCodec.missingForPublish(task));
     resp.put("revision", task.revision);
     resp.put("etag", task.etag());
@@ -2164,12 +2197,15 @@ public class PlatformCommandController {
     }
     kernel.recordAudit(
         actor, action, task.id, "发布任务（T01）：生成 " + works.size() + " 个待切割工作项，阶段一配置锁定");
+    // v1.15（FR-F16-05）：发布成功向全部有效被分配者各写 1 条任务级 TASK_ASSIGNED 通知
+    kernel.notifyTaskAssigned(task, null, kernel.effectiveTaskAssignees(task));
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("taskId", task.id);
     resp.put("taskStatus", task.status);
     resp.put("publishedAt", task.publishedAt);
     resp.put("configLocked", task.configLocked);
+    resp.put("deadlineAt", task.deadlineAt);
     resp.put("works", works);
     resp.put("transition", "T01");
     resp.put("revision", task.revision);
@@ -2220,14 +2256,24 @@ public class PlatformCommandController {
     task.archivedAt = java.time.Instant.now().toString();
     task.archivedBy = actor.id();
     task.revision++;
+    // v1.15（issue #24）：before/after 完整可直接复算——两侧均含 archived/archivedAt/archivedBy，
+    // 未归档一侧显式 null（允许 null 的 LinkedHashMap；顶层审计 schema 不变）
+    Map<String, Object> archiveBefore = new LinkedHashMap<>();
+    archiveBefore.put("archived", false);
+    archiveBefore.put("archivedAt", null);
+    archiveBefore.put("archivedBy", null);
+    Map<String, Object> archiveAfter = new LinkedHashMap<>();
+    archiveAfter.put("archived", true);
+    archiveAfter.put("archivedAt", task.archivedAt);
+    archiveAfter.put("archivedBy", task.archivedBy);
     kernel.recordAudit(
         actor,
         action,
         taskId,
         "按任务归档（只读封存）：不影响已定稿数据只读访问",
         "OTHER",
-        Map.of("archived", false),
-        Map.of("archived", true, "archivedAt", task.archivedAt));
+        archiveBefore,
+        archiveAfter);
 
     Map<String, Object> resp = archiveResponse(task);
     kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
@@ -2263,18 +2309,28 @@ public class PlatformCommandController {
     kernel.validatePayload(rawBody);
 
     String beforeArchivedAt = task.archivedAt;
+    String beforeArchivedBy = task.archivedBy;
     task.archived = false;
     task.archivedAt = null;
     task.archivedBy = null;
     task.revision++;
+    // v1.15（issue #24）：UNARCHIVE_TASK 审计 before/after 两侧完整（after 显式 null）
+    Map<String, Object> unarchiveBefore = new LinkedHashMap<>();
+    unarchiveBefore.put("archived", true);
+    unarchiveBefore.put("archivedAt", beforeArchivedAt);
+    unarchiveBefore.put("archivedBy", beforeArchivedBy);
+    Map<String, Object> unarchiveAfter = new LinkedHashMap<>();
+    unarchiveAfter.put("archived", false);
+    unarchiveAfter.put("archivedAt", null);
+    unarchiveAfter.put("archivedBy", null);
     kernel.recordAudit(
         actor,
         action,
         taskId,
         "恢复归档任务：按原工作项状态恢复可写",
         "OTHER",
-        Map.of("archived", true, "archivedAt", beforeArchivedAt == null ? "" : beforeArchivedAt),
-        Map.of("archived", false));
+        unarchiveBefore,
+        unarchiveAfter);
 
     Map<String, Object> resp = archiveResponse(task);
     kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);

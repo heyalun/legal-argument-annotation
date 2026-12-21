@@ -118,11 +118,11 @@
     },
     "before": {
       "type": ["object", "array", "string", "number", "boolean", "null"],
-      "description": "变更前值快照；新建类操作为 null。不放置明文口令等敏感值。"
+      "description": "变更前值快照；新建类操作为 null。不放置明文口令等敏感值。v1.15：对象内部允许显式 null 字段值（如归档审计 before/after 两侧均含 archived/archivedAt/archivedBy，未归档一侧为 null），便于直接复算；不改变顶层类型。"
     },
     "after": {
       "type": ["object", "array", "string", "number", "boolean", "null"],
-      "description": "变更后值快照；撤销/删除不适用（系统不提供物理删除）。"
+      "description": "变更后值快照；撤销/删除不适用（系统不提供物理删除）。v1.15：对象内部允许显式 null 字段值（如 UNARCHIVE_TASK 审计 after 的 archivedAt/archivedBy 为 null）。"
     },
     "revision": {
       "type": "integer",

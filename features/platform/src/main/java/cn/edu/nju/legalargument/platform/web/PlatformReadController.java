@@ -5,6 +5,7 @@ import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Release;
@@ -182,6 +183,7 @@ public class PlatformReadController {
     body.put("diffThreshold", task.diffThreshold);
     body.put("cutToleranceChars", task.cutToleranceChars);
     body.put("advanceMode", task.advanceMode);
+    body.put("deadlineAt", task.deadlineAt);
     body.put("rounds", Map.of("proposition", roundView(task.proposition), "relation", roundView(task.relation)));
     body.put("taskStatus", task.status);
     body.put("publishedAt", task.publishedAt);
@@ -257,6 +259,51 @@ public class PlatformReadController {
     body.put("releaseId", release.id());
     body.put("classId", release.classId());
     body.put("title", release.title());
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 站内通知列表（v1.15；FR-F16-05、SR-F16-03、IF-CM-04、FR-F15-11）：只读，只返回当前认证主体本人通知；
+   * 可选 kind ∈ TASK_ASSIGNED|STAGE_ADVANCED|DEADLINE_APPROACHING（非法 422 INVALID_OPERAND）；
+   * 本人查询时若处于临近截止窗口则幂等补投本人 DEADLINE_APPROACHING（每任务每人至多 1 条）。
+   */
+  @GetMapping("/api/v1/annotation/notifications")
+  public ResponseEntity<?> listNotifications(
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestParam(value = "kind", required = false) String kind) {
+    Actor actor = kernel.authenticate(actorHeader);
+    String k = null;
+    if (kind != null && !kind.isBlank()) {
+      k = kind.trim();
+      if (!kernel.isValidNotificationKind(k)) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new cn.edu.nju.legalargument.platform.api.ErrorResponse.Detail(
+                    "kind",
+                    null,
+                    "通知类型仅支持 TASK_ASSIGNED、STAGE_ADVANCED 或 DEADLINE_APPROACHING",
+                    kind)));
+      }
+    }
+    kernel.materializeDeadlineReminders(actor);
+    List<Notification> list = kernel.notificationsOf(actor.id(), k);
+    List<Map<String, Object>> views = new ArrayList<>();
+    for (Notification n : list) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("notificationId", n.id());
+      m.put("recipientId", n.recipientId());
+      m.put("kind", n.kind());
+      m.put("taskId", n.taskId());
+      m.put("workId", n.workId());
+      m.put("transitionId", n.transitionId());
+      m.put("message", n.message());
+      m.put("createdAt", n.createdAt());
+      views.add(m);
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("notifications", views);
+    body.put("total", views.size());
     return kernel.jsonOk(body);
   }
 

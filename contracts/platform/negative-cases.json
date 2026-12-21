@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.14",
+  "contractVersion": "v1.15",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -3051,6 +3051,224 @@
         "api-conventions.json POST /tasks/{id}/archive",
         "INV-18",
         "FR-F16-09"
+      ]
+    },
+    {
+      "id": "NC-70",
+      "kind": "NEGATIVE",
+      "title": "通知列表 kind 非法（kind=UNKNOWN）→ 422 INVALID_OPERAND，零副作用",
+      "given": {
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/notifications?kind=UNKNOWN"
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "persisted": false,
+        "mustReport": [
+          "kind"
+        ]
+      },
+      "basis": "api-conventions.json GET /notifications（v1.15，FR-F16-05）：可选 kind ∈ TASK_ASSIGNED|STAGE_ADVANCED|DEADLINE_APPROACHING，其它 422 INVALID_OPERAND。",
+      "note": "只读通知列表不得因非法筛选参数写入通知、审计或版本记录，也不得泄露其他主体通知。",
+      "sources": [
+        "api-conventions.json GET /notifications",
+        "FR-F16-05"
+      ]
+    },
+    {
+      "id": "NC-71",
+      "kind": "NOTIFY_PUBLISH",
+      "title": "发布任务向全部有效被分配者各写 1 条 TASK_ASSIGNED 站内通知（FR-F16-05）",
+      "given": {
+        "taskStatus": "DRAFT",
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "task": {
+          "name": "合同纠纷文书标注任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {
+              "docId": "doc_001",
+              "dRev": "D-01",
+              "title": "文书一",
+              "caseNo": "(2023)苏0106民初18909号"
+            },
+            {
+              "docId": "doc_002",
+              "dRev": "D-02",
+              "title": "文书二",
+              "caseNo": "(2023)苏0106民初18888号"
+            }
+          ],
+          "diffThreshold": 0.1,
+          "advanceMode": "MANUAL",
+          "rounds": {
+            "proposition": {
+              "annotatorIds": [
+                "u_actor",
+                "u_other"
+              ],
+              "adjudicatorId": "u_adj_prop",
+              "coAssignmentAcknowledged": false
+            },
+            "relation": {
+              "annotatorIds": [],
+              "coAssignmentAcknowledged": false
+            }
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/publish",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "taskStatusAfter": "PUBLISHED",
+        "transition": "T01",
+        "notificationKind": "TASK_ASSIGNED",
+        "notificationRecipients": [
+          "u_actor",
+          "u_other",
+          "u_adj_prop"
+        ],
+        "persisted": true
+      },
+      "basis": "api-conventions.json POST /tasks/{id}/publish 与 GET /notifications（v1.15，FR-F16-05、IF-CM-04、SR-F16-03、FR-F15-11）：T01 发布成功向全部有效被分配者（两轮有效标注员与有效裁定者去重）各写 1 条任务级 TASK_ASSIGNED 通知；草稿保存不通知；幂等重放不重复。",
+      "note": "命题轮 u_actor、u_other 与裁定者 u_adj_prop 均有效（已注册且持对应角色），关系轮暂缺；发布后共 3 条通知、每人 1 条 task 级（workId=null、transitionId=T01）；关联通知与业务写入同事务。",
+      "sources": [
+        "api-conventions.json POST /tasks/{id}/publish",
+        "api-conventions.json GET /notifications",
+        "states.json stateMachineRules",
+        "FR-F16-05",
+        "SR-F16-03",
+        "INV-19"
+      ]
+    },
+    {
+      "id": "NC-72",
+      "kind": "NOTIFY_STAGE",
+      "title": "切割校验通过（T03）向当前有效命题标注员写 STAGE_ADVANCED 站内通知",
+      "given": {
+        "state": "CUT_VERIFYING",
+        "cutCount": 1,
+        "actorRoles": [
+          "PROPOSITION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/cut-verify-pass",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "notificationKind": "STAGE_ADVANCED",
+        "notificationTransition": "T03",
+        "notificationRecipients": [
+          "u_ann_2",
+          "u_ann_3"
+        ],
+        "persisted": true
+      },
+      "basis": "api-conventions.json GET /notifications 与 states.json T03 effects（v1.15，FR-F16-05、FR-F15-11）：每次状态迁移成功向目标状态受影响的当前有效角色写 STAGE_ADVANCED 通知（T03 通知相关标注员）。",
+      "note": "单份合法切割 → PASS_SINGLE_RESULT 进入待要素标注；向当前有效命题标注员 u_ann_2、u_ann_3 各写 1 条 STAGE_ADVANCED（workId=w_2026_001、transitionId=T03）；裁定者不重复收同类通知。",
+      "sources": [
+        "api-conventions.json GET /notifications",
+        "states.json T03",
+        "states.json stateMachineRules",
+        "FR-F16-05",
+        "FR-F15-11",
+        "INV-19"
+      ]
+    },
+    {
+      "id": "NC-73",
+      "kind": "ARCHIVE_AUDIT",
+      "title": "恢复归档任务审计 before/after 完整：两侧含 archived/archivedAt/archivedBy（未归档侧显式 null）",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "taskStatus": "PUBLISHED",
+        "taskArchived": true,
+        "task": {
+          "name": "归档任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {
+              "docId": "doc_001",
+              "dRev": "D-01",
+              "title": "文书一",
+              "caseNo": "(2026)沪01民终1号"
+            }
+          ],
+          "rounds": {
+            "proposition": {
+              "annotatorIds": [
+                "u_pa1",
+                "u_pa2"
+              ],
+              "adjudicatorId": "u_padj",
+              "coAssignmentAcknowledged": false
+            },
+            "relation": {
+              "annotatorIds": [
+                "u_ra1",
+                "u_ra2"
+              ],
+              "adjudicatorId": "u_radj",
+              "coAssignmentAcknowledged": false
+            }
+          }
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/unarchive",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 200,
+        "archived": false,
+        "taskStatusAfter": "PUBLISHED",
+        "auditAction": "UNARCHIVE_TASK",
+        "beforeArchived": true,
+        "beforeArchivedBy": "u_actor",
+        "afterArchived": false,
+        "afterArchivedAtNull": true,
+        "afterArchivedByNull": true,
+        "persisted": true
+      },
+      "basis": "api-conventions.json POST /tasks/{id}/unarchive 与 GET /audit-events（v1.15，issue #24）：UNARCHIVE_TASK 审计 category=OTHER，before/after 两侧均含 archived/archivedAt/archivedBy，未归档侧显式 null，可直接复算。",
+      "note": "种子任务 archived=true、archivedBy=u_actor、archivedAt=2026-12-20T00:00:00Z；恢复后 archived=false、archivedAt/archivedBy 清空，审计 before 含 archived=true 与原 archivedAt/archivedBy，after 含 archived=false 且 archivedAt/archivedBy 为显式 null。",
+      "sources": [
+        "api-conventions.json POST /tasks/{id}/unarchive",
+        "issue #24",
+        "FR-F16-09",
+        "FR-F16-01",
+        "INV-18"
       ]
     }
   ]

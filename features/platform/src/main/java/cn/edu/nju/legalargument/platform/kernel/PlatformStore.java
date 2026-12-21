@@ -31,6 +31,8 @@ public class PlatformStore {
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
+  /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
+  private final List<Notification> notifications = new CopyOnWriteArrayList<>();
   private final AtomicLong seq = new AtomicLong();
 
   public void reset() {
@@ -44,6 +46,7 @@ public class PlatformStore {
     reopenRequests.clear();
     auditEvents.clear();
     transitions.clear();
+    notifications.clear();
     seq.set(0);
   }
 
@@ -148,6 +151,14 @@ public class PlatformStore {
 
   public List<TransitionRecord> transitions() {
     return List.copyOf(transitions);
+  }
+
+  public void appendNotification(Notification notification) {
+    notifications.add(notification);
+  }
+
+  public List<Notification> notifications() {
+    return List.copyOf(notifications);
   }
 
   public String nextId(String prefix) {
@@ -287,7 +298,13 @@ public class PlatformStore {
                     + "|"
                     + t.archivedAt
                     + "|"
-                    + t.archivedBy));
+                    + t.archivedBy
+                    + "|"
+                    + t.deadlineAt));
+    List<String> notificationSig = new java.util.ArrayList<>();
+    for (Notification n : notifications) {
+      notificationSig.add(n.signature());
+    }
     return new Snapshot(
         workSig,
         draftSig,
@@ -296,7 +313,8 @@ public class PlatformStore {
         auditEvents.size(),
         transitions.size(),
         receipts.size(),
-        bindingSig);
+        bindingSig,
+        notificationSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -316,5 +334,6 @@ public class PlatformStore {
       int audits,
       int transitions,
       int receipts,
-      Map<String, String> propositionBindings) {}
+      Map<String, String> propositionBindings,
+      List<String> notifications) {}
 }

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.14",
+  "contractVersion": "v1.15",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -350,6 +350,16 @@
       "text": "列表与详情返回服务器计算的 availableActions（当前角色当前状态可执行动作）；查询授权上下文不得由前端传入的角色名决定。",
       "sources": [
         "设计 V5.0 §6.7.1"
+      ]
+    },
+    {
+      "id": "V-07",
+      "text": "站内通知仅接收人本人可读：GET /notifications 只返回当前认证主体本人的通知，不接受查询他人通知的参数；通知由任务分配、阶段推进、临近截止三类事件与业务写入同事务生成（v1.15，FR-F16-05、IF-CM-04、SR-F16-03、设计 §6.1.2）。",
+      "sources": [
+        "FR-F16-05",
+        "FR-F14-04",
+        "SRS v4.0 IF-CM-04",
+        "设计 V5.0 §6.1.2"
       ]
     }
   ],

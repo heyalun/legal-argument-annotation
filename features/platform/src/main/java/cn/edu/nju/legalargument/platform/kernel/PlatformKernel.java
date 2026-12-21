@@ -6,8 +6,12 @@ import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -45,6 +49,19 @@ public class PlatformKernel {
   public static final String PROPOSITION_ADJUDICATOR_ROLE = "PROPOSITION_ADJUDICATOR";
   public static final String RELATION_ANNOTATOR_ROLE = "RELATION_ANNOTATOR";
   public static final String RELATION_ADJUDICATOR_ROLE = "RELATION_ADJUDICATOR";
+
+  /** 站内通知类型（v1.15 / FR-F16-05）。 */
+  public static final String NOTIFICATION_TASK_ASSIGNED = "TASK_ASSIGNED";
+  public static final String NOTIFICATION_STAGE_ADVANCED = "STAGE_ADVANCED";
+  public static final String NOTIFICATION_DEADLINE_APPROACHING = "DEADLINE_APPROACHING";
+  public static final Set<String> NOTIFICATION_KINDS =
+      Set.of(
+          NOTIFICATION_TASK_ASSIGNED,
+          NOTIFICATION_STAGE_ADVANCED,
+          NOTIFICATION_DEADLINE_APPROACHING);
+
+  /** 临近截止提醒窗口（小时）：[deadlineAt-24h, deadlineAt)。 */
+  public static final long DEADLINE_REMIND_HOURS = 24;
 
   private final PlatformStore store;
   private final ContractCatalog catalog;
@@ -705,6 +722,229 @@ public class PlatformKernel {
   /** 发布任务时生成工作项入库（v1.8 / T01）。 */
   public void saveWork(WorkItem work) {
     store.putWork(work);
+  }
+
+  // ---------- 站内通知（v1.15；FR-F16-05、IF-CM-04、SR-F16-03、FR-F15-11） ----------
+
+  public boolean isValidNotificationKind(String kind) {
+    return kind != null && NOTIFICATION_KINDS.contains(kind);
+  }
+
+  public Task taskOf(WorkItem work) {
+    return work == null || work.taskId == null ? null : store.task(work.taskId);
+  }
+
+  /** 本人通知列表（按创建顺序）；kind 为空返回全部类型。 */
+  public List<Notification> notificationsOf(String recipientId, String kind) {
+    List<Notification> out = new ArrayList<>();
+    if (recipientId == null) {
+      return out;
+    }
+    for (Notification n : store.notifications()) {
+      if (n.recipientId().equals(recipientId) && (kind == null || kind.equals(n.kind()))) {
+        out.add(n);
+      }
+    }
+    return out;
+  }
+
+  private void recordNotification(
+      String recipientId,
+      String kind,
+      String taskId,
+      String workId,
+      String transitionId,
+      String message) {
+    store.appendNotification(
+        new Notification(
+            nextId("ntf"),
+            recipientId,
+            kind,
+            taskId,
+            workId,
+            transitionId,
+            message,
+            Instant.now().toString()));
+  }
+
+  /**
+   * 发布任务有效被分配者（TASK_ASSIGNED 接收人）：两轮有效标注员与有效裁定者按 userId 去重
+   * （已注册主体且持对应角色）。
+   */
+  public List<String> effectiveTaskAssignees(Task task) {
+    LinkedHashSet<String> out = new LinkedHashSet<>();
+    if (task == null) {
+      return new ArrayList<>();
+    }
+    addEffectiveAssignees(out, task.proposition.annotatorIds(), PROPOSITION_ANNOTATOR_ROLE);
+    if (task.proposition.adjudicatorId() != null) {
+      addEffectiveAssignees(
+          out, List.of(task.proposition.adjudicatorId()), PROPOSITION_ADJUDICATOR_ROLE);
+    }
+    addEffectiveAssignees(out, task.relation.annotatorIds(), RELATION_ANNOTATOR_ROLE);
+    if (task.relation.adjudicatorId() != null) {
+      addEffectiveAssignees(
+          out, List.of(task.relation.adjudicatorId()), RELATION_ADJUDICATOR_ROLE);
+    }
+    return new ArrayList<>(out);
+  }
+
+  private void addEffectiveAssignees(Set<String> out, List<String> ids, String role) {
+    if (ids == null) {
+      return;
+    }
+    for (String id : ids) {
+      Actor a = actorOrNull(id);
+      if (a != null && a.hasRole(role)) {
+        out.add(id);
+      }
+    }
+  }
+
+  /**
+   * TASK_ASSIGNED 站内通知：发布（workId=null，transitionId=T01）或人员变更（workId=工作项）成功时
+   * 向有效被分配者各写 1 条（已存在同接收人通知不去重——一次成功事件一次通知；同键重放在入口已返回）。
+   */
+  public void notifyTaskAssigned(Task task, String workId, Collection<String> recipients) {
+    if (task == null || recipients == null) {
+      return;
+    }
+    String scope =
+        workId == null
+            ? "已发布，你被分配参与本轮标注/裁定"
+            : "工作项 " + workId + " 的分配已新增你（人员变更）";
+    for (String recipientId : new LinkedHashSet<>(recipients)) {
+      if (recipientId == null || recipientId.isBlank()) {
+        continue;
+      }
+      recordNotification(
+          recipientId,
+          NOTIFICATION_TASK_ASSIGNED,
+          task.id,
+          workId,
+          workId == null ? "T01" : null,
+          "任务分配通知：任务「" + task.name + "」（" + task.id + "）" + scope + "。");
+    }
+  }
+
+  /**
+   * STAGE_ADVANCED 站内通知（FR-F15-11 / FR-F16-05）：状态迁移成功后向目标状态受影响的当前有效角色写通知。
+   * 映射：CUT_VERIFYING / PENDING_ELEMENT_ANNOTATION → 命题标注员；CUT_ALIGNING → 命题标注员 + 命题裁定者；
+   * PENDING_PROPOSITION_ADJUDICATION → 命题裁定者；PENDING_RELATION_ANNOTATION → 关系标注员；
+   * PENDING_RELATION_ADJUDICATION → 关系裁定者；FINALIZED → 任务创建者（持 TASK_CREATOR）与两轮有效裁定者。
+   */
+  public void notifyStageAdvanced(
+      WorkItem work, Actor actor, String transitionId, String fromState, String toState) {
+    if (work == null || toState == null) {
+      return;
+    }
+    LinkedHashSet<String> recipients = new LinkedHashSet<>();
+    switch (toState) {
+      case "CUT_VERIFYING", "PENDING_ELEMENT_ANNOTATION" ->
+          recipients.addAll(effectiveAssigned(work, PROPOSITION_ANNOTATOR_ROLE));
+      case "CUT_ALIGNING" -> {
+        recipients.addAll(effectiveAssigned(work, PROPOSITION_ANNOTATOR_ROLE));
+        recipients.addAll(effectiveAssigned(work, PROPOSITION_ADJUDICATOR_ROLE));
+      }
+      case "PENDING_PROPOSITION_ADJUDICATION" ->
+          recipients.addAll(effectiveAssigned(work, PROPOSITION_ADJUDICATOR_ROLE));
+      case "PENDING_RELATION_ANNOTATION" ->
+          recipients.addAll(effectiveAssigned(work, RELATION_ANNOTATOR_ROLE));
+      case "PENDING_RELATION_ADJUDICATION" ->
+          recipients.addAll(effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE));
+      case "FINALIZED" -> {
+        Task task = taskOf(work);
+        if (task != null && task.createdBy != null) {
+          Actor creator = actorOrNull(task.createdBy);
+          if (creator != null && creator.hasRole("TASK_CREATOR")) {
+            recipients.add(creator.id());
+          }
+        }
+        recipients.addAll(effectiveAssigned(work, PROPOSITION_ADJUDICATOR_ROLE));
+        recipients.addAll(effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE));
+      }
+      default -> {}
+    }
+    String message =
+        "阶段推进通知：工作项 "
+            + work.id
+            + " 状态由「"
+            + (fromState == null ? "—" : catalog.stateName(fromState))
+            + "」推进为「"
+            + catalog.stateName(toState)
+            + "」（"
+            + transitionId
+            + "）。";
+    for (String recipientId : recipients) {
+      recordNotification(
+          recipientId, NOTIFICATION_STAGE_ADVANCED, work.taskId, work.id, transitionId, message);
+    }
+  }
+
+  private boolean isDeadlineRecipient(Actor actor, Task task) {
+    if (actor == null || task == null) {
+      return false;
+    }
+    if (actor.id().equals(task.createdBy) && actor.hasRole("TASK_CREATOR")) {
+      return true;
+    }
+    for (String workId : task.workIds) {
+      WorkItem work = store.work(workId);
+      if (work != null && effectivelyVisibleTo(actor, work)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 临近截止提醒（v1.15 / FR-F16-05）：本人调用 GET /notifications 时按当前时间结算——任务 PUBLISHED、
+   * 未归档且配置 deadlineAt，当 now ∈ [deadlineAt-24h, deadlineAt) 时向本人幂等补投 1 条
+   * DEADLINE_APPROACHING（每任务每接收人至多 1 条）；仅当本人为该任务创建者（持 TASK_CREATOR）或
+   * 任一工作项当前有效分配人员。该补投只新增通知，不改工作项、草稿、版本记录、审计或回执。
+   */
+  public void materializeDeadlineReminders(Actor actor) {
+    if (actor == null) {
+      return;
+    }
+    Instant now = Instant.now();
+    for (Task task : store.tasks().values()) {
+      if (!"PUBLISHED".equals(task.status) || task.archived || task.deadlineAt == null) {
+        continue;
+      }
+      Instant deadline;
+      try {
+        deadline = Instant.parse(task.deadlineAt);
+      } catch (Exception e) {
+        continue;
+      }
+      Instant windowStart = deadline.minus(Duration.ofHours(DEADLINE_REMIND_HOURS));
+      if (now.isBefore(windowStart) || !now.isBefore(deadline)) {
+        continue;
+      }
+      if (!isDeadlineRecipient(actor, task)) {
+        continue;
+      }
+      boolean exists = false;
+      for (Notification n : store.notifications()) {
+        if (actor.id().equals(n.recipientId())
+            && NOTIFICATION_DEADLINE_APPROACHING.equals(n.kind())
+            && task.id.equals(n.taskId())) {
+          exists = true;
+          break;
+        }
+      }
+      if (exists) {
+        continue;
+      }
+      recordNotification(
+          actor.id(),
+          NOTIFICATION_DEADLINE_APPROACHING,
+          task.id,
+          null,
+          null,
+          "截止提醒：任务「" + task.name + "」（" + task.id + "）临近截止时间 " + task.deadlineAt + "，请及时完成标注与裁定。");
+    }
   }
 
   // ---------- 命题冻结与关系校验接线（v1.11 / issue #12） ----------

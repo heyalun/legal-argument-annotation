@@ -99,6 +99,9 @@ final class ContractCaseSupport {
       String releaseId = rm.group(1);
       targetId = releaseId;
       store.putRelease(new Release(releaseId, sameClass ? "CLASS_A" : "CLASS_B", "练习"));
+    } else if (path.startsWith("/notifications")) {
+      // v1.15（FR-F16-05）：通知列表用例直接按当前认证主体读取，不预置工作项
+      targetId = "notifications";
     } else if (path.equals("/tasks") || path.startsWith("/tasks/")) {
       // 任务配置与发布用例（v1.8 / T01）：不生成工作项（由发布命令生成）
       if (tm.find()) {
@@ -277,6 +280,15 @@ final class ContractCaseSupport {
       }
       task.proposition = seedRound(cfg.path("rounds").path("proposition"));
       task.relation = seedRound(cfg.path("rounds").path("relation"));
+      // v1.15（FR-F16-05）：临近截止提醒用例可给出 deadlineInMinutes（相对当前）或显式 deadlineAt
+      if (cfg.has("deadlineInMinutes")) {
+        task.deadlineAt =
+            java.time.Instant.now()
+                .plusSeconds(cfg.get("deadlineInMinutes").asLong() * 60L)
+                .toString();
+      } else if (cfg.hasNonNull("deadlineAt")) {
+        task.deadlineAt = cfg.get("deadlineAt").asText();
+      }
       // v1.9：种子任务配置的人员均视为已注册并持对应角色（正负用例关注缺项/权限/门禁，而非未注册）
       for (String id : Task.distinct(task.proposition.annotatorIds())) {
         ensureActor(store, id, "PROPOSITION_ANNOTATOR");

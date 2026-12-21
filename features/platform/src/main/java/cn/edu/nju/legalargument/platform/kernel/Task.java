@@ -47,6 +47,9 @@ public class Task {
   /** 归档操作者；未归档为 null。 */
   public String archivedBy;
 
+  /** v1.15（FR-F16-05）：任务截止时间（可选，UTC ISO-8601）；未配置为 null。 */
+  public String deadlineAt;
+
   /** 发布生成的工作项 ID（每份选入文书一个，(taskId, docId) 唯一）。 */
   public List<String> workIds = new ArrayList<>();
 

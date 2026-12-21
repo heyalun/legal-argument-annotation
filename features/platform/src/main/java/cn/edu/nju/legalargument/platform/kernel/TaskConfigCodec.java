@@ -44,7 +44,8 @@ public final class TaskConfigCodec {
       int cutToleranceChars,
       String advanceMode,
       Round proposition,
-      Round relation) {}
+      Round relation,
+      String deadlineAt) {}
 
   /** 15 个要素类型编码（label-dictionary.json / task-config.schema.json enum）。 */
   public static final List<String> ALL_LABEL_CODES;
@@ -71,7 +72,8 @@ public final class TaskConfigCodec {
           "diffThreshold",
           "cutToleranceChars",
           "advanceMode",
-          "rounds");
+          "rounds",
+          "deadlineAt");
 
   static {
     try (InputStream in =
@@ -196,6 +198,26 @@ public final class TaskConfigCodec {
         parseRound(rounds == null ? null : rounds.path("proposition"), "proposition");
     Round relation = parseRound(rounds == null ? null : rounds.path("relation"), "relation");
 
+    // v1.15（FR-F16-05）：可选 deadlineAt（UTC ISO-8601，供临近截止站内提醒）；字段出现即校验格式
+    String deadlineAt = null;
+    if (payload.has("deadlineAt") && !payload.get("deadlineAt").isNull()) {
+      JsonNode n = payload.get("deadlineAt");
+      if (!n.isTextual() || n.asText().isBlank()) {
+        throw invalid(
+            "deadlineAt", "任务截止时间应为 UTC ISO-8601 字符串", "如 2026-12-31T23:59:59Z");
+      }
+      String v = n.asText().trim();
+      try {
+        if (!v.endsWith("Z")) {
+          throw new IllegalArgumentException("not utc");
+        }
+        java.time.Instant.parse(v);
+      } catch (Exception e) {
+        throw invalid("deadlineAt", "任务截止时间格式非法（须为 UTC ISO-8601，Z 结尾）：" + v, "如 2026-12-31T23:59:59Z");
+      }
+      deadlineAt = v;
+    }
+
     return new Config(
         name,
         description,
@@ -208,7 +230,8 @@ public final class TaskConfigCodec {
         cutToleranceChars,
         advanceMode,
         proposition,
-        relation);
+        relation,
+        deadlineAt);
   }
 
   /** 把已校验配置写入任务（整份替换；缺省项回到契约默认值）。 */
@@ -225,6 +248,7 @@ public final class TaskConfigCodec {
     task.advanceMode = config.advanceMode();
     task.proposition = config.proposition();
     task.relation = config.relation();
+    task.deadlineAt = config.deadlineAt();
   }
 
   /**
@@ -271,6 +295,16 @@ public final class TaskConfigCodec {
     }
     if (!"AUTO".equals(task.advanceMode) && !"MANUAL".equals(task.advanceMode)) {
       missing.add("推进方式须为 AUTO 或 MANUAL（当前 " + task.advanceMode + "）");
+    }
+    // v1.15（FR-F16-05）：若配置了截止时间，发布时须晚于当前时刻（草稿不阻断）
+    if (task.deadlineAt != null && !task.deadlineAt.isBlank()) {
+      try {
+        if (!java.time.Instant.parse(task.deadlineAt).isAfter(java.time.Instant.now())) {
+          missing.add("截止时间（deadlineAt）须晚于发布时刻（当前 " + task.deadlineAt + "）");
+        }
+      } catch (Exception e) {
+        missing.add("截止时间（deadlineAt）格式非法（须为 UTC ISO-8601）：" + task.deadlineAt);
+      }
     }
 
     List<String> codes = task.enabledLabelCodes;
