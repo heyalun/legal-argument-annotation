@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.13",
+  "contractVersion": "v1.14",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
@@ -66,7 +66,7 @@
       "name": "Task",
       "key": "taskId",
       "ownerDomain": "platform",
-      "fieldsSummary": "任务草稿/已发布任务（v1.8）：名称、说明、课程、指南版本 guideRevisionId、文书清单 documents[{docId,dRev,title,caseNo}]（1..50）、enabledLabelCodes（15 码子集）、cancelRequiredSubclassAcknowledged、diffThreshold（默认 0.10，区间 0.05..0.30）、cutToleranceChars（默认 2，0..10）、advanceMode（AUTO|MANUAL，默认 MANUAL）、两轮分配 rounds{proposition,relation}{annotatorIds,adjudicatorId,coAssignmentAcknowledged}、status（DRAFT|PUBLISHED）、publishedAt（UTC）、configLocked、createdBy、revision/ETag；发布（T01）为每份文书生成唯一工作项并锁定阶段一配置",
+      "fieldsSummary": "任务草稿/已发布任务（v1.8）：名称、说明、课程、指南版本 guideRevisionId、文书清单 documents[{docId,dRev,title,caseNo}]（1..50）、enabledLabelCodes（15 码子集）、cancelRequiredSubclassAcknowledged、diffThreshold（默认 0.10，区间 0.05..0.30）、cutToleranceChars（默认 2，0..10）、advanceMode（AUTO|MANUAL，默认 MANUAL）、两轮分配 rounds{proposition,relation}{annotatorIds,adjudicatorId,coAssignmentAcknowledged}、status（DRAFT|PUBLISHED）、publishedAt（UTC）、configLocked、createdBy、revision/ETag、archived（归档只读封存，默认 false）/archivedAt/archivedBy（v1.14）；发布（T01）为每份文书生成唯一工作项并锁定阶段一配置",
       "sources": [
         "SRS v4.0 FR-F2-01~10",
         "设计表 6-2",
@@ -324,6 +324,11 @@
       "id": "INV-17",
       "ownerDomain": "platform",
       "text": "（v1.13，issue #15）可见性统一按当前有效分配（已分配 ∩ 已注册主体且仍持对应角色）：角色被撤销或仅剩无关角色时工作项、任务与文书元数据立即 404 NOT_VISIBLE，仍持另一有效职责者可见；非创建者读取任务时 documents 按可见工作项过滤（创建者保留全量/发布快照）。裁定阶段（待命题裁定 / 待关系裁定）任何补交（含同一标注员另一份草稿）均置 PENDING_RECHECK，计数不重复、不写 T05/T07 自环；成功冻结（T06）/定稿（T08）清除已结束轮次全部子标记（FINALIZED subFlags 为空），T09 回退清除后仅置 PROPOSITION_REVISION_FLAG；PENDING_RECHECK 仅作提示、不作为独立门禁；GET /works/{w} 与 GET /tasks/{id} works[] 返回现行 subFlags（FR-F14-05、FR-F15-09、BR04、设计 §3.5.3 V-05/V-02）。"
+    },
+    {
+      "id": "INV-18",
+      "ownerDomain": "platform",
+      "text": "（v1.14，FR-F16-09）任务归档仅限已发布且未归档任务（由本任务创建者执行并写 ARCHIVE_TASK 审计）；归档不改任何工作项主状态、子标记、修订号、pRev/rRev 与 T01–T09 版本记录，不删除或隐藏数据；归档期间该任务下全部写命令 409 STAGE_CLOSED 且零副作用，只读访问、审计筛选与导出、按文书历史版本清单保持可用（已定稿数据仍只读可访问）；恢复（UNARCHIVE_TASK）清除归档标记后恢复原可写状态。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

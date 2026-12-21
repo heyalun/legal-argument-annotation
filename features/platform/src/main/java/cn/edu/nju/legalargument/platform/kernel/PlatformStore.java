@@ -281,7 +281,13 @@ public class PlatformStore {
                     + "|"
                     + t.relation
                     + "|"
-                    + t.workIds));
+                    + t.workIds
+                    + "|"
+                    + t.archived
+                    + "|"
+                    + t.archivedAt
+                    + "|"
+                    + t.archivedBy));
     return new Snapshot(
         workSig,
         draftSig,

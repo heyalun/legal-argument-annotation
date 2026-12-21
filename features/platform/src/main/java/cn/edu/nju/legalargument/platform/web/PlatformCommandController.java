@@ -75,6 +75,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
     if ("PROPOSITION".equals(draft.kind)) {
       kernel.requirePropositionEditable(work);
     } else {
@@ -128,6 +129,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
     kernel.requireRelationOpen(work);
     kernel.requireRelationEditable(work);
     if (draft.submitted) {
@@ -739,6 +741,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    kernel.requireNotArchived(work);
 
     if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
       throw kernel.rejectStage(work, freezeMissing(work), freezeNext(work));
@@ -897,6 +900,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+    kernel.requireNotArchived(work);
 
     if (!"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
       throw kernel.rejectStage(
@@ -976,6 +980,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    kernel.requireNotArchived(work);
 
     CutContext cut = work.cut;
     String route;
@@ -1148,6 +1153,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "EXPORT");
+    kernel.requireNotArchived(work);
     kernel.requireFinalized(work);
     kernel.requireBasePRev(payload, work);
 
@@ -1194,6 +1200,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
     boolean propositionRound = "PROPOSITION".equals(draft.kind);
     if (propositionRound) {
       if (!"PENDING_ELEMENT_ANNOTATION".equals(work.state)
@@ -1335,6 +1342,7 @@ public class PlatformCommandController {
           work, "工作项处于待要素标注或待关系标注（等待全部有效标注员提交）", "当前阶段无需人工确认推进；冻结/定稿请使用对应命令");
     }
     kernel.requireWriteScope(actor, work, operation);
+    kernel.requireNotArchived(work);
     if (propositionRound) {
       // v1.9：按事务中当前有效分配计算应提交/已提交人数；人员不齐备或零提交不得推进
       List<String> propProblems = kernel.roundStaffProblems(work, true);
@@ -1423,6 +1431,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+    kernel.requireNotArchived(work);
     if ("FINALIZED".equals(work.state)) {
       throw kernel.rejectStage(
           work, "工作项处于关系轮且未定稿（待关系标注 / 待关系裁定）", "已定稿版本请按新建任务或结果再导入路径修订");
@@ -1480,6 +1489,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "CONFIGURE_ASSIGNMENT");
+    kernel.requireNotArchived(work);
     ReopenRequest reopenRequest = kernel.reopenRequest(reqId);
     if (reopenRequest == null || !reopenRequest.workId.equals(workId)) {
       throw new ApiException("NOT_VISIBLE");
@@ -1543,6 +1553,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    kernel.requireNotArchived(work);
     ReopenRequest reopenRequest = kernel.reopenRequest(reqId);
     if (reopenRequest == null || !reopenRequest.workId.equals(workId)) {
       throw new ApiException("NOT_VISIBLE");
@@ -1656,6 +1667,7 @@ public class PlatformCommandController {
       return kernel.replay(prior);
     }
     kernel.requireWriteScope(actor, work, "CONFIGURE_ASSIGNMENT");
+    kernel.requireNotArchived(work);
     if ("FINALIZED".equals(work.state)) {
       throw kernel.rejectStage(
           work, "工作项未定稿（已定稿只读，人员不可再变更）", "已定稿版本请按新建任务路径修订");
@@ -2164,6 +2176,135 @@ public class PlatformCommandController {
     resp.put("etag", task.etag());
     kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
     return kernel.jsonOk(resp);
+  }
+
+  // ---------- 任务归档与恢复（v1.14 / FR-F16-09、设计 §8.2） ----------
+
+  /**
+   * 按任务归档（POST /tasks/{id}/archive，v1.14）：仅本任务创建者（TASK_CREATOR + ARCHIVE_TASK）；
+   * 任务须已发布且未归档，否则 409 STAGE_CLOSED（草稿不可归档、重复归档 409）；须 If-Match + Idempotency-Key。
+   * 只读封存：不改工作项主状态、子标记、修订号、pRev/rRev 与版本记录，不删除数据；归档期间该任务下
+   * 全部写命令统一 409 STAGE_CLOSED，只读访问与历史版本清单不受影响。
+   */
+  @PostMapping("/tasks/{taskId}/archive")
+  public ResponseEntity<?> archiveTask(
+      @PathVariable String taskId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    Task task = kernel.visibleTask(actor, taskId);
+    String action = "ARCHIVE_TASK";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, taskId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireTaskConfigureScope(actor, task, action);
+    if (!"PUBLISHED".equals(task.status)) {
+      throw archiveGate(
+          task, "任务处于已发布（PUBLISHED）", "草稿任务不可归档；请先完成发布（POST /tasks/" + task.id + "/publish）");
+    }
+    if (task.archived) {
+      throw archiveGate(
+          task,
+          "任务未归档",
+          "任务已归档（只读封存）；如需变更请由本任务创建者恢复归档（POST /tasks/" + task.id + "/unarchive）");
+    }
+    kernel.requireIfMatch(ifMatch, task.etag());
+    kernel.validatePayload(rawBody);
+
+    task.archived = true;
+    task.archivedAt = java.time.Instant.now().toString();
+    task.archivedBy = actor.id();
+    task.revision++;
+    kernel.recordAudit(
+        actor,
+        action,
+        taskId,
+        "按任务归档（只读封存）：不影响已定稿数据只读访问",
+        "OTHER",
+        Map.of("archived", false),
+        Map.of("archived", true, "archivedAt", task.archivedAt));
+
+    Map<String, Object> resp = archiveResponse(task);
+    kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 恢复归档任务（POST /tasks/{id}/unarchive，v1.14）：仅本任务创建者（TASK_CREATOR + ARCHIVE_TASK）；
+   * 任务须已归档，否则 409 STAGE_CLOSED；须 If-Match + Idempotency-Key。清除归档标记并写 UNARCHIVE_TASK
+   * 审计；归档从未改动工作项状态与版本指针，恢复后按原状态继续适用 T01–T09 门禁。
+   */
+  @PostMapping("/tasks/{taskId}/unarchive")
+  public ResponseEntity<?> unarchiveTask(
+      @PathVariable String taskId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    Task task = kernel.visibleTask(actor, taskId);
+    String action = "UNARCHIVE_TASK";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, taskId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireTaskConfigureScope(actor, task, "ARCHIVE_TASK");
+    if (!task.archived) {
+      throw archiveGate(task, "任务已归档", "当前任务未归档，无需恢复");
+    }
+    kernel.requireIfMatch(ifMatch, task.etag());
+    kernel.validatePayload(rawBody);
+
+    String beforeArchivedAt = task.archivedAt;
+    task.archived = false;
+    task.archivedAt = null;
+    task.archivedBy = null;
+    task.revision++;
+    kernel.recordAudit(
+        actor,
+        action,
+        taskId,
+        "恢复归档任务：按原工作项状态恢复可写",
+        "OTHER",
+        Map.of("archived", true, "archivedAt", beforeArchivedAt == null ? "" : beforeArchivedAt),
+        Map.of("archived", false));
+
+    Map<String, Object> resp = archiveResponse(task);
+    kernel.recordSuccess(actor, action, taskId, idemKey, requestHash, 200, resp, task.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  private static Map<String, Object> archiveResponse(Task task) {
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("taskId", task.id);
+    resp.put("taskStatus", task.status);
+    resp.put("archived", task.archived);
+    resp.put("archivedAt", task.archivedAt);
+    resp.put("archivedBy", task.archivedBy);
+    resp.put("revision", task.revision);
+    resp.put("etag", task.etag());
+    return resp;
+  }
+
+  /** 归档/恢复状态门禁拒绝：报告当前状态、缺失前置条件与可执行下一步（FR-F15-09）。 */
+  private static ApiException archiveGate(Task task, String missing, String next) {
+    String stateZh = task.archived ? "已归档" : ("DRAFT".equals(task.status) ? "草稿" : "已发布");
+    String message =
+        "当前状态：" + stateZh + "；缺失的前置条件：" + missing + "；可执行的下一步：" + next + "。";
+    return new ApiException(
+        "STAGE_CLOSED",
+        List.of(
+            new ErrorResponse.Detail("taskStatus", task.id, "当前状态：" + stateZh, null),
+            new ErrorResponse.Detail(null, task.id, "缺失的前置条件：" + missing, null),
+            new ErrorResponse.Detail(null, task.id, "可执行的下一步：" + next, null)),
+        message);
   }
 
   /** 已发布任务阶段一配置锁定：再配置或再次发布一律 409 STAGE_CLOSED（FR-F2-09、NC-37）。 */

@@ -186,6 +186,9 @@ public class PlatformReadController {
     body.put("taskStatus", task.status);
     body.put("publishedAt", task.publishedAt);
     body.put("configLocked", task.configLocked);
+    body.put("archived", task.archived);
+    body.put("archivedAt", task.archivedAt);
+    body.put("archivedBy", task.archivedBy);
     // v1.10：rounds 保留发布时配置快照；已发布任务的可见性与明细按当前有效工作项分配派生：
     // 非创建者只返回自己可见的工作项，每个工作项附 currentAssignments（逐案现行人员，含兼任标记）
     // v1.13：工作项视图附现行 subFlags（供页面显示，PENDING_RECHECK 仅作提示，不作为独立门禁）
@@ -272,9 +275,222 @@ public class PlatformReadController {
       @RequestParam(value = "from", required = false) String from,
       @RequestParam(value = "to", required = false) String to) {
     kernel.authenticate(actorHeader);
-    Instant fromInstant = parseInstant(from);
-    Instant toInstant = parseInstant(to);
-    List<Map<String, Object>> events = new ArrayList<>();
+    List<AuditEvent> events =
+        filterAuditEvents(actor, objectId, action, category, parseInstant(from), parseInstant(to));
+    List<Map<String, Object>> views = new ArrayList<>();
+    for (AuditEvent event : events) {
+      views.add(toAuditView(event));
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("events", views);
+    body.put("total", views.size());
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 审计日志导出（FR-F16-04 后半，v1.14）：筛选参数与 GET /audit-events 相同，format ∈ json|csv（默认 json）；
+   * 只读、无副作用（导出不追加审计事件，不改业务或版本记录）；csv 为 UTF-8 BOM + RFC 4180 转义。
+   */
+  @GetMapping("/api/v1/annotation/audit-events/export")
+  public ResponseEntity<?> exportAuditEvents(
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestParam(value = "actor", required = false) String actor,
+      @RequestParam(value = "objectId", required = false) String objectId,
+      @RequestParam(value = "action", required = false) String action,
+      @RequestParam(value = "category", required = false) String category,
+      @RequestParam(value = "from", required = false) String from,
+      @RequestParam(value = "to", required = false) String to,
+      @RequestParam(value = "format", required = false) String format) {
+    kernel.authenticate(actorHeader);
+    String fmt = parseFormat(format);
+    List<AuditEvent> events =
+        filterAuditEvents(actor, objectId, action, category, parseInstant(from), parseInstant(to));
+    if ("csv".equals(fmt)) {
+      StringBuilder sb = new StringBuilder("\uFEFF");
+      sb.append("id,actor,action,category,objectId,detail,at,before,after\n");
+      for (AuditEvent e : events) {
+        sb.append(csvCell(e.id())).append(',')
+            .append(csvCell(e.actor())).append(',')
+            .append(csvCell(e.action())).append(',')
+            .append(csvCell(e.category())).append(',')
+            .append(csvCell(e.objectId())).append(',')
+            .append(csvCell(e.detail())).append(',')
+            .append(csvCell(e.at())).append(',')
+            .append(csvCell(e.before() == null ? "" : kernel.toJson(e.before()))).append(',')
+            .append(csvCell(e.after() == null ? "" : kernel.toJson(e.after())))
+            .append('\n');
+      }
+      String ts =
+          java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+              .withZone(java.time.ZoneOffset.UTC)
+              .format(Instant.now());
+      return ResponseEntity.ok()
+          .contentType(
+              org.springframework.http.MediaType.parseMediaType("text/csv; charset=UTF-8"))
+          .header(
+              org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+              "attachment; filename=\"audit-events-" + ts + ".csv\"")
+          .body(sb.toString());
+    }
+    List<Map<String, Object>> views = new ArrayList<>();
+    for (AuditEvent e : events) {
+      views.add(toAuditView(e));
+    }
+    Map<String, Object> filter = new LinkedHashMap<>();
+    filter.put("actor", actor);
+    filter.put("objectId", objectId);
+    filter.put("action", action);
+    filter.put("category", category);
+    filter.put("from", from);
+    filter.put("to", to);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("exportedAt", Instant.now().toString());
+    body.put("format", "json");
+    body.put("filter", filter);
+    body.put("total", views.size());
+    body.put("events", views);
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 按文书导出历史版本清单（FR-F16-09，v1.14）：只读；仅工作项可见者（当前有效分配，否则 404 NOT_VISIBLE）。
+   * 返回命题版本（pRev 历史：状态 ACTIVITY/ARCHIVED/SUPERSEDED、冻结时间与裁定依据）、关系版本（rRev）
+   * 与该工作项相关审计留痕；format ∈ json|csv（默认 json）；归档任务的工作项同样可读。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/history")
+  public ResponseEntity<?> getWorkHistory(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestParam(value = "format", required = false) String format) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String fmt = parseFormat(format);
+    cn.edu.nju.legalargument.platform.kernel.Task task =
+        work.taskId == null ? null : store.task(work.taskId);
+    boolean taskArchived = task != null && task.archived;
+
+    cn.edu.nju.legalargument.platform.kernel.PropositionBinding binding =
+        store.propositionBinding(work.id);
+    Map<String, cn.edu.nju.legalargument.proposition.PropositionWorkspace.FrozenVersion> frozenByPRev =
+        new LinkedHashMap<>();
+    if (binding != null && binding.versions != null) {
+      for (var fv : binding.versions) {
+        frozenByPRev.put(fv.pRev(), fv);
+      }
+    }
+    java.util.Set<String> pRevs = new java.util.LinkedHashSet<>(work.pRevHistory);
+    if (work.activePRev != null) {
+      pRevs.add(work.activePRev);
+    }
+    if (work.archivedPRev != null) {
+      pRevs.add(work.archivedPRev);
+    }
+    List<Map<String, Object>> pRevHistory = new ArrayList<>();
+    List<Map<String, Object>> relationHistory = new ArrayList<>();
+    int seq = 0;
+    for (String pRev : pRevs) {
+      seq++;
+      var fv = frozenByPRev.get(pRev);
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("pRev", pRev);
+      m.put("sequence", fv != null ? fv.sequence() : seq);
+      m.put(
+          "status",
+          pRev.equals(work.activePRev)
+              ? "ACTIVE"
+              : (pRev.equals(work.archivedPRev) ? "ARCHIVED" : "SUPERSEDED"));
+      m.put("frozenAt", fv != null ? fv.frozenAt() : null);
+      m.put("decisionId", fv != null ? fv.decisionId() : null);
+      pRevHistory.add(m);
+    }
+    if (work.rRev != null) {
+      Map<String, Object> rm = new LinkedHashMap<>();
+      rm.put("rRev", work.rRev);
+      rm.put("status", "ACTIVE");
+      relationHistory.add(rm);
+    }
+    List<AuditEvent> relatedAudits = new ArrayList<>();
+    for (AuditEvent e : store.auditEvents()) {
+      if (work.id.equals(e.objectId())) {
+        relatedAudits.add(e);
+      }
+    }
+
+    if ("csv".equals(fmt)) {
+      StringBuilder sb = new StringBuilder("\uFEFF");
+      sb.append("versionType,versionId,sequence,status,recordedAt,detail\n");
+      for (Map<String, Object> m : pRevHistory) {
+        sb.append("PROPOSITION,")
+            .append(csvCell(String.valueOf(m.get("pRev"))))
+            .append(',')
+            .append(csvCell(String.valueOf(m.get("sequence"))))
+            .append(',')
+            .append(csvCell(String.valueOf(m.get("status"))))
+            .append(',')
+            .append(csvCell(m.get("frozenAt") == null ? "" : String.valueOf(m.get("frozenAt"))))
+            .append(',')
+            .append(csvCell(m.get("decisionId") == null ? "" : String.valueOf(m.get("decisionId"))))
+            .append('\n');
+      }
+      for (Map<String, Object> m : relationHistory) {
+        sb.append("RELATION,")
+            .append(csvCell(String.valueOf(m.get("rRev"))))
+            .append(",1,")
+            .append(csvCell(String.valueOf(m.get("status"))))
+            .append(",,\n");
+      }
+      for (AuditEvent e : relatedAudits) {
+        sb.append("AUDIT,")
+            .append(csvCell(e.id()))
+            .append(",,")
+            .append(csvCell(e.category()))
+            .append(',')
+            .append(csvCell(e.at()))
+            .append(',')
+            .append(csvCell(e.action() + " " + (e.detail() == null ? "" : e.detail())))
+            .append('\n');
+      }
+      return ResponseEntity.ok()
+          .contentType(
+              org.springframework.http.MediaType.parseMediaType("text/csv; charset=UTF-8"))
+          .header(
+              org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+              "attachment; filename=\"work-history-" + work.id + ".csv\"")
+          .body(sb.toString());
+    }
+
+    List<Map<String, Object>> auditViews = new ArrayList<>();
+    for (AuditEvent e : relatedAudits) {
+      auditViews.add(toAuditView(e));
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("taskId", work.taskId);
+    body.put("docId", work.docId);
+    body.put("dRev", work.dRev);
+    body.put("gRev", work.gRev);
+    body.put("state", work.state);
+    body.put("stateName", catalog.stateName(work.state));
+    body.put("revision", work.revision);
+    body.put("taskArchived", taskArchived);
+    body.put("activePRev", work.activePRev);
+    body.put("archivedPRev", work.archivedPRev);
+    body.put("rRev", work.rRev);
+    body.put("pRevSequence", work.pRevSequence);
+    body.put("pRevHistory", pRevHistory);
+    body.put("rRevHistory", relationHistory);
+    body.put("auditEvents", auditViews);
+    return kernel.jsonOk(body);
+  }
+
+  private List<AuditEvent> filterAuditEvents(
+      String actor,
+      String objectId,
+      String action,
+      String category,
+      Instant fromInstant,
+      Instant toInstant) {
+    List<AuditEvent> events = new ArrayList<>();
     for (AuditEvent event : store.auditEvents()) {
       if (actor != null && !actor.isBlank() && !event.actor().equals(actor)) {
         continue;
@@ -295,12 +511,39 @@ public class PlatformReadController {
       if (toInstant != null && (at == null || !at.isBefore(toInstant))) {
         continue;
       }
-      events.add(toAuditView(event));
+      events.add(event);
     }
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("events", events);
-    body.put("total", events.size());
-    return kernel.jsonOk(body);
+    return events;
+  }
+
+  private static String parseFormat(String format) {
+    if (format == null || format.isBlank()) {
+      return "json";
+    }
+    String f = format.trim().toLowerCase(java.util.Locale.ROOT);
+    if (!"json".equals(f) && !"csv".equals(f)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new cn.edu.nju.legalargument.platform.api.ErrorResponse.Detail(
+                  "format", null, "导出格式仅支持 json 或 csv", format)));
+    }
+    return f;
+  }
+
+  private static String csvCell(String raw) {
+    if (raw == null) {
+      return "";
+    }
+    boolean needQuote =
+        raw.indexOf(',') >= 0
+            || raw.indexOf('"') >= 0
+            || raw.indexOf('\n') >= 0
+            || raw.indexOf('\r') >= 0;
+    if (!needQuote) {
+      return raw;
+    }
+    return "\"" + raw.replace("\"", "\"\"") + "\"";
   }
 
   /**

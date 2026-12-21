@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.13",
+  "contractVersion": "v1.14",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -214,6 +214,30 @@
       "method": "GET",
       "path": "/audit-events",
       "note": "按操作人、时间区间、对象、操作类型（action）、审计类别（category：EXPORT/FREEZE/UNFREEZE/FINALIZE/PERSONNEL_CHANGE/OTHER）筛选审计日志并导出；事件含 before/after 变更前后值；不提供修改/删除（v1.9） v1.10：PERSONNEL_CHANGE 的 before 记录变更前兼任标记（继承发布配置/上次变更），after 记录新值。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/tasks/{id}/archive",
+      "note": "按任务归档 / 只读封存（v1.14；FR-F16-09、设计 §8.2）：仅本任务创建者（TASK_CREATOR + ARCHIVE_TASK）；任务须为 PUBLISHED 且未归档（DRAFT 或已归档 → 409 STAGE_CLOSED）；须 If-Match + Idempotency-Key；同键同摘要重放原回执不重复。成功置 task.archived=true、archivedAt、archivedBy、task.revision+1，写 ARCHIVE_TASK 审计（category=OTHER，before/after 含 archived/archivedAt），不改任何工作项主状态、子标记、修订号、pRev/rRev 与 T01–T09 版本记录，不删除或隐藏任何数据；归档期间该任务下全部写命令（PUT 草稿、新增关系、提交、人工确认推进、冻结、定稿、切割放行、POST /exports、回退三步链、人员变更）在写权限检查后统一 409 STAGE_CLOSED 且零副作用；只读接口（GET task/work/draft/history/audit-events 及导出）不受影响，已定稿数据保持只读可访问。响应 {taskId, taskStatus, archived, archivedAt, archivedBy, revision, etag}；GET /tasks/{id} 同步返回 archived / archivedAt / archivedBy。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/tasks/{id}/unarchive",
+      "note": "恢复归档任务（v1.14；FR-F16-09）：仅本任务创建者（TASK_CREATOR + ARCHIVE_TASK）；任务须已归档（未归档 → 409 STAGE_CLOSED）；须 If-Match + Idempotency-Key；同键同摘要重放原回执。成功清除 archived/archivedAt/archivedBy、task.revision+1，写 UNARCHIVE_TASK 审计（category=OTHER，before/after）；因归档从未修改工作项状态与版本指针，恢复后按原状态继续适用 T01–T09 门禁与原可写性。响应同上。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/history",
+      "note": "按文书导出历史版本清单（v1.14；FR-F16-09）：只读。仅工作项可见者（当前有效分配，否则 404 NOT_VISIBLE）；归档任务的工作项同样可读。JSON（默认）返回 workId、taskId、docId、dRev、gRev、state、stateName、revision、taskArchived、activePRev、archivedPRev、rRev、pRevSequence、pRevHistory[]（{pRev, sequence, status: ACTIVE|SUPERSEDED|ARCHIVED, frozenAt, decisionId}，有命题绑定冻结快照时取 FrozenVersion 记录，否则按活动/归档指针派生、frozenAt/decisionId 为 null）、rRevHistory[]（定稿后 [{rRev, status: ACTIVE}]）、auditEvents[]（objectId=workId 的只追加审计留痕，含 at 时间，结构同 GET /audit-events）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"work-history-<workId>.csv\"，表头 versionType,versionId,sequence,status,recordedAt,detail，行为 PROPOSITION / RELATION / AUDIT 三类；只读、无副作用（不追加审计或版本记录）。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/audit-events/export",
+      "note": "审计日志导出（v1.14；FR-F16-04 后半，SR-F16-05）：只读。筛选参数与 GET /audit-events 相同（actor、objectId、action、category、from 含、to 不含，UTC ISO-8601）；已认证主体可读（管理员接入前沿用 P-01 暂定）；`format` ∈ json|csv（默认 json，其它 422 INVALID_OPERAND；非法时间 422 INVALID_OPERAND）。json 返回 {exportedAt, format: \"json\", filter{actor,objectId,action,category,from,to}, total, events[]}（events 结构同 GET /audit-events）；csv 为 text/csv; charset=utf-8（UTF-8 BOM），Content-Disposition: attachment; filename=\"audit-events-<yyyyMMdd'T'HHmmss'Z'>.csv\"，表头 id,actor,action,category,objectId,detail,at,before,after（detail/before/after 为紧凑 JSON 字符串；按 RFC 4180 含逗号/引号/换行时加引号、引号双写）；只读、无副作用（导出不追加审计事件，不改业务与版本记录）。"
     },
     {
       "domain": "teaching",

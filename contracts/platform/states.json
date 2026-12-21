@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.13",
+  "contractVersion": "v1.14",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "sources": [
     "SRS v4.0 FR-F2-01~FR-F2-10",
     "SRS v4.0 FR-F1-08",
@@ -541,7 +541,8 @@
     "跨域一致（v1.2 起，v1.3 补轮次与 m=0 口径）：本文件 T03 的 routes、T04 守卫与 input/cut-consistency.json 的 gateAuthority、outcomes（PASS / FAIL_ALIGNING / PROPORTION_DISPUTE / UNIFIED_BY_ADJUDICATOR）及 proportionDisputeRule 为同一口径；两域任一侧修订须同步另一侧并跑两域用例（platform NC-17 未升级争议阻断、NC-18 m=0 失败出口、NC-19 争议放行正向配对）。input 侧「两次独立有效报告」与「m=0 报告不计入升级轮次」的同步修订归乙（input owner）在 input 域 PR 中完成。",
     "人员变更（v1.9）：发布后阶段一配置锁定、人员只可增不可减（FR-F2-09）；轮次未开始前可按轮次整份调整人员；轮次开始后（命题轮进入待要素标注及之后；关系轮已冻结 activePRev 非空或处于关系轮）只能增加应提交席位，不得移除已分配标注员（已提交者尤不可移除，409 STAGE_CLOSED）；每轮有效裁定者恰 1（单值整份替换，旧裁定者失去本轮权限）；所有人员须为已注册主体且持有对应角色；人员变更即时生效、追加 PersonnelChange 与 PERSONNEL_CHANGE 强制审计（含 before/after 与兼任标记），并重算应提交人数；每次推进以事务中当前有效分配计算提交条件（设计 §3.1.1、§3.7.2、FR-F14-08、FR-F16-02）。",
     "裁定阶段追加人员与任务可见性（v1.10）：已进入待命题裁定/待关系裁定后修改人员或兼任设置，主状态不变、置 PENDING_RECHECK；新增人员补交只更新集合与计数，不得再写 T05/T07 自环迁移；冻结/定稿与人工确认按当前有效分配重新校验齐备（BR04）。发布后任务可见性由创建者 + 当前有效工作项分配派生（DRAFT 按草稿配置；移出分配立即不可见，新分配可见），rounds 保留发布配置快照、works[].currentAssignments 展示逐案现行人员；权限与门禁读取不得写分配集合（被拒请求零副作用）；每轮兼任标记随当前配置保存并进入 PERSONNEL_CHANGE 审计 before/after（设计 §3.1.1、§3.7.2、FR-F2-09、FR-F14-08、FR-F16-02）。",
-    "跨域接线（v1.11，issue #12）：T06 冻结以命题域 freezeForPlatform 为唯一 pRev 来源并持久化冻结快照；关系轮新增关系在首次绑定与任何写入前，按 WorkItem.docId + WorkItem.dRev 校验命题绑定，以 findFrozenVersion(workId, activePRev) 读取当前 ACTIVE 快照，装配冻结要素与草稿已有关系后调用 relation-render 域 RelationValidator.validateCreate；Rejected 映射 422 INVALID_OPERAND / VALIDATION_FAILED 并定位操作数，Pending 视为 422 VALIDATION_FAILED；Accepted 后需确认告警（CROSS_TYPE_ATTACK / UNUSUAL_SUPPORT）须附 confirmationReason，NESTING_TOO_DEEP 仅告警；成功同事务持久化关系内容、relationId、表达式、draftRevision、graphRevision+1 与 graphDirty=true 并写回执与审计，被拒请求零写入（FR-F6-03/04/08、FR-F6-10、FR-F5-11、FR-F2-10、P-01、设计表 4-4 四步校验顺序）。 v1.12：关系校验失败的 details 保留请求规范位次（operands[i] 自 1 计；members 简写同序映射）；校验通过后 J/I 操作数按规范顺序重排并自 1 重编号（命题按显示序号升序在前、关系引用在后），表达式与存储/回显均取该顺序；S/A/M 保持角色与请求位次。 v1.13（issue #15）：可见性统一按当前有效分配（已分配 ∩ 已注册主体且仍持对应角色；角色被撤销即 404 NOT_VISIBLE，持有另一有效职责者仍可见）；非创建者读取任务时 documents 按其可见工作项过滤；裁定阶段（待命题裁定/待关系裁定）任何补交（含同一标注员另一份草稿）均置 PENDING_RECHECK、不重复计数、不写 T05/T07 自环；成功冻结（T06）/定稿（T08）/回退（T09）时按所属轮次清除已结束子标记（FINALIZED 不保留 ADJUDICATION_DRAFT/PENDING_RECHECK；T09 清除后仅置 PROPOSITION_REVISION_FLAG）；PENDING_RECHECK 仅作提示、不作为独立门禁；GET /works/{w} 返回现行 subFlags、GET /tasks/{id} 的 works[] 附 subFlags。"
+    "跨域接线（v1.11，issue #12）：T06 冻结以命题域 freezeForPlatform 为唯一 pRev 来源并持久化冻结快照；关系轮新增关系在首次绑定与任何写入前，按 WorkItem.docId + WorkItem.dRev 校验命题绑定，以 findFrozenVersion(workId, activePRev) 读取当前 ACTIVE 快照，装配冻结要素与草稿已有关系后调用 relation-render 域 RelationValidator.validateCreate；Rejected 映射 422 INVALID_OPERAND / VALIDATION_FAILED 并定位操作数，Pending 视为 422 VALIDATION_FAILED；Accepted 后需确认告警（CROSS_TYPE_ATTACK / UNUSUAL_SUPPORT）须附 confirmationReason，NESTING_TOO_DEEP 仅告警；成功同事务持久化关系内容、relationId、表达式、draftRevision、graphRevision+1 与 graphDirty=true 并写回执与审计，被拒请求零写入（FR-F6-03/04/08、FR-F6-10、FR-F5-11、FR-F2-10、P-01、设计表 4-4 四步校验顺序）。 v1.12：关系校验失败的 details 保留请求规范位次（operands[i] 自 1 计；members 简写同序映射）；校验通过后 J/I 操作数按规范顺序重排并自 1 重编号（命题按显示序号升序在前、关系引用在后），表达式与存储/回显均取该顺序；S/A/M 保持角色与请求位次。 v1.13（issue #15）：可见性统一按当前有效分配（已分配 ∩ 已注册主体且仍持对应角色；角色被撤销即 404 NOT_VISIBLE，持有另一有效职责者仍可见）；非创建者读取任务时 documents 按其可见工作项过滤；裁定阶段（待命题裁定/待关系裁定）任何补交（含同一标注员另一份草稿）均置 PENDING_RECHECK、不重复计数、不写 T05/T07 自环；成功冻结（T06）/定稿（T08）/回退（T09）时按所属轮次清除已结束子标记（FINALIZED 不保留 ADJUDICATION_DRAFT/PENDING_RECHECK；T09 清除后仅置 PROPOSITION_REVISION_FLAG）；PENDING_RECHECK 仅作提示、不作为独立门禁；GET /works/{w} 返回现行 subFlags、GET /tasks/{id} 的 works[] 附 subFlags。",
+    "任务归档与恢复（v1.14，FR-F16-09）：按任务归档（POST /tasks/{id}/archive）仅允许已发布且未归档任务（DRAFT 或已归档 → 409 STAGE_CLOSED），由本任务创建者执行并写 ARCHIVE_TASK 审计（category=OTHER，before/after 含 archived 状态）；归档是任务级只读封存，不改任何工作项主状态、子标记、修订号、pRev/rRev 与 T01–T09 版本记录，不删除或隐藏任何数据；归档期间该任务下全部写命令在写权限检查之后统一 409 STAGE_CLOSED（替代状态门禁判定，被拒零副作用，不写迁移/审计/回执），只读查询（GET task/work/draft/history/audit-events 及导出）不受影响；恢复（POST /tasks/{id}/unarchive）仅本任务创建者、仅已归档任务（否则 409），清除归档标记并写 UNARCHIVE_TASK 审计，此后按原工作项状态继续适用 T01–T09 门禁；重复归档与未归档恢复均 409 STAGE_CLOSED。"
   ],
   "openQuestions": [],
   "resolvedQuestions": [

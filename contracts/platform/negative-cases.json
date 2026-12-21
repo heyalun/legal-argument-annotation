@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.13",
+  "contractVersion": "v1.14",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。",
   "cases": [
     {
@@ -2758,6 +2758,299 @@
         "states.json subFlags",
         "states.json T08",
         "issue #15 意见 4"
+      ]
+    },
+    {
+      "id": "NC-64",
+      "kind": "NEGATIVE",
+      "title": "审计导出格式非法（format=xml）→ 422 INVALID_OPERAND，零副作用",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ]
+      },
+      "when": {
+        "method": "GET",
+        "path": "/audit-events/export?format=xml"
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "persisted": false,
+        "mustReport": [
+          "format"
+        ]
+      },
+      "basis": "api-conventions.json GET /audit-events/export（v1.14，FR-F16-04）：format ∈ json|csv，其它 422 INVALID_OPERAND。",
+      "note": "只读导出接口不得因非法 format 写入任何审计、版本或业务记录。",
+      "sources": [
+        "api-conventions.json GET /audit-events/export",
+        "FR-F16-04",
+        "FR-F16-01"
+      ]
+    },
+    {
+      "id": "NC-65",
+      "kind": "NEGATIVE",
+      "title": "不可见主体读取历史版本清单 → 404 NOT_VISIBLE，不泄露存在性",
+      "given": {
+        "state": "FINALIZED",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "assignedToActor": false
+      },
+      "when": {
+        "method": "GET",
+        "path": "/works/w_2026_001/history"
+      },
+      "expect": {
+        "httpStatus": 404,
+        "errorCode": "NOT_VISIBLE",
+        "stateAfter": "FINALIZED",
+        "persisted": false,
+        "mustNotLeakExistence": true
+      },
+      "basis": "api-conventions.json GET /works/{w}/history（v1.14，FR-F16-09）：仅工作项可见者（当前有效分配）可读，否则 404 NOT_VISIBLE；FR-F14-05 V-02。",
+      "note": "未分配到该工作项的主体读取历史版本清单与不存在同 404 NOT_VISIBLE。",
+      "sources": [
+        "api-conventions.json GET /works/{w}/history",
+        "FR-F16-09",
+        "FR-F14-05",
+        "V-02"
+      ]
+    },
+    {
+      "id": "NC-66",
+      "kind": "ARCHIVE_TASK",
+      "title": "按任务归档成功：已发布任务只读封存，不改工作项与版本记录，写 ARCHIVE_TASK 审计，只读访问保持",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "taskStatus": "PUBLISHED",
+        "task": {
+          "name": "归档任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {
+              "docId": "doc_001",
+              "dRev": "D-01",
+              "title": "文书一",
+              "caseNo": "(2026)沪01民终1号"
+            }
+          ],
+          "rounds": {
+            "proposition": {
+              "annotatorIds": [
+                "u_pa1",
+                "u_pa2"
+              ],
+              "adjudicatorId": "u_padj",
+              "coAssignmentAcknowledged": false
+            },
+            "relation": {
+              "annotatorIds": [
+                "u_ra1",
+                "u_ra2"
+              ],
+              "adjudicatorId": "u_radj",
+              "coAssignmentAcknowledged": false
+            }
+          }
+        },
+        "taskWorks": [
+          {
+            "workId": "w_2026_001",
+            "state": "PENDING_ELEMENT_ANNOTATION",
+            "assign": {
+              "PROPOSITION_ANNOTATOR": [
+                "u_actor"
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/archive",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 200,
+        "archived": true,
+        "taskStatusAfter": "PUBLISHED",
+        "auditAction": "ARCHIVE_TASK",
+        "workStateUnchanged": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": true
+      },
+      "basis": "api-conventions.json POST /tasks/{id}/archive（v1.14，FR-F16-09）；data-model INV-18；permissions ARCHIVE_TASK 仅 TASK_CREATOR。",
+      "note": "归档成功响应 archived=true、archivedAt 非空、revision 递增；任务状态仍 PUBLISHED；工作项主状态、修订号、pRev 历史不变；新增 ARCHIVE_TASK 审计（category=OTHER，before.archived=false → after.archived=true）；归档后 GET 任务仍 200。",
+      "sources": [
+        "api-conventions.json POST /tasks/{id}/archive",
+        "FR-F16-09",
+        "INV-18",
+        "permissions.json ARCHIVE_TASK"
+      ]
+    },
+    {
+      "id": "NC-67",
+      "kind": "NEGATIVE",
+      "title": "非创建者（已分配标注员）尝试归档 → 403 SCOPE_DENIED，任务与工作项零副作用",
+      "given": {
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "taskCreatedBy": "u_creator",
+        "taskStatus": "PUBLISHED",
+        "task": {
+          "name": "他人任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {
+              "docId": "doc_001",
+              "dRev": "D-01",
+              "title": "文书一",
+              "caseNo": "(2026)沪01民终1号"
+            }
+          ],
+          "rounds": {
+            "proposition": {
+              "annotatorIds": [
+                "u_actor",
+                "u_pa2"
+              ],
+              "adjudicatorId": "u_padj",
+              "coAssignmentAcknowledged": false
+            },
+            "relation": {
+              "annotatorIds": [
+                "u_ra1",
+                "u_ra2"
+              ],
+              "adjudicatorId": "u_radj",
+              "coAssignmentAcknowledged": false
+            }
+          }
+        },
+        "taskWorks": [
+          {
+            "workId": "w_2026_001",
+            "state": "PENDING_ELEMENT_ANNOTATION",
+            "assign": {
+              "PROPOSITION_ANNOTATOR": [
+                "u_actor"
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/archive",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 403,
+        "errorCode": "SCOPE_DENIED",
+        "taskStatusAfter": "PUBLISHED",
+        "persisted": false
+      },
+      "basis": "permissions.json ARCHIVE_TASK allowedRoles=[TASK_CREATOR]；api-conventions.json：仅本任务创建者可归档（兼任不扩权，R-ROLE-02）。",
+      "note": "已分配标注员可见该任务（当前有效分配），但归档权限仅限本任务创建者 → 403；任务 archived 保持 false、修订号不变。",
+      "sources": [
+        "permissions.json ARCHIVE_TASK",
+        "api-conventions.json POST /tasks/{id}/archive",
+        "FR-F14-03",
+        "R-ROLE-02"
+      ]
+    },
+    {
+      "id": "NC-68",
+      "kind": "NEGATIVE",
+      "title": "草稿（DRAFT）任务不可归档 → 409 STAGE_CLOSED，零副作用",
+      "given": {
+        "actorRoles": [
+          "TASK_CREATOR"
+        ],
+        "taskStatus": "DRAFT",
+        "task": {
+          "name": "草稿任务",
+          "guideRevisionId": "G-01",
+          "documents": [
+            {
+              "docId": "doc_001",
+              "dRev": "D-01",
+              "title": "文书一",
+              "caseNo": "(2026)沪01民终1号"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/tasks/t_2026_001/archive",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ]
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "taskStatusAfter": "DRAFT",
+        "persisted": false
+      },
+      "basis": "api-conventions.json POST /tasks/{id}/archive（v1.14）：任务须已发布（PUBLISHED），草稿任务不可归档。",
+      "note": "归档前置为任务已发布并可读取；DRAFT 任务返回 409 STAGE_CLOSED，任务状态与修订号不变。",
+      "sources": [
+        "api-conventions.json POST /tasks/{id}/archive",
+        "FR-F16-09",
+        "states.json stateMachineRules"
+      ]
+    },
+    {
+      "id": "NC-69",
+      "kind": "NEGATIVE",
+      "title": "已归档任务下的工作项保存草稿 → 409 STAGE_CLOSED，零副作用（只读封存）",
+      "given": {
+        "state": "PENDING_ELEMENT_ANNOTATION",
+        "actorRoles": [
+          "PROPOSITION_ANNOTATOR"
+        ],
+        "parentTaskArchived": true,
+        "etagStale": false
+      },
+      "when": {
+        "method": "PUT",
+        "path": "/works/w_2026_001/drafts/d_prop_01",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "content": "修改尝试"
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "stateAfter": "PENDING_ELEMENT_ANNOTATION",
+        "persisted": false
+      },
+      "basis": "api-conventions.json POST /tasks/{id}/archive / states.json stateMachineRules（v1.14）：归档期间该任务下全部写命令 409 STAGE_CLOSED；INV-18。",
+      "note": "工作项其余条件均满足（可见、草稿所有者、可编辑状态、If-Match 正确），仅因所属任务已归档被拒；草稿内容、修订号、审计、回执均不变。",
+      "sources": [
+        "states.json stateMachineRules",
+        "api-conventions.json POST /tasks/{id}/archive",
+        "INV-18",
+        "FR-F16-09"
       ]
     }
   ]

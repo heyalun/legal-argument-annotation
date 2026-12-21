@@ -297,7 +297,39 @@ final class ContractCaseSupport {
       task.configLocked = true;
     }
     task.revision = 1;
+    if (g.path("taskArchived").asBoolean(false)) {
+      task.archived = true;
+      task.archivedAt = "2026-12-20T00:00:00Z";
+      task.archivedBy = task.createdBy;
+    }
     store.putTask(task);
+    // v1.14（FR-F16-09 / NC-66~68）：按任务归档用例可由 given.taskWorks 预先落工作项（附可选逐角色分配）
+    JsonNode taskWorks = g.path("taskWorks");
+    if (taskWorks.isArray()) {
+      for (JsonNode tw : taskWorks) {
+        String wid = tw.path("workId").asText();
+        WorkItem w = new WorkItem(wid, tw.path("state").asText("PENDING_CUT"));
+        w.taskId = task.id;
+        w.docId = tw.path("docId").asText("doc_001");
+        w.dRev = "D-01";
+        w.gRev = task.guideRevisionId == null ? "G-01" : task.guideRevisionId;
+        w.advanceMode = task.advanceMode;
+        JsonNode assign = tw.path("assign");
+        if (assign.isObject()) {
+          assign
+              .fields()
+              .forEachRemaining(
+                  e -> {
+                    for (JsonNode idn : e.getValue()) {
+                      w.assigned(e.getKey()).add(idn.asText());
+                      ensureActor(store, idn.asText(), e.getKey());
+                    }
+                  });
+        }
+        store.putWork(w);
+        task.workIds.add(wid);
+      }
+    }
   }
 
   private static TaskConfigCodec.Round seedRound(JsonNode node) {
@@ -549,6 +581,19 @@ final class ContractCaseSupport {
     }
     if (work.docId == null) {
       work.docId = "doc_001";
+    }
+    if (g.path("parentTaskArchived").asBoolean(false)) {
+      // v1.14（FR-F16-09 / NC-69）：所属任务已归档（只读封存）的工作项
+      Task parent = new Task(work.taskId);
+      parent.status = "PUBLISHED";
+      parent.publishedAt = "2026-12-20T00:00:00Z";
+      parent.configLocked = true;
+      parent.createdBy = "u_creator";
+      parent.archived = true;
+      parent.archivedAt = "2026-12-20T00:00:00Z";
+      parent.archivedBy = "u_creator";
+      parent.workIds.add(work.id);
+      store.putTask(parent);
     }
     store.putWork(work);
     // v1.11：为种子工作项绑定默认命题工作区（T06 真实冻结与关系校验均需要当前冻结快照）

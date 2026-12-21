@@ -67,7 +67,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(63, cases.size(), "contracts/platform/negative-cases.json 应含 63 条用例（v1.13）");
+    assertEquals(69, cases.size(), "contracts/platform/negative-cases.json 应含 69 条用例（v1.14）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -97,6 +97,7 @@ class PlatformNegativeCasesTest {
       case "RELATION_ADD" -> assertRelationAdd(c, p, expect, status, body, raw);
       case "RECHECK_RESUBMIT" -> assertRecheckResubmit(c, p, expect, status, body, raw);
       case "FINALIZE_FLAGS" -> assertFinalizeFlags(p, expect, status, body, raw);
+      case "ARCHIVE_TASK" -> assertArchiveTask(c, p, expect, status, body, raw);
       default -> assertNegative(c, p, expect, status, body, raw);
     }
   }
@@ -481,6 +482,43 @@ class PlatformNegativeCasesTest {
                         && e.objectId().equals(p.workId())
                         && e.actor().equals(ContractCaseSupport.ACTOR_ID));
     assertTrue(hasAudit, "应写入强制审计事件");
+  }
+
+  /** NC-66（v1.14 / FR-F16-09）：按任务归档成功——只读封存，不改工作项与版本记录，写 ARCHIVE_TASK 审计。 */
+  private void assertArchiveTask(
+      JsonNode c,
+      ContractCaseSupport.Prepared p,
+      JsonNode expect,
+      int status,
+      JsonNode body,
+      String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertTrue(body.path("archived").asBoolean(), "响应 archived 应为 true：" + raw);
+    assertFalse(body.path("archivedAt").asText().isBlank(), "响应应含归档时刻：" + raw);
+    Task task = store.task(p.taskId());
+    assertNotNull(task, "任务应存在");
+    assertTrue(task.archived, "任务应置 archived=true");
+    assertFalse(task.archivedAt == null || task.archivedAt.isBlank(), "应记录 archivedAt");
+    assertEquals(ContractCaseSupport.ACTOR_ID, task.archivedBy, "应记录归档操作者");
+    assertEquals(expect.path("taskStatusAfter").asText(), task.status, "任务状态保持 PUBLISHED");
+    assertEquals(2, task.revision, "归档成功应递增任务修订号");
+    for (JsonNode tw : c.path("given").path("taskWorks")) {
+      WorkItem w = store.work(tw.path("workId").asText());
+      assertNotNull(w, "发布生成的工作项应存在");
+      assertEquals(tw.path("state").asText(), w.state, "归档不得改变工作项主状态");
+      assertTrue(w.pRevHistory.isEmpty(), "归档不得写入版本记录");
+      assertEquals(0, w.submittedProposition, "归档不得改变工作项提交计数");
+    }
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    "ARCHIVE_TASK".equals(e.action())
+                        && p.taskId().equals(e.objectId())
+                        && ContractCaseSupport.ACTOR_ID.equals(e.actor())
+                        && "OTHER".equals(e.category())
+                        && String.valueOf(e.after()).contains("archived=true")),
+        "应写 ARCHIVE_TASK 审计（category=OTHER，after 含 archived=true）：" + store.auditEvents());
   }
 
   private void assertNegative(

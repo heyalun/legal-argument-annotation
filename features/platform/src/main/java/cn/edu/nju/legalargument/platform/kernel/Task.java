@@ -38,6 +38,15 @@ public class Task {
   /** 发布后阶段一配置锁定（不可改配置/换绑指南，人员只可增不可减，FR-F2-09）。 */
   public boolean configLocked;
 
+  /** v1.14（FR-F16-09）：按任务归档（只读封存），默认 false；仅本任务创建者可归档/恢复。 */
+  public boolean archived;
+
+  /** 归档时刻（UTC ISO-8601）；未归档为 null。 */
+  public String archivedAt;
+
+  /** 归档操作者；未归档为 null。 */
+  public String archivedBy;
+
   /** 发布生成的工作项 ID（每份选入文书一个，(taskId, docId) 唯一）。 */
   public List<String> workIds = new ArrayList<>();
 

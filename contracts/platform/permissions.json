@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.13",
+  "contractVersion": "v1.14",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "sources": [
     "SRS v4.0 FR-F14-03",
     "SRS v4.0 FR-F14-04",
@@ -211,6 +211,23 @@
         "CR-07",
         "BR13"
       ]
+    },
+    {
+      "code": "ARCHIVE_TASK",
+      "nameZh": "任务归档/恢复",
+      "allowedRoles": [
+        "TASK_CREATOR"
+      ],
+      "constraints": [
+        "仅本任务创建者（任务创建者本人，TASK_CREATOR）；归档须任务已发布且未归档，恢复须任务已归档，否则 409 STAGE_CLOSED",
+        "v1.14（FR-F16-09）：归档为只读封存，不改工作项主状态、子标记、修订号与版本记录，不删除数据；归档期间该任务下全部写命令 409 STAGE_CLOSED，只读访问与历史版本清单不受影响；恢复后按原状态恢复可写",
+        "兼任不扩权；对不可见任务仍先按步骤 2 返回 404 NOT_VISIBLE，可见但非创建者 403 SCOPE_DENIED"
+      ],
+      "sources": [
+        "FR-F16-09",
+        "FR-F14-03",
+        "设计 §8.2"
+      ]
     }
   ],
   "rolePermissionMatrix": {
@@ -225,7 +242,8 @@
       "ANNOTATE_RELATION": "DENY",
       "ADJUDICATE_RELATION": "DENY",
       "VIEW_GRAPH": "ALLOW",
-      "EXPORT": "ALLOW"
+      "EXPORT": "ALLOW",
+      "ARCHIVE_TASK": "ALLOW"
     },
     "PROPOSITION_ANNOTATOR": {
       "CREATE_TASK": "DENY",
@@ -238,7 +256,8 @@
       "ANNOTATE_RELATION": "DENY",
       "ADJUDICATE_RELATION": "DENY",
       "VIEW_GRAPH": "ALLOW",
-      "EXPORT": "DENY"
+      "EXPORT": "DENY",
+      "ARCHIVE_TASK": "DENY"
     },
     "PROPOSITION_ADJUDICATOR": {
       "CREATE_TASK": "DENY",
@@ -251,7 +270,8 @@
       "ANNOTATE_RELATION": "DENY",
       "ADJUDICATE_RELATION": "DENY",
       "VIEW_GRAPH": "ALLOW",
-      "EXPORT": "ALLOW"
+      "EXPORT": "ALLOW",
+      "ARCHIVE_TASK": "DENY"
     },
     "RELATION_ANNOTATOR": {
       "CREATE_TASK": "DENY",
@@ -264,7 +284,8 @@
       "ANNOTATE_RELATION": "ALLOW",
       "ADJUDICATE_RELATION": "DENY",
       "VIEW_GRAPH": "ALLOW",
-      "EXPORT": "DENY"
+      "EXPORT": "DENY",
+      "ARCHIVE_TASK": "DENY"
     },
     "RELATION_ADJUDICATOR": {
       "CREATE_TASK": "DENY",
@@ -277,7 +298,8 @@
       "ANNOTATE_RELATION": "DENY",
       "ADJUDICATE_RELATION": "ALLOW",
       "VIEW_GRAPH": "ALLOW",
-      "EXPORT": "ALLOW"
+      "EXPORT": "ALLOW",
+      "ARCHIVE_TASK": "DENY"
     }
   },
   "derivationNote": "SRS FR-F14-03 只规定标注侧五类角色的写权限按 11 项操作逐项判定，并未给出可直接机读的逐格表（其来源「UC 文档 2.3 表 1」在用例 V1.1 中已改为按资格描述的权限矩阵）。上表按 FR-F14-03 的 11 项操作清单、FR-F14-07（导出限三类角色）、FR-F15-04/06（门禁）与用例 V1.1 §2.2 落格：ALLOW 格均可回溯到来源；DENY 表示该角色不具备该操作。签收时请各 owner 逐格确认，有异议改本文件。",

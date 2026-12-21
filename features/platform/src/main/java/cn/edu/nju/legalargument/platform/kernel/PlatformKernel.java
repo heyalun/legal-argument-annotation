@@ -452,6 +452,31 @@ public class PlatformKernel {
     }
   }
 
+  /**
+   * 归档任务只读封存门禁（v1.14 / FR-F16-09）：所属任务已归档时，该任务下全部写命令在写权限检查后
+   * 统一 409 STAGE_CLOSED，且不得产生任何副作用（不写迁移/审计/回执/修订号）。只读查询不受影响。
+   */
+  public void requireNotArchived(WorkItem work) {
+    if (work == null || work.taskId == null) {
+      return;
+    }
+    Task task = store.task(work.taskId);
+    if (task == null || !task.archived) {
+      return;
+    }
+    throw new ApiException(
+        "STAGE_CLOSED",
+        List.of(
+            new ErrorResponse.Detail("taskId", task.id, "当前状态：任务已归档（只读封存）", null),
+            new ErrorResponse.Detail(null, work.id, "缺失的前置条件：任务未归档", null),
+            new ErrorResponse.Detail(
+                null,
+                task.id,
+                "可执行的下一步：由本任务创建者恢复归档（POST /tasks/" + task.id + "/unarchive）后再执行写操作",
+                null)),
+        "当前状态：任务已归档（只读封存）；缺失的前置条件：任务未归档；可执行的下一步：由本任务创建者恢复归档后再执行写操作。");
+  }
+
   /** 固定文案的门禁/只读锁拒绝（gates.json 的 message 原样使用）。 */
   public ApiException gateException(String gateId, WorkItem work) {
     ContractCatalog.Gate gate = catalog.gate(gateId);
