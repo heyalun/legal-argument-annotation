@@ -125,14 +125,13 @@ public final class RelationFinalizeCheck {
     }
 
     var ordered = new HashMap<String, List<Operand>>();
-    var oldMembers = new HashSet<String>();
-    checkMembers(invalid, ordered, oldMembers);
-    var valid = checkStructures(order, invalid, oldMembers);
+    // 历史快照没有编辑顺序。I 组最大序号限制只在新增或修订时检查。
+    checkMembers(invalid, ordered);
+    var valid = checkStructures(order, invalid);
     checkExpressions(entries, valid, ordered);
   }
 
-  private void checkMembers(Set<String> invalid, Map<String, List<Operand>> ordered,
-                            Set<String> oldMembers) {
+  private void checkMembers(Set<String> invalid, Map<String, List<Operand>> ordered) {
     for (Relation r : graph.values()) {
       String id = r.id();
       var missing = new HashSet<Operand>();
@@ -165,14 +164,10 @@ public final class RelationFinalizeCheck {
           }
         }
       }
-      if (r.kind() == RelationKind.I) {
-        int max = ops.stream().mapToInt(op -> display.get(op.id())).max().orElseThrow();
-        for (Operand op : ops) if (display.get(op.id()) < max) oldMembers.add(op.id());
-      }
     }
   }
 
-  private Set<String> checkStructures(List<Relation> order, Set<String> invalid, Set<String> oldMembers) {
+  private Set<String> checkStructures(List<Relation> order, Set<String> invalid) {
     // 内层优先。无效子图不参与结构比较，其他分量仍可独立检查。
     var numbers = new HashMap<String, Integer>();
     var shapes = new LinkedHashMap<Shape, Relation>();
@@ -188,8 +183,6 @@ public final class RelationFinalizeCheck {
           } else {
             depth = Math.max(depth, 1 + depths.get(op.id()));
           }
-        } else if (r.kind() != RelationKind.I && oldMembers.contains(op.id())) {
-          report(Check.FN_04, r.id(), op, "须引用同一组内显示序号最大的命题");
         }
       }
       if (invalid.contains(r.id())) continue;
