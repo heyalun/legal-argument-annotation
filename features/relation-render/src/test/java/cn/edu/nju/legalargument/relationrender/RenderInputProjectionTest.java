@@ -155,19 +155,24 @@ class RenderInputProjectionTest {
   }
 
   @Test
-  void normativeSampleUsesOrdinalTwoAndOriginalContractSampleIsDiagnosed() throws Exception {
+  void normativeSampleUsesOrdinalTwoAndManualOrdinalOneIsDiagnosed() throws Exception {
     String sample = contractText("samples", "render-input.sample.json");
     String schema = contractText("render-input.schema.json");
     assertTrue(schema.contains("SOURCE=1、TARGET=2"),
         "Schema 应继续声明 SOURCE=1、TARGET=2 位次约定");
 
-    var block = Pattern.compile("\\{[^{}]*\"role\"\\s*:\\s*\"TARGET\"[^{}]*\\}", Pattern.DOTALL)
+    var block = Pattern.compile("\\{[^{}]*\"id\"\\s*:\\s*\"e_0002\"[^{}]*\\}", Pattern.DOTALL)
         .matcher(sample);
-    assertTrue(block.find(), "公共样例应仍含 TARGET 结构边");
-    assertTrue(Pattern.compile("\"ordinal\"\\s*:\\s*1\\b").matcher(block.group()).find(),
-        "记录在案：公共样例 TARGET.ordinal=1 与 Schema 描述冲突，初始测试须继续检出该差异");
+    assertTrue(block.find(), "公共样例应含 id=e_0002 的结构边");
+    String targetEdge = block.group();
+    assertTrue(Pattern.compile("\"role\"\\s*:\\s*\"TARGET\"").matcher(targetEdge).find(),
+        "公共样例 e_0002 的 role 应为 TARGET");
+    assertTrue(Pattern.compile("\"ordinal\"\\s*:\\s*2\\b").matcher(targetEdge).find(),
+        "公共样例 e_0002 的 TARGET.ordinal 应为 2（与 Schema 一致）");
+    assertFalse(Pattern.compile("\"ordinal\"\\s*:\\s*1\\b").matcher(targetEdge).find(),
+        "公共样例 e_0002 不得保留 TARGET.ordinal=1");
 
-    // 原样例的等价模型：TARGET.ordinal=1，应被诊断而不是静默接受或改写公共样例。
+    // 独立反例：手工构造 TARGET.ordinal=1 的错误边，应被诊断并定位到 e_0002。
     var bad = new RenderInput("1.0",
         new RenderInput.Meta("w_2026_001", CASE_NO, "P-03", "R-01", "F-0001", "gRev-v1.2",
             "dRev-0001", true, false, GENERATED_AT),
@@ -187,25 +192,16 @@ class RenderInputProjectionTest {
     assertTrue(badIssues.stream().anyMatch(issue ->
             issue.kind() == IssueKind.INVALID_OPERAND && "e_0002".equals(issue.targetId())
                 && issue.message() != null && !issue.message().isBlank()),
-        "原样例的 TARGET.ordinal=1 应定位到 e_0002，实际=" + badIssues);
+        "TARGET.ordinal=1 的错误边应定位到 e_0002，实际=" + badIssues);
 
-    // 独立修正夹具：不改 contracts 原文件，另存 TARGET.ordinal=2 的正例。
-    String correctedText = resourceText("port17/render-input.sample.corrected.json");
-    var correctedBlock = Pattern.compile("\\{[^{}]*\"role\"\\s*:\\s*\"TARGET\"[^{}]*\\}",
-        Pattern.DOTALL).matcher(correctedText);
-    assertTrue(correctedBlock.find(), "修正夹具应含 TARGET 结构边");
-    assertTrue(Pattern.compile("\"ordinal\"\\s*:\\s*2\\b").matcher(correctedBlock.group()).find(),
-        "修正夹具 TARGET.ordinal 应为 2");
-    assertFalse(Pattern.compile("\"ordinal\"\\s*:\\s*1\\b").matcher(correctedBlock.group()).find(),
-        "修正夹具不得保留 TARGET.ordinal=1");
-
-    var corrected = new RenderInput("1.0", bad.meta(), View.FULL, bad.nodes(),
+    // 公共样例的等价模型：TARGET.ordinal=2，应通过诊断。
+    var sampleModel = new RenderInput("1.0", bad.meta(), View.FULL, bad.nodes(),
         List.of(
             new RenderInput.Edge("e_0001", "p_0001", "rel_0001", Role.SOURCE, 1),
             new RenderInput.Edge("e_0002", "p_0002", "rel_0001", Role.TARGET, 2)),
         null, List.of());
-    assertTrue(RenderInputProjection.diagnose(corrected).isEmpty(),
-        "修正夹具应通过诊断，实际=" + RenderInputProjection.diagnose(corrected));
+    assertTrue(RenderInputProjection.diagnose(sampleModel).isEmpty(),
+        "公共样例的 TARGET.ordinal=2 应通过诊断，实际=" + RenderInputProjection.diagnose(sampleModel));
 
     // 生成端正例：业务快照只给稳定 ID/角色，输出 TARGET.ordinal=2。
     var generated = projectOk(snapshot(

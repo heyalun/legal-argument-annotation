@@ -20,7 +20,7 @@
   ],
   "edges": [
     {"id": "e_0001", "from": "p_0001", "to": "rel_0001", "role": "SOURCE", "ordinal": 1},
-    {"id": "e_0002", "from": "p_0002", "to": "rel_0001", "role": "TARGET", "ordinal": 1}
+    {"id": "e_0002", "from": "p_0002", "to": "rel_0001", "role": "TARGET", "ordinal": 2}
   ],
   "cycle": null,
   "warnings": []
