@@ -1,9 +1,9 @@
 {
   "contract": "input",
-  "contractVersion": "v1.3",
+  "contractVersion": "v1.4",
   "owner": "乙（徐凡）",
   "status": "signed-off-owner-maintained",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-21",
   "scope": "唯一标签字典：要素类型（非命题 6 类 + 命题 2 基础 + 2 特例/子类 7 个）的编码、中文名、定义、标志性表述、示例与使用规则。全系统只此一份；实现从已绑定指南解析得到运行时类型树，本文件是内置基线（用于比对与提示，CR-01），不是可硬编码的清单（QR-05）。",
   "sources": [
     "指南 v1.2 修订版 §2.3、§4.1、§4.2.2–4.2.5、§5.1、§7",

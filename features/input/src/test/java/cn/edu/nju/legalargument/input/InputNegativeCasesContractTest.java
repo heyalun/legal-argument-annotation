@@ -23,7 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 输入域契约测试（18 条机读用例，来源：{@code contracts/input/negative-cases.json} v1.3）。
+ * 输入域契约测试（18 条机读用例，来源：{@code contracts/input/negative-cases.json} v1.4）。
  *
  * <p>由先红阶段演进至实现阶段：现注入 {@link DefaultInputDomainService}，
  * 18 条行为用例与 1 条清单守卫应全部绿灯通过。
@@ -48,8 +48,8 @@ class InputNegativeCasesContractTest {
     }
 
     assertTrue(
-        json.contains("\"contractVersion\": \"v1.3\""),
-        "contracts/input/negative-cases.json 版本应已同步至 v1.3");
+        json.contains("\"contractVersion\": \"v1.4\""),
+        "contracts/input/negative-cases.json 版本应已同步至 v1.4");
     assertEquals(18, contractIds.size(), "contracts/input/negative-cases.json 应包含 18 条用例");
 
     Set<String> testMethodIds =

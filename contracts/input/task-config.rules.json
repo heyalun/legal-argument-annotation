@@ -1,14 +1,15 @@
 {
   "contract": "input",
-  "contractVersion": "v1.3",
+  "contractVersion": "v1.4",
   "owner": "乙（徐凡）",
   "status": "signed-off-owner-maintained",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-21",
   "sources": [
-    "SRS v4.0 FR-F2-01~FR-F2-10、SR-F2-01~SR-F2-07",
+    "SRS v4.0 FR-F2-01~FR-F2-10、SR-F2-01~SR-F2-07、FR-F16-05",
     "设计 V5.0 §3.1.1",
     "UC V1.1 UC03、UC04、BR01、BR02、BR04",
     "contracts/platform/states.json T01",
+    "contracts/platform/data-model.json（v1.15 P-07 Task.deadlineAt）",
     "contracts/input/cut-consistency.json"
   ],
   "defaults": {
@@ -136,12 +137,22 @@
     },
     {
       "id": "R-TASK-13",
-      "text": "发布要求（发布只校验公共配置与命题轮，不校验关系轮人员，关系轮按 R-TASK-08 处理）：至少选入 1 份文书；命题轮具备有效标注员不少于 2 人且裁定者 1 人；指南已绑定；阈值与推进方式合法；关系轮人员允许暂缺并在命题冻结前补齐。缺任一项阻止发布并列出缺项（UC03 步骤 4–5、FR-F2-06/07）。",
+      "text": "发布要求（发布只校验公共配置与命题轮，不校验关系轮人员，关系轮按 R-TASK-08 处理）：至少选入 1 份文书；命题轮具备有效标注员不少于 2 人且裁定者 1 人；指南已绑定；阈值与推进方式合法；若配置了 deadlineAt 则须晚于发布时刻；关系轮人员允许暂缺并在命题冻结前补齐。缺任一项阻止发布并列出缺项（UC03 步骤 4–5、FR-F2-06/07、platform v1.15 P-07）。",
       "sources": [
         "UC V1.1 UC03 步骤 4–5",
         "FR-F2-06",
         "FR-F2-07",
+        "FR-F16-05",
         "平台 T01"
+      ]
+    },
+    {
+      "id": "R-TASK-14",
+      "text": "可选截止时间 deadlineAt（同步确认 platform v1.15 P-07）：允许缺省或 null；非空时须为 UTC ISO-8601（Z 结尾，如 2026-12-31T23:59:59Z），字段出现即校验格式（非法返回 422 INVALID_OPERAND）；草稿不阻断过去时间，发布时若配置了 deadlineAt 须严格晚于发布时刻（否则 422 VALIDATION_FAILED 计入发布缺项）；供平台在 [deadlineAt-24h, deadlineAt) 窗口内向有效被分配者幂等补投 DEADLINE_APPROACHING 站内提醒（归档任务不提醒）。",
+      "sources": [
+        "FR-F16-05",
+        "contracts/platform/api-conventions.json（v1.15）",
+        "contracts/platform/data-model.json（v1.15 P-07）"
       ]
     }
   ],
@@ -185,6 +196,16 @@
       "when": "已绑定（已投入任务/已固定）的指南版本被同号覆盖",
       "httpStatus": 409,
       "errorCode": "STAGE_CLOSED"
+    },
+    {
+      "when": "deadlineAt 非法（非文本/空白/非 UTC ISO-8601 Z 结尾）",
+      "httpStatus": 422,
+      "errorCode": "INVALID_OPERAND"
+    },
+    {
+      "when": "发布时配置的 deadlineAt 不晚于当前时刻",
+      "httpStatus": 422,
+      "errorCode": "VALIDATION_FAILED"
     }
   ]
 }
