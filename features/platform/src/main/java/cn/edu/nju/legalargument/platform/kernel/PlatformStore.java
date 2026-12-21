@@ -30,6 +30,8 @@ public class PlatformStore {
   private final Map<String, Release> releases = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
+  /** 导出作业（F8）：jobId → 作业与分卷内容；仅成功导出写入。 */
+  private final Map<String, ExportJob> exportJobs = new ConcurrentHashMap<>();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
@@ -45,6 +47,7 @@ public class PlatformStore {
     releases.clear();
     receipts.clear();
     reopenRequests.clear();
+    exportJobs.clear();
     auditEvents.clear();
     transitions.clear();
     notifications.clear();
@@ -136,6 +139,14 @@ public class PlatformStore {
 
   public int reopenRequestCount() {
     return reopenRequests.size();
+  }
+
+  public void putExportJob(ExportJob job) {
+    exportJobs.put(job.jobId, job);
+  }
+
+  public ExportJob exportJob(String jobId) {
+    return jobId == null ? null : exportJobs.get(jobId);
   }
 
   public void appendAudit(AuditEvent event) {

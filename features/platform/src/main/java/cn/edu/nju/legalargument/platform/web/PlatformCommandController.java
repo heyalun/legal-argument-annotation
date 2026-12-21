@@ -5,7 +5,10 @@ import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
+import cn.edu.nju.legalargument.platform.kernel.ExportJob;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
+import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
@@ -52,9 +55,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformCommandController {
 
   private final PlatformKernel kernel;
+  private final PlatformStore store;
 
-  public PlatformCommandController(PlatformKernel kernel) {
+  public PlatformCommandController(PlatformKernel kernel, PlatformStore store) {
     this.kernel = kernel;
+    this.store = store;
   }
 
   /** 保存个人草稿（命题轮或关系轮）：步骤 4 写权限 → 步骤 5 门禁/只读锁 → 步骤 6 If-Match → 步骤 7 载荷。 */
@@ -1237,7 +1242,7 @@ public class PlatformCommandController {
     };
   }
 
-  /** 导出：步骤 4 仅三类角色（FR-F14-07），步骤 5 命中定稿门禁 G2（FR-F15-06）。 */
+  /** 导出：步骤 4 仅三类角色（FR-F14-07），步骤 5 命中定稿门禁 G2（FR-F15-06），版本/完整性见 ExportBridge。 */
   @PostMapping("/exports")
   public ResponseEntity<?> export(
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
@@ -1259,17 +1264,55 @@ public class PlatformCommandController {
     }
     kernel.requireWriteScope(actor, work, "EXPORT");
     kernel.requireNotArchived(work);
-    kernel.requireFinalized(work);
-    kernel.requireBasePRev(payload, work);
 
+    ExportJob job = ExportBridge.create(kernel, store, actor, work, payload);
+    store.putExportJob(job);
+
+    List<Map<String, Object>> files = new ArrayList<>();
+    for (ExportJob.FilePart part : job.files) {
+      Map<String, Object> f = new LinkedHashMap<>();
+      f.put("part", part.part());
+      f.put("filename", part.filename());
+      f.put("sizeBytes", part.content().length);
+      f.put("sha256", part.sha256());
+      files.add(f);
+    }
     Map<String, Object> resp = new LinkedHashMap<>();
-    resp.put("jobId", "exp_" + work.id);
-    resp.put("workId", work.id);
-    resp.put("gRev", work.gRev);
-    resp.put("pRev", work.activePRev);
-    resp.put("rRev", work.rRev);
+    resp.put("jobId", job.jobId);
+    resp.put("status", "COMPLETED");
+    resp.put("workId", job.workId);
+    resp.put("taskId", job.taskId);
+    resp.put("range", job.range);
+    resp.put("format", job.format);
+    resp.put("contentItem", job.contentItem);
+    resp.put("gRev", job.gRev);
+    resp.put("pRev", job.pRev);
+    resp.put("rRev", job.rRev);
+    resp.put("finalId", job.finalId);
+    resp.put("exportedAt", job.exportedAt);
+    resp.put("partial", job.partial);
+    if (job.message != null) {
+      resp.put("message", job.message);
+    }
+    resp.put("skippedCount", job.skipped.size());
+    resp.put("skipped", new ArrayList<>(job.skipped));
+    resp.put("files", files);
+
+    Map<String, Object> auditAfter = new LinkedHashMap<>();
+    auditAfter.put("jobId", job.jobId);
+    auditAfter.put("range", job.range);
+    auditAfter.put("format", job.format);
+    auditAfter.put("contentItem", job.contentItem);
+    auditAfter.put("files", files);
+    auditAfter.put("skipped", new ArrayList<>(job.skipped));
     kernel.recordAudit(
-        actor, action, workId, "发起导出（携带三版本号，留痕不改状态）", "EXPORT", null, null);
+        actor,
+        action,
+        workId,
+        "发起导出（三版本号齐全，范围=" + job.range + "，格式=" + job.format + "）",
+        "EXPORT",
+        null,
+        auditAfter);
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }

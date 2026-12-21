@@ -6,6 +6,7 @@ import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.ExportJob;
 import cn.edu.nju.legalargument.platform.kernel.GraphBridge;
 import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
@@ -13,12 +14,16 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -111,6 +116,50 @@ public class PlatformReadController {
           "图示版本参数不合法（仅支持 rev=formal）");
     }
     return kernel.jsonOk(GraphBridge.formalGraph(kernel, store, work));
+  }
+
+  /**
+   * 下载导出分卷（FR-F8-12、UC11）：按作业归属工作项重新复验可见性与 EXPORT 资格；
+   * 分卷内容与文件名来自导出作业固定快照，下载事件写 EXPORT 审计。
+   */
+  @GetMapping("/api/v1/annotation/exports/{jobId}/files/{part}")
+  public ResponseEntity<?> downloadExport(
+      @PathVariable String jobId,
+      @PathVariable String part,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    ExportJob job = store.exportJob(jobId);
+    if (job == null) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    WorkItem work = kernel.visibleWork(actor, job.workId);
+    kernel.requireWriteScope(actor, work, "EXPORT");
+    ExportJob.FilePart file = job.file(part);
+    if (file == null) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("jobId", job.jobId);
+    after.put("part", file.part());
+    after.put("filename", file.filename());
+    after.put("sha256", file.sha256());
+    kernel.recordAudit(
+        actor,
+        "EXPORT",
+        work.id,
+        "下载导出分卷（作业 " + job.jobId + "）",
+        "EXPORT",
+        null,
+        after);
+    ContentDisposition disposition =
+        ContentDisposition.attachment()
+            .filename(file.filename(), StandardCharsets.UTF_8)
+            .build();
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(file.contentType()))
+        .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+        .header("X-Export-File-Sha256", file.sha256())
+        .body(file.content());
   }
 
   @GetMapping("/api/v1/annotation/works/{workId}/drafts/{draftId}")
