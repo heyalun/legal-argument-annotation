@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.17",
+  "contractVersion": "v1.18",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -128,7 +128,8 @@
       ],
       "constraints": [
         "本案命题轮裁定者；首份可靠提交后方可查看与起草，全部提交后方可确认冻结",
-        "兼任标注员时须回避本人提交的认定（FR-F2-08、设计 §3.7.2）"
+        "兼任标注员时须回避本人提交的认定（FR-F2-08、设计 §3.7.2）",
+        "v1.18（FR-F5-01/02/03/14、设计 §7.2.1）：命题轮正式多方比对 POST /works/{w}/proposition-compare 复用本操作做写权限校验（仅有效命题裁定者），只读派生，不新增操作码"
       ],
       "sources": [
         "FR-F14-03",
@@ -162,7 +163,8 @@
       "constraints": [
         "本案关系轮裁定者；pRev 已冻结；定稿须全员提交并完成一致性、原文与图示复核（T08）",
         "兼任标注员时须回避本人提交的认定（设计 §3.7.2）",
-        "v1.17（FR-F7-08 / 设计 §3.5.2）：定稿（T08）以当前有效关系裁定者本人的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）为权威关系集，经同一新增关系接口（POST /works/{w}/drafts/{d}/relations）保存并由 RelationFinalizeCheck 校验；定稿须 confirm=true 与当前 relationSubmissionDigest，结构完整性通过后方可定稿"
+        "v1.17（FR-F7-08 / 设计 §3.5.2）：定稿（T08）以当前有效关系裁定者本人的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）为权威关系集，经同一新增关系接口（POST /works/{w}/drafts/{d}/relations）保存并由 RelationFinalizeCheck 校验；定稿须 confirm=true 与当前 relationSubmissionDigest，结构完整性通过后方可定稿",
+        "v1.18（FR-F7-01/02/04、设计 §7.2.1）：关系轮正式多方比对 POST /works/{w}/relation-compare 复用本操作做写权限校验（仅有效关系裁定者），只读派生，不新增操作码"
       ],
       "sources": [
         "FR-F14-03",
