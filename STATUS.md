@@ -242,26 +242,60 @@
   ④ **文档**：`contracts/platform/README.md`（v1.17 头/状态、文件清单、契约约定新行、签收记录、变更记录 v1.17）、`contracts/README.md`、`contracts/SIGNOFF.md` §7、`features/platform/README.md`、本文件；issue #2 请丙复核 v1.17，PR #28 回复确认 T08 接线口径。
 - 待：丙复核 platform v1.17（重点：finalize 请求 confirm/摘要门禁顺序与零副作用、权威关系集=裁定者关系定稿草稿（缺失→零关系、多份 409）、seq 作为显示号 1 起与混排顺序、FN-03~08→422 定位与不新增错误码、定稿成功响应与 FINALIZE 审计、NC-77~81 与 81/139/469 全绿）；随后 PostgreSQL 迁移（两库独立实例与迁移目录）、四域端到端联调与 F7 平台接线。
 
-## 复核触发规则（2026-12-20 起）
+## 协作规则（2026-12-21 简化；`contract-v2` tag 起契约只追加）
 
-1. **复核范围分两类**：
-   - **契约级 PR**：改动 `contracts/**` 或共享内核（路由/认证/迁移/`argument-core`）→ 必须对应域 owner 逐条复核 + 签收。
-   - **实现级 PR**：只改自己 `features/<域>/`、`contracts/**` 未改、契约测试全绿、未越目录 → owner 自查 + 抽查即可合并，不逐条复核。
-2. **自动门禁**（实现级 PR 满足即视同通过）：
-   - `mvn -o -B test` 全绿（含该域契约测试）；
-   - `git diff --name-only` 未触碰他域目录与 `contracts/`；
-   - 无新增错误码/字段/枚举（有则先改契约）。
-3. **争议裁决**：直接按优先级定稿，不再反复讨论——指南 v1.2 > SRS v4.0 > 设计 V5.0 > 用例 V1.1。
-4. **新增发现**：非阻断项一律记 issue，不在当前 PR 内反复协商。
-5. **过渡**：开放 PR（#8/#9/#10/#11/#13）按此规则重分类处理——实现级先合、契约级逐条看；已按旧流程复核完的（platform v1.9）视为已通过，不重走。
-6. **变更门槛与收敛线（2026-12-21 起，PR #29 `f25d0573`）**：改 `contracts/**` 前先按 `contracts/README.md`「变更门槛」两问判别（跨域可见？属枚举·字段·错误码·状态门禁·路由五类？两问皆否 → 在 `features/<域>/` 用测试固化、按实现级 PR 合，不动共享契约）；各域冻结基线后只接受四类修订（阻断性缺陷 / 跨域可见新语义 / 枚举·字段·错误码增改 / INV·V-* 修订），其余记 issue 排期，不在复核批次当场改契约。
+> 旧「复核触发规则（2026-12-20 起）」及 PR #29 第 5 条即日废止（原文见 git 历史）。原则：**不动 B1–B4 基线文档、不改已冻结契约语义、不放松业务硬约束；只砍文书工作**。改 `contracts/**` 前仍先过 `contracts/README.md`「变更门槛」两问（跨域可见？属枚举·字段·错误码·状态门禁·路由五类？）。
+
+**砍掉的**
+
+1. issue #2 评论登记签收 / 复核评论编号 / 提交 SHA → **PR 上 Approve 即签收**，合并即生效，SHA 由 git 记。
+2. 契约级 PR「逐条复核」→ 只有动了 `contracts/**` 或共享内核（路由/认证/迁移/`argument-core`）才请对应域 owner 扫一眼 diff：**只看两件事——有没有改已有字段语义、有没有新增不存在的枚举**。
+3. 「先契约后实现」两轮串行 → **契约与实现同一个 PR**。
+4. platform `v1.x` 逐版升号 + 写 issue 评论 → 只在集成前 / 答辩前标一次版本（**导出携带的指南版本 / 命题轮版本 / 关系轮版本是验收项，不可砍**）。
+5. 非阻断发现一律记 issue → 记本文件「遗留（非阻断）」表；**issue 只留真 bug**。
+6. 独立 worktree 预跑全量 + API Review/merge → **串行合并**：本地合入 main → `mvn -o -B test` → push；一次一人合并。
+7. 「每次合并前全量」→ 作者本模块绿即可提 PR；**但合并者合完必须立刻跑一次全量，红就 `git revert` 当场修**（差别在谁跑/何时跑，不在跑不跑）。
+
+**底线（不许随简化一起放松）**
+
+- 契约冻结后 `contracts/**` **只追加**（新可选字段 / 新错误码 / 新枚举值），禁改已有语义。
+- 业务硬约束照旧：两库物理隔离、8 状态不跳步、冻结/定稿门禁、同轮互不可见、审计留痕只追加、UTF-16 半开区间、导出三版本标识 + 元信息头。
+- 改门禁 / 权限 / 状态机代码 → **同 PR 补一条对应测试**。
+- 争议仍按 指南 v1.2 > SRS v4.0 > 设计 V5.0 > 用例 V1.1 直接定稿，不来回讨论。
+- 答辩前至少 2 次「从零到导出」端到端演练。
+
+**生效前提（两条，缺一不可）**
+
+1. **`contract-v2` tag 打出前**，`contracts/**` 改动仍按原口径（对应域 owner 逐条复核 + issue #2 登记）；打出后适用「只追加」。清单见下节。
+2. 合并者的**全量门禁不得降级**为「每周一次」或「集成日一次」。
+
+## 契约冻结清单（待填 → 四域互对 → 甲打 `contract-v2`）
+
+四域各填本域行：只列「别的域会依赖」的部分，逐项写「名称 → 语义一句话」。
+
+| 域（owner） | 字段（数据模型/接口） | 枚举（要素/命题/关系/角色/状态） | 错误码 | 门禁 / 路由 | 状态 |
+|---|---|---|---|---|---|
+| platform（甲） |  |  |  |  | 待填 |
+| input（乙） |  |  |  |  | 待填 |
+| proposition（丙） |  |  |  |  | 待填 |
+| relation-render（丁） |  |  |  |  | 待填 |
+
+填法与节奏：各 owner 在 2026-12-22 内贴出本域清单（群内/issue #2 均可）→ 甲汇总成表并逐条回问疑点 → 四域无异议后甲 `git tag contract-v2` 并推 → 本文件把本表状态改「已冻结（tag contract-v2，日期）」。**冻结前先合并 PR #27（input v1.4 `deadlineAt`）**，避免它落在冻结名单之外。
+
+## 遗留（非阻断）
+
+| 编号 | 内容 | 处置 | 责任 |
+|---|---|---|---|
+| issue #30 | input `task-config.schema.json` 的 `deadlineAt` 小数位 1–6，平台 `Instant.parse` 支持至 9 位 | 乙下次改 input 契约时对齐（PR #27 若未改则随后补） | 乙 |
+| P-07 | `deadlineAt` 需 input 契约同步声明 | 随 PR #27（input v1.4）合并闭环 | 丁签收 / 甲合并 |
+| — | 前端页面、端到端联调、PostgreSQL 迁移 | 属主线工程待办，非遗留，见「每人现在做的一件事」 | 甲 |
 
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：platform v1.14/v1.15/v1.16 经丙复核通过（评论 7909253591 / 7910205997 / 7910920794）已登记；**platform v1.17 已推 main（FR-F7-08 / 设计 §3.5.2：T08 定稿接入 `RelationFinalizeCheck` 与提交集合摘要；NC-77~81 共 81 条，platform 139、root 469 全绿），待丙复核**。下一步：等丙复核 v1.17 并按其意见修订；随后 PostgreSQL 迁移（两库独立实例与迁移目录）、四域端到端联调与 F7 平台接线；PR #27（乙 input v1.4）待丁签收后合并，PR #25（丁 F7）待修复后复核
-2. **乙（徐凡）**：`input/` 已签收归你独占；PR #4/#10/#13 已合并（input 37 条全绿）；relation-render 契约 NC-R-11 澄清已按你在 issue #14 的签收合并（PR #20 `9487dfd`）。下一步：将输入域 HTTP 路由/认证/幂等接入平台内核（对接平台 T01 生成的 `PENDING_CUT` 工作项与 `POST /works/{w}/assignments`），补指南/文书导入与切分剩余能力。平台 v1.15 已按可选 `deadlineAt`（UTC ISO-8601，平台 Task 配置解析）落地临近截止提醒（P-07）；乙已提 **PR #27（input v1.4，10 文件同步 `deadlineAt` schema/rules/README/测试）**，甲已核对与平台一致，待丁签收后合并（非阻断建议：schema 正则小数位 1–6 与平台 `Instant.parse` 支持至 9 位可对齐）。
-3. **丙（修源）**：① platform v1.14/v1.15/v1.16 复核通过（评论 7909253591 / 7910205997 / 7910920794）已由甲登记；**请复核 platform v1.17（FR-F7-08 / 设计 §3.5.2：finalize 请求 `{confirm:true, submissionDigest}` 与 `relationSubmissionDigest`；权威关系集=当前唯一有效关系裁定者在活跃 pRev 上的关系定稿草稿（operation=ADJUDICATE_RELATION；缺失/为空→零关系仍须确认，多份→409）；显示号=持久化 seq 1 起、混排顺序、Entries 传已持久化 expression；`RelationFinalizeCheck` FN-03~08 → 422 VALIDATION_FAILED 逐项定位零副作用；响应 relationCount/manualConfirmationRequired/warnings、FINALIZE 审计；NC-77~81 共 81 条，platform 139、root 469 全绿）**；② 下一步：配合平台 F7 接线确认可比列表与 `NotComparable` 诊断交接口径；配合命题绑定正式建置（issue #12）与报告组装持久化；正式身份/两库隔离联调时复核 `AUDIT_READ` 真实授予来源与撤权。
-4. **丁（王贵晨）**：① PR #20/#21/#23 与 **PR #28（`RelationFinalizeCheck` 定稿前结构完整性校验 FR-F7-08，+44 条）已复核合并**（`8b91811`），relation-render **241 条全绿**、root 461；T08 接线口径已确认（显示号=草稿 seq 1 起、混排命题在前/子关系按 relationId 字典序、Entries 传持久化 expression；平台接入归 v1.17）；② **请修复 PR #25**（`CrossVersionRelations.validate()` 对已存合法关系重跑 `validateCreate` 把后续 I 组约束回施给旧 S(a1,a3)，区分新建候选/历史结构校验，补「先 S 后 I → 跨版比对」正向与非法结构反向回归），修复后甲复核合并；③ `relation-render/` 归你独占：继续 F8 图示渲染与 SVG/PNG/PDF/CSV/JSON 导出，按 issue #12 与丙确认影响度排名来源、历史仅表达式语法范围。
+1. **甲（何亚伦）**：platform v1.14/v1.15/v1.16 经丙复核通过（评论 7909253591 / 7910205997 / 7910920794）已登记；**platform v1.17 已推 main（FR-F7-08 / 设计 §3.5.2：T08 定稿接入 `RelationFinalizeCheck` 与提交集合摘要；NC-77~81 共 81 条，platform 139、root 469 全绿），待丙复核**。下一步：等丙复核 v1.17 并按其意见修订；随后 PostgreSQL 迁移（两库独立实例与迁移目录）、四域端到端联调与 F7 平台接线；PR #27（乙 input v1.4）待丁签收后合并，PR #25（丁 F7）待修复后复核。另：发起「契约冻结清单」（四域各填本域行 → 互对 → 打 `contract-v2` tag），见同名小节。
+2. **乙（徐凡）**：`input/` 已签收归你独占；PR #4/#10/#13 已合并（input 37 条全绿）；relation-render 契约 NC-R-11 澄清已按你在 issue #14 的签收合并（PR #20 `9487dfd`）。下一步：将输入域 HTTP 路由/认证/幂等接入平台内核（对接平台 T01 生成的 `PENDING_CUT` 工作项与 `POST /works/{w}/assignments`），补指南/文书导入与切分剩余能力。平台 v1.15 已按可选 `deadlineAt`（UTC ISO-8601，平台 Task 配置解析）落地临近截止提醒（P-07）；乙已提 **PR #27（input v1.4，10 文件同步 `deadlineAt` schema/rules/README/测试）**，甲已核对与平台一致，待丁签收后合并（非阻断建议：schema 正则小数位 1–6 与平台 `Instant.parse` 支持至 9 位可对齐）。另：填「契约冻结清单」input 行（2026-12-22 前）。
+3. **丙（修源）**：① platform v1.14/v1.15/v1.16 复核通过（评论 7909253591 / 7910205997 / 7910920794）已由甲登记；**请复核 platform v1.17（FR-F7-08 / 设计 §3.5.2：finalize 请求 `{confirm:true, submissionDigest}` 与 `relationSubmissionDigest`；权威关系集=当前唯一有效关系裁定者在活跃 pRev 上的关系定稿草稿（operation=ADJUDICATE_RELATION；缺失/为空→零关系仍须确认，多份→409）；显示号=持久化 seq 1 起、混排顺序、Entries 传已持久化 expression；`RelationFinalizeCheck` FN-03~08 → 422 VALIDATION_FAILED 逐项定位零副作用；响应 relationCount/manualConfirmationRequired/warnings、FINALIZE 审计；NC-77~81 共 81 条，platform 139、root 469 全绿）**；② 下一步：配合平台 F7 接线确认可比列表与 `NotComparable` 诊断交接口径；配合命题绑定正式建置（issue #12）与报告组装持久化；正式身份/两库隔离联调时复核 `AUDIT_READ` 真实授予来源与撤权。另：填「契约冻结清单」proposition 行（2026-12-22 前）。
+4. **丁（王贵晨）**：① PR #20/#21/#23 与 **PR #28（`RelationFinalizeCheck` 定稿前结构完整性校验 FR-F7-08，+44 条）已复核合并**（`8b91811`），relation-render **241 条全绿**、root 461；T08 接线口径已确认（显示号=草稿 seq 1 起、混排命题在前/子关系按 relationId 字典序、Entries 传持久化 expression；平台接入归 v1.17）；② **请修复 PR #25**（`CrossVersionRelations.validate()` 对已存合法关系重跑 `validateCreate` 把后续 I 组约束回施给旧 S(a1,a3)，区分新建候选/历史结构校验，补「先 S 后 I → 跨版比对」正向与非法结构反向回归），修复后甲复核合并；③ `relation-render/` 归你独占：继续 F8 图示渲染与 SVG/PNG/PDF/CSV/JSON 导出，按 issue #12 与丙确认影响度排名来源、历史仅表达式语法范围。另：填「契约冻结清单」relation-render 行（2026-12-22 前）。
 
 ## 顺序（硬依赖，不许颠倒）
 
