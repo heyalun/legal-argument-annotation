@@ -37,6 +37,13 @@ public final class RelationNormalizer {
     };
   }
 
+  /** 平台持久化的 J/I 顺序。与下方仅用于展示的混排保序策略分开。 */
+  static Comparator<Operand> storedOrder(Map<String, Integer> numbers) {
+    return Comparator.comparing(Operand::kind)
+        .thenComparingInt(op -> op.kind() == OperandKind.PROPOSITION ? numbers.get(op.id()) : 0)
+        .thenComparing(op -> op.kind() == OperandKind.RELATION ? op.id() : "");
+  }
+
   /** 只在本次调用的文书和冻结版本内解析引用。 */
   private static final class Projection {
     private final Map<String, Integer> numbers = new HashMap<>();
@@ -57,7 +64,7 @@ public final class RelationNormalizer {
       // 暂定展示顺序：混排和纯关系组沿用位次，命题显示号并列时稳定保序。
       if ((relation.kind() == RelationKind.J || relation.kind() == RelationKind.I)
           && operands.stream().allMatch(op -> op.kind() == OperandKind.PROPOSITION)) {
-        operands.sort(Comparator.comparingInt(op -> numbers.get(op.id())));
+        operands.sort(storedOrder(numbers));
         for (int i = 0; i < operands.size(); i++) {
           Operand op = operands.get(i);
           operands.set(i, new Operand(op.role(), op.kind(), op.id(), i + 1));

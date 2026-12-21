@@ -95,6 +95,11 @@ public final class RelationValidator {
 
   /** 三色 DFS。灰色节点在当前路径上，黑色节点已按内层优先顺序输出。 */
   static Result traverse(Map<String, Relation> graph, List<Relation> order) {
+    return traverse(graph, order, null);
+  }
+
+  // 定稿时收集各分量回边。新增校验仍在首个环停止。
+  static Result traverse(Map<String, Relation> graph, List<Relation> order, List<Rejected> cycles) {
     record Frame(Relation relation, Iterator<Operand> remaining) {
       Frame(Relation relation) {
         this(relation, relation.operands().iterator());
@@ -125,8 +130,11 @@ public final class RelationValidator {
           var path = new ArrayList<>(active);
           path.subList(0, path.indexOf(next.id())).clear();
           path.add(next.id());
-          return new Rejected(ErrorCode.VALIDATION_FAILED, "关系循环引用", current.id(), edge,
+          var cycle = new Rejected(ErrorCode.VALIDATION_FAILED, "关系循环引用", current.id(), edge,
               path, Set.of(), Set.of());
+          if (cycles == null) return cycle;
+          cycles.add(cycle);
+          continue;
         }
         stack.push(new Frame(next));
       }
@@ -154,9 +162,9 @@ public final class RelationValidator {
     return new Rejected(ErrorCode.VALIDATION_FAILED, message, id, null, List.of(), Set.of(), Set.of());
   }
 
-  private enum Category { SF, SM, GF, GM }
+  enum Category { SF, SM, GF, GM }
 
-  private static Category category(String code) {
+  static Category category(String code) {
     return switch (code) {
       case "SM", "SM-C" -> Category.SM;
       case "SF" -> Category.SF;
@@ -186,7 +194,7 @@ public final class RelationValidator {
 
   private record Endpoint(OperandKind kind, String id) {}
 
-  private static Rejected template(Relation r, Map<String, Category> types, Map<String, Relation> graph) {
+  static Rejected template(Relation r, Map<String, Category> types, Map<String, Relation> graph) {
     int count = r.operands().size();
     boolean members = group(r.kind());
     if (r.kind() == null || count < 2 || (!members && count != 2)) {
@@ -226,9 +234,9 @@ public final class RelationValidator {
   }
 
   // 仅在一次校验内为相同子结构分配同一个编号，避免共享子图反复展开。
-  private record Shape(RelationKind kind, List<Endpoint> endpoints) {}
+  record Shape(RelationKind kind, List<Endpoint> endpoints) {}
 
-  private static Shape shape(Relation r, Map<String, Integer> numbers) {
+  static Shape shape(Relation r, Map<String, Integer> numbers) {
     var endpoints = new ArrayList<Endpoint>();
     for (Operand op : r.operands()) {
       String key = op.kind() == OperandKind.RELATION ? String.valueOf(numbers.get(op.id())) : op.id();
@@ -310,20 +318,25 @@ public final class RelationValidator {
       if (opposite != null && blank(candidate.exceptionReason())) {
         return conflict(opposite, "同向 S/A 冲突，要求二选一或提供面向裁定者的例外理由");
       }
-      Endpoint source = key.endpoints().getFirst();
-      Endpoint target = key.endpoints().getLast();
-      if (source.kind() == OperandKind.PROPOSITION && target.kind() == OperandKind.PROPOSITION) {
-        Category from = types.get(source.id());
-        Category to = types.get(target.id());
-        if (candidate.kind() == RelationKind.A && from != to) {
-          warnings.add(Warning.CROSS_TYPE_ATTACK);
-        }
-        if (candidate.kind() == RelationKind.S && from == Category.SM && !individual(to)) {
-          warnings.add(Warning.UNUSUAL_SUPPORT);
-        }
-      }
+      collectWarnings(candidate, key, types, warnings);
     }
     return assessDepth(order.stream().filter(r -> required.contains(r.id())).toList(), candidate, warnings);
+  }
+
+  static void collectWarnings(Relation candidate, Shape key, Map<String, Category> types,
+                              List<Warning> warnings) {
+    Endpoint source = key.endpoints().getFirst();
+    Endpoint target = key.endpoints().getLast();
+    if (source.kind() == OperandKind.PROPOSITION && target.kind() == OperandKind.PROPOSITION) {
+      Category from = types.get(source.id());
+      Category to = types.get(target.id());
+      if (candidate.kind() == RelationKind.A && from != to) {
+        warnings.add(Warning.CROSS_TYPE_ATTACK);
+      }
+      if (candidate.kind() == RelationKind.S && from == Category.SM && !individual(to)) {
+        warnings.add(Warning.UNUSUAL_SUPPORT);
+      }
+    }
   }
 
   /** 使用环检测产出的内层优先顺序。按最长路径计层，共享子关系只计算一次。 */
