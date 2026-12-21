@@ -242,6 +242,15 @@ public final class RelationValidator {
 
   /** candidate 尚未加入 existing。只在当前文书与版本内比较。 */
   public static Result validateCreate(Context context, Relation candidate) {
+    return validate(context, candidate, true);
+  }
+
+  /** 仅用于回读已保存关系。新增或替换候选必须走 validateCreate。 */
+  static Result validateStored(Context context, Relation stored) {
+    return validate(context, stored, false);
+  }
+
+  private static Result validate(Context context, Relation candidate, boolean writing) {
     Scope scope = context.scope();
     if (scope == null || blank(scope.documentId()) || blank(scope.pRev())
         || !scope.equals(candidate.scope()) || blank(candidate.id())) {
@@ -277,7 +286,7 @@ public final class RelationValidator {
     }
 
     // 只校验新关系直接引用的命题，不追溯改写内层，也不合并或裁定 I 组。
-    if (candidate.kind() != RelationKind.I) {
+    if (writing && candidate.kind() != RelationKind.I) {
       var oldMembers = new HashSet<String>();
       for (Relation group : graph.values()) {
         if (group.kind() != RelationKind.I || template(group, types, graph) != null) continue;

@@ -79,7 +79,7 @@ public final class CrossVersionRelations {
     // 已有结构的签名检查不含 F6 模板校验，未匹配端点也必须校验。
     for (Source row : v.rows()) {
       var others = graph.values().stream().filter(r -> r != row.relation()).toList();
-      if (validateCreate(new Context(v.scope(), v.propositions(), others), row.relation()) instanceof Rejected f) {
+      if (validateStored(new Context(v.scope(), v.propositions(), others), row.relation()) instanceof Rejected f) {
         failures.add(new Failure(v.id(), v.scope(), row, f.operand(), f.message()));
       }
     }
