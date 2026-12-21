@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "workId": "w_2026_001",
+    "caseNo": "(2023)苏0106民初18909号",
+    "pRev": "P-03",
+    "rRev": "R-01",
+    "finalId": "F-0001",
+    "gRev": "gRev-v1.2",
+    "dRev": "dRev-0001",
+    "exportReady": true,
+    "preview": false,
+    "generatedAt": "2026-12-18T08:40:00Z"
+  },
+  "view": "FULL",
+  "nodes": [
+    {"id": "p_0001", "kind": "PROPOSITION", "label": "p1", "typeCode": "GM-L", "displayNo": 1, "collapsed": false},
+    {"id": "p_0002", "kind": "PROPOSITION", "label": "p2", "typeCode": "GM-L", "displayNo": 2, "collapsed": false},
+    {"id": "rel_0001", "kind": "RELATION", "label": "S(p1, p2)", "relationKind": "S", "symbol": "●", "expression": "S(p1, p2)", "collapsed": false}
+  ],
+  "edges": [
+    {"id": "e_0001", "from": "p_0001", "to": "rel_0001", "role": "SOURCE", "ordinal": 1},
+    {"id": "e_0002", "from": "p_0002", "to": "rel_0001", "role": "TARGET", "ordinal": 2}
+  ],
+  "cycle": null,
+  "warnings": []
+}
