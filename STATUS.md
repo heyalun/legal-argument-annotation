@@ -259,7 +259,8 @@
   - 功能口径：`RenderInputProjection.project/projectFormal` 由权威快照（已定稿、gRev/dRev/pRev/rRev/finalId、原文顺序 `sourceOrder`、固定 `generatedAt`）投影 FULL 只读图示输入，区分结构边与绘图箭头、保留已存 expression 与嵌套来源、非命题隔离、环定位、`projectFormal` 未定稿/缺版本/有环拒绝；`ArgumentGraphLayout.layout` 确定性分层布局（根=无外向支持结论、同层按 sourceOrder、60/61 节点折叠边界、环高亮、预览半透明）。
   - 平台接线待办（后续 F8 导出/图示）：由平台提供权威快照、版本、定稿状态、原文顺序与固定生成时间，并在路由层执行鉴权与 G2；`RenderInput` 为纯领域模型，鉴权/HTTP/持久化不在本 PR 范围。
   - 协同确认项：PR #32 指出公共样例 `contracts/relation-render/samples/render-input.sample.json` 的 `e_0002` TARGET `ordinal=1` 与 `render-input.schema.json` 描述（S/A/M `SOURCE=1、TARGET=2`）不一致，生成端按 schema 采用 2，PR #32 仅在测试夹具修正——已登记遗留表，由丁修订关系域契约样例（语义不变）并请乙确认；`sourceOrder` 优先于 `displayNo` 与环警告标识按 `render-input.schema.json`/`layout-rules.json` 现有口径确认，无需改契约。
-- 待：丙复核 platform v1.17（含 issue #31 ②③ 整改）；丁修复 issue #31 ① / PR #25（PR #32 所提样例修订并入丁下次 relation-render 契约 PR 或单独 PR，乙确认）；PR #27（input v1.4）待丁签收后甲合并；四域端到端联调与 F7 平台接线、F8/F16 导出与平台接线。
+- **契约冻结清单汇总（#33 评论 7912311861）**：丙核对 proposition 行并回 7 条补充（评论 7911974730），丁贴 relation-render 候选清单并问 3 项（#2 评论 7911714748）；甲在 #33 发汇总版（并入丙 7 条 + 答复丁 3 项）。另在 PR #27 评论（7912313607）请丁作为 `contracts/input/` 签收人签收，并提醒乙在 12-22 前确认 input 行（按 v1.4）。
+- 待：丙复核 platform v1.17（含 issue #31 ②③ 整改）；丁修复 issue #31 ① / PR #25（PR #32 所提样例修订并入丁下次 relation-render 契约 PR 或单独 PR，乙确认）；PR #27（input v1.4）待丁签收后甲合并；四域确认契约冻结清单后打 `contract-v2` tag；四域端到端联调与 F7 平台接线、F8/F16 导出与平台接线。
 
 ## 协作规则（2026-12-21 简化；`contract-v2` tag 起契约只追加）
 
@@ -294,10 +295,12 @@
 
 | 域（owner） | 字段 | 枚举 | 错误码 | 门禁 / 路由 | 状态 |
 |---|---|---|---|---|---|
-| platform（甲） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 初稿已出，待确认 |
-| input（乙） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 初稿已出，待确认 |
-| proposition（丙） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 初稿已出，待确认 |
-| relation-render（丁） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 初稿已出，待确认 |
+| platform（甲） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 甲按 v1.17 自核，待丙复核 v1.17/#31 后定稿 |
+| input（乙） | 初稿在 issue #33（按 PR #27 v1.4） | 同左 | 同左 | 同左 | 待乙回复确认（截止 12-22 晚）；PR #27 待丁签收后合并 |
+| proposition（丙） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 丙已回 7 条补充（评论 7911974730），甲已全部并入汇总（评论 7912311861）；待丙确认最终清单 |
+| relation-render（丁） | 初稿在 issue #33 | 同左 | 同左 | 同左 | 丁已贴候选清单并问 3 项；甲已答复（评论 7912311861）；待丁修订公共样例 `e_0002` ordinal=2（乙确认）并确认最终清单 |
+
+**甲汇总（2026-12-21，issue #33 评论 7912311861）**：在初稿上并入丙 7 条（FZ-12/T06 digest/confirm 精确口径、FN 检查责任划分、Element 结构/flags/sourceRefs、pRev 状态与 MIG-01~05、差异交接口径含 `UNMATCHED_ELEMENT`/`UPSTREAM_CUT_TOO_LARGE`/配对顺序/presence、一致率报告公共字段与 Q-05、四条规划路由标注未实现）与丁 3 项答复（样例 `e_0002` 以 schema 为准由丁冻结前修、`sourceOrder` 优先 `displayNo`、环警告 `STRUCTURE_CYCLE` 为内部诊断不入 `errors.json`、#25/#31 为实现缺陷不阻塞冻结）。四域均回「确认」后甲打 `git tag contract-v2` 并推，本表改「已冻结」。
 
 **核对要点**：① 有没有该列没列的（别的域会依赖，却不在清单里）；② 有没有已经名实不符的（契约写 A、实现/别的域按 B 理解）；③ 跨域引用的名字是否都能在清单里找到。**截止 2026-12-22 晚**；**冻结前先合并 PR #27（input v1.4 `deadlineAt`）**，避免它落在冻结名单之外。
 
