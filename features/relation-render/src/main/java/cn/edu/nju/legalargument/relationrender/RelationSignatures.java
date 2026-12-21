@@ -77,12 +77,20 @@ public final class RelationSignatures {
       if (keys != null && (mapping == null || mapping.isEmpty())) {
         throw new Incomparable("缺少版本对齐依据", index, scope, sample, null);
       }
-      result.add(new Submission(index, scope, mapping).sign(draft));
+      result.add(new Submission(index, scope, mapping, Comparator.naturalOrder()).sign(draft));
     }
     return List.copyOf(result);
   }
 
-  private record Submission(int index, Scope scope, Map<String, String> mapping) {
+  static List<Signed> project(Context draft, Map<String, String> keys, Map<String, Integer> nos) {
+    Comparator<String> order = Comparator.comparing((String key) -> key.startsWith("R"))
+        .thenComparingInt(key -> key.startsWith("P") ? nos.get(key.substring(1)) : 0)
+        .thenComparing(Comparator.naturalOrder());
+    return new Submission(0, draft.scope(), keys, order).sign(draft);
+  }
+
+  private record Submission(int index, Scope scope, Map<String, String> mapping,
+                            Comparator<String> memberOrder) {
     List<Signed> sign(Context draft) {
       var props = new HashSet<String>();
       for (Proposition p : draft.propositions()) {
@@ -115,7 +123,7 @@ public final class RelationSignatures {
             values.add(propositionKey(props, r, op));
           }
         }
-        if (group(r.kind())) values.sort(Comparator.naturalOrder());
+        if (group(r.kind())) values.sort(memberOrder);
         signed.put(r.id(), new Signed(r, new Signature(r.kind().name(), values)));
       }
       return graph.keySet().stream().map(signed::get).toList();
