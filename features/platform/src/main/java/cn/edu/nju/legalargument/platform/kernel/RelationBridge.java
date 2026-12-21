@@ -66,6 +66,9 @@ public final class RelationBridge {
   /**
    * 权威关系集条目（v1.17）：按持久化 seq 升序装配；每条 Entry 携带关系结构与已持久化表达式原串
    * （含空串），结构复用 {@link RelationValidator.Relation} 的稳定 ID 与规范化操作数。
+   *
+   * <p>issue #31：已存关系的基准版本取持久化 {@link StoredRelation#pRev}，不以当前活跃 pRev 覆盖重解释；
+   * 与当前版本不一致或缺失时由结构校验以 FN-05 定位拒绝。
    */
   public static List<RelationFinalizeCheck.Entry> entries(
       List<StoredRelation> relations, String docId, String pRev) {
@@ -79,23 +82,67 @@ public final class RelationBridge {
     return out;
   }
 
+  /**
+   * 已存关系 → 校验关系（issue #31）：保留该条关系自身持久化的 pRev 作为作用域版本（仅文书取当前 scope），
+   * 使版本不一致/缺失在结构校验中可见并以 FN-05 拒绝；未知的关系类型或操作数角色/类型编码不得抛出
+   * 未映射异常（500），统一转换为 422 VALIDATION_FAILED 并按显示号与稳定关系 ID 定位。
+   */
   public static RelationValidator.Relation toValidatorRelation(
       StoredRelation stored, RelationValidator.Scope scope) {
+    RelationValidator.Scope storedScope =
+        new RelationValidator.Scope(scope.documentId(), stored.pRev);
     List<RelationValidator.Operand> ops = new ArrayList<>();
     for (StoredRelation.Operand o : stored.operands) {
       ops.add(
           new RelationValidator.Operand(
-              RelationValidator.Role.valueOf(o.role()),
-              RelationValidator.OperandKind.valueOf(o.kind()),
+              parseRole(stored, o),
+              parseOperandKind(stored, o),
               o.id(),
               o.ordinal()));
     }
     return new RelationValidator.Relation(
-        stored.relationId,
-        scope,
-        RelationValidator.RelationKind.valueOf(stored.kind),
-        ops,
-        stored.exceptionReason);
+        stored.relationId, storedScope, parseKind(stored), ops, stored.exceptionReason);
+  }
+
+  private static RelationValidator.RelationKind parseKind(StoredRelation stored) {
+    try {
+      return RelationValidator.RelationKind.valueOf(stored.kind);
+    } catch (IllegalArgumentException | NullPointerException e) {
+      throw corrupted(
+          stored, "关系类型编码未知：" + stored.kind + "（应为 S/A/J/M/I）");
+    }
+  }
+
+  private static RelationValidator.Role parseRole(
+      StoredRelation stored, StoredRelation.Operand o) {
+    try {
+      return RelationValidator.Role.valueOf(o.role());
+    } catch (IllegalArgumentException | NullPointerException e) {
+      throw corrupted(
+          stored, "操作数角色编码未知：" + o.role() + "（应为 SOURCE/TARGET/MEMBER）");
+    }
+  }
+
+  private static RelationValidator.OperandKind parseOperandKind(
+      StoredRelation stored, StoredRelation.Operand o) {
+    try {
+      return RelationValidator.OperandKind.valueOf(o.kind());
+    } catch (IllegalArgumentException | NullPointerException e) {
+      throw corrupted(
+          stored, "操作数类型编码未知：" + o.kind() + "（应为 PROPOSITION/RELATION）");
+    }
+  }
+
+  private static ApiException corrupted(StoredRelation stored, String reason) {
+    return new ApiException(
+        "VALIDATION_FAILED",
+        List.of(
+            new ErrorResponse.Detail(
+                "relations[" + stored.seq + "]",
+                stored.relationId,
+                "FN-04 " + reason,
+                null)),
+        "关系结构完整性校验未通过（FR-F7-08）：已存关系条目无法解析");
   }
 
   private static List<StoredRelation> ordered(List<StoredRelation> relations) {

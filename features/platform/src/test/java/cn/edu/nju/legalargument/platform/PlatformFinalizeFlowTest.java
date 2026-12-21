@@ -498,4 +498,140 @@ class PlatformFinalizeFlowTest {
     assertEquals(before, store.snapshot(), "多份定稿草稿拒绝不得产生任何副作用");
     assertEquals("PENDING_RELATION_ADJUDICATION", store.work(multiWorkId).state);
   }
+
+  private static StoredRelation storedRelation(
+      String relationId,
+      String kind,
+      String pRev,
+      String sourceRole,
+      String sourceKind,
+      String targetRole,
+      String targetKind,
+      String expression) {
+    return new StoredRelation(
+        relationId,
+        kind,
+        pRev,
+        List.of(
+            new StoredRelation.Operand(sourceRole, sourceKind, "p1", 1),
+            new StoredRelation.Operand(targetRole, targetKind, "p2", 2)),
+        expression,
+        List.of(),
+        null,
+        null,
+        1);
+  }
+
+  private Draft adjudicatorDraft(String workId, String pRev) {
+    Draft adj = new Draft("d_adjud_rel", workId, "ra", "RELATION", "ADJUDICATE_RELATION");
+    adj.content = "seed";
+    adj.boundPRev = pRev;
+    store.putDraft(adj);
+    return adj;
+  }
+
+  /**
+   * 4）（issue #31 第 ② 项）：已存关系的基准 pRev 缺失或非当前活跃 pRev 不得被当前版本重解释——
+   * 以 FN-05 定位 422 VALIDATION_FAILED 且零副作用；同版修正后同键重试成功。
+   */
+  @Test
+  void storedRelationWithMissingOrWrongPRevIsRejectedByFN05WithZeroSideEffects() throws Exception {
+    String workId = publishWork("k-prev");
+    String pRev = toRelationAdjudication(workId, "k-prev");
+    Draft adj = adjudicatorDraft(workId, pRev);
+    String digest = relationDigest(workId, "ra");
+
+    for (String badPRev : new String[] {"P-HISTORICAL", null}) {
+      adj.relations.clear();
+      adj.relations.add(
+          storedRelation(
+              "R-01", "S", badPRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+      var before = store.snapshot();
+      int auditsBefore = store.auditEvents().size();
+
+      MvcResult blocked = finalize(workId, "k-prev-final", finalizeBody(digest));
+      assertEquals(422, blocked.getResponse().getStatus(), raw(blocked));
+      JsonNode body = json(blocked);
+      assertEquals("VALIDATION_FAILED", body.path("error").path("code").asText(), raw(blocked));
+      String details = body.path("error").path("details").toString();
+      assertTrue(details.contains("FN-05"), "details 应含 FN-05：" + details);
+      assertTrue(details.contains("R-01"), "details 应定位关系稳定 ID：" + details);
+      assertTrue(details.contains("relations[1]"), "details 应按显示号定位：" + details);
+      assertTrue(details.contains("冻结版本"), "details 应说明版本归属不符：" + details);
+      assertEquals(before, store.snapshot(), "基准版本异常被拒不得产生任何副作用");
+      WorkItem work = store.work(workId);
+      assertEquals("PENDING_RELATION_ADJUDICATION", work.state, "被拒后主状态保持待关系裁定");
+      assertNull(work.rRev, "被拒不得签发 rRev");
+      assertFalse(
+          store.transitions().stream().anyMatch(t -> t.transitionId().equals("T08")),
+          "被拒不得写 T08 迁移");
+      assertEquals(auditsBefore, store.auditEvents().size(), "被拒不得写审计");
+    }
+
+    // 同版正向：改为当前活跃 pRev 后，同一幂等键重试成功
+    adj.relations.clear();
+    adj.relations.add(
+        storedRelation(
+            "R-01", "S", pRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    MvcResult finalized = finalize(workId, "k-prev-final", finalizeBody(digest));
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    assertEquals("FINALIZED", store.work(workId).state);
+    assertEquals("R-01", store.work(workId).rRev);
+    assertEquals(1, json(finalized).path("relationCount").asInt(), raw(finalized));
+  }
+
+  /**
+   * 5）（issue #31 第 ③ 项）：已存未知关系类型 / 操作数角色 / 操作数类型编码不得跳过错误外壳返回 500，
+   * 应经现有 422 VALIDATION_FAILED（FN-04 定位显示号、关系 ID 与未知编码）拒绝且零副作用。
+   */
+  @Test
+  void unknownStoredEncodingsAreRejectedAsStructured422InsteadOf500() throws Exception {
+    String workId = publishWork("k-code");
+    String pRev = toRelationAdjudication(workId, "k-code");
+    Draft adj = adjudicatorDraft(workId, pRev);
+    String digest = relationDigest(workId, "ra");
+
+    List<StoredRelation> corrupted =
+        List.of(
+            storedRelation(
+                "R-01", "UNKNOWN", pRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"),
+            storedRelation(
+                "R-01", "S", pRev, "OWNER", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"),
+            storedRelation(
+                "R-01", "S", pRev, "SOURCE", "ENTITY", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    List<String> codes = List.of("UNKNOWN", "OWNER", "ENTITY");
+
+    for (int i = 0; i < corrupted.size(); i++) {
+      adj.relations.clear();
+      adj.relations.add(corrupted.get(i));
+      var before = store.snapshot();
+      int auditsBefore = store.auditEvents().size();
+
+      MvcResult blocked = finalize(workId, "k-code-final", finalizeBody(digest));
+      assertEquals(422, blocked.getResponse().getStatus(), raw(blocked));
+      JsonNode body = json(blocked);
+      assertEquals("VALIDATION_FAILED", body.path("error").path("code").asText(), raw(blocked));
+      String details = body.path("error").path("details").toString();
+      assertTrue(details.contains("FN-04"), "details 应含 FN-04：" + details);
+      assertTrue(details.contains("R-01"), "details 应定位关系稳定 ID：" + details);
+      assertTrue(details.contains("relations[1]"), "details 应按显示号定位：" + details);
+      assertTrue(details.contains(codes.get(i)), "details 应带未知编码 " + codes.get(i) + "：" + details);
+      assertEquals(before, store.snapshot(), "损坏编码被拒不得产生任何副作用");
+      assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+      assertFalse(
+          store.transitions().stream().anyMatch(t -> t.transitionId().equals("T08")),
+          "被拒不得写 T08 迁移");
+      assertEquals(auditsBefore, store.auditEvents().size(), "被拒不得写审计");
+    }
+
+    // 修正为合法编码后同一幂等键重试成功
+    adj.relations.clear();
+    adj.relations.add(
+        storedRelation(
+            "R-01", "S", pRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    MvcResult finalized = finalize(workId, "k-code-final", finalizeBody(digest));
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    assertEquals("FINALIZED", store.work(workId).state);
+    assertEquals(1, json(finalized).path("relationCount").asInt(), raw(finalized));
+  }
 }
