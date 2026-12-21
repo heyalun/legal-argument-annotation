@@ -41,4 +41,4 @@ echo "[3/3] 启动服务：$URL   （按 Ctrl+C 停止）"
   elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
   fi
 ) &
-exec java -jar "$JAR"
+exec java -jar "$JAR" --server.port=8080

@@ -64,7 +64,7 @@ jobs:
           bash mvnw -B -DskipTests package -Pwith-frontend
       - name: 启动 jar 并验证首页与健康检查
         run: |
-          java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar > /tmp/app.log 2>&1 &
+          java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar --server.port=8080 > /tmp/app.log 2>&1 &
           APP_PID=$!
           trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 40); do
