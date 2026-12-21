@@ -14,7 +14,7 @@
 - `PropositionDomainPositiveTest`：补充冻结成功与重放、草稿重排与个人提交隔离、首份提交可起草、回退后新 pRev、命题匹配及关系差异的正向验收。
 - `FreezeDigestValidationTest`（PR #6）：冻结请求缺失 / null / 空串 / 空白 `submissionDigest` → 422 `INVALID_OPERAND`（details 定位 `submissionDigest`）、无副作用，且同一幂等键可用修正请求成功冻结。
 
-当前 proposition 共 47 条测试全绿（14 契约 + 7 正向 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试 + 5 报告组装/计数 + 4 平台冻结联调）。
+当前 proposition 共 49 条测试全绿（14 契约 + 9 正向/对齐校验 + 8 一致率算例 + 4 冻结摘要参数化 + 3 关系配对算例 + 2 多方存在性测试 + 5 报告组装/计数 + 4 平台冻结联调）。
 
 ## 领域服务边界
 
@@ -26,6 +26,14 @@
 | `ConsistencyCalculator` / `ConsistencySettings` | Q-05 一致率纯计算与独立教学权重配置，保留原配置权重。 |
 
 `PropositionDomainTestDriver` 连接上述真实领域服务，按 `platform/errors.json` 将领域错误映射成契约响应并用完整存储快照检查副作用。它是测试适配器，未在生产 HTTP 路由中注册。正式端到端空壳需由甲接入平台命令调用这些领域服务，并统一平台事务、认证、回执与 PostgreSQL 持久化；有效提交人数归集、AUTO/MANUAL 轮次推进由平台域负责，关系签名解析由丁接入。
+
+## F7 关系公共键与跨版对齐（Issue #12）
+
+正式关系轮的多份提交使用平台核验的同一 workId / pRev，直接以同一冻结快照中的命题稳定 ID 作为公共键，旧 pRev 的提交不能混入新轮。教学等需要跨版本对齐时，平台先核验文书字符轴、题目范围和指南版本，丙域执行 `PropositionComparison.compare`，保留 Match 原要素、overlap、差异标签和未匹配项。
+
+`Result.relationAlignment()` 直接从该结果生成 `RelationAlignment`：leftKeys、rightKeys 分别由各自 elementId 映射到参考（左）侧稳定 ID；commonDisplayNos 提供该公共键在参考侧的显示号。仅为两侧均是合法命题的已匹配对生成键，按比较结果保留一对一关系及来源；未配对、非命题对应项不生成键。同一侧重复/空 ID 拒绝，两个不同版本的同名 ID 不自动对齐。返回映射不可修改，使用范围限于该次比对。丁域按公共键、共同显示顺序及内层结构归一 J/I，S/A/M 保留角色，不能依赖个人序号或 R 编号。
+
+合法关系若存在未对齐端点（含子关系中的依赖），丁域保留原关系与上游原因，平台只将成功归一的可比关系传给 `assembleFromComparisons`，不可比明细按 `NotComparable` 汇总一次排除。表达式本身无法解析、引用无效时仍按 NC-P-11 / FR-F7-04 阻断比较，不能静默过滤。历史仅表达式的记录须得到其原冻结版本对应的稳定 ID 映射才能可靠解析，具体导入范围与词法由平台/丁域按契约确认。
 
 ## 一致率报告组装
 

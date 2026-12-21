@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -227,6 +228,59 @@ class PropositionDomainPositiveTest {
     assertTrue(result.unmatchedRight().isEmpty());
     assertFalse(result.blocked());
     assertTrue(result.matches().get(0).differences().contains("BOUNDARY_MISMATCH"));
+  }
+
+  @Test
+  void relationAlignmentUsesOnlyPairedPropositionsAndReferenceIds() {
+    String text = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥一二";
+    var left = List.of(element("ref-a", 1, 0, 4, "SF", text),
+        element("ref-b", 2, 4, 8, "SF", text),
+        element("ref-c", 3, 8, 12, "IS", text),
+        element("ref-d", 4, 12, 16, "SF", text),
+        element("ref-e", 5, 16, 20, "SF", text));
+    var right = List.of(element("answer-a", 3, 0, 4, "GM-L", text),
+        element("ref-a", 1, 4, 8, "SF", text),
+        element("answer-c", 2, 8, 12, "SF", text),
+        element("answer-e", 5, 16, 20, "SF", text),
+        element("answer-extra", 6, 20, 24, "SF", text));
+    var comparison = new PropositionComparison();
+    var parameters = PropositionComparison.Parameters.defaults();
+    var cuts = List.of(new TextInterval(0, text.length()));
+    var result = comparison.compare(left, right, cuts, parameters);
+    var alignment = result.relationAlignment();
+
+    assertEquals(Map.of("ref-a", "ref-a", "ref-b", "ref-b", "ref-e", "ref-e"),
+        alignment.leftKeys());
+    assertEquals(Map.of("answer-a", "ref-a", "ref-a", "ref-b", "answer-e", "ref-e"),
+        alignment.rightKeys());
+    assertEquals(Map.of("ref-a", 1, "ref-b", 2, "ref-e", 5), alignment.commonDisplayNos());
+    assertFalse(alignment.leftKeys().containsKey("ref-d"));
+    assertFalse(alignment.rightKeys().containsKey("answer-extra"));
+    assertFalse(alignment.rightKeys().containsKey("answer-c"), "非命题对应项不得作为关系键");
+    var reversedLeft = new java.util.ArrayList<>(left);
+    var reversedRight = new java.util.ArrayList<>(right);
+    java.util.Collections.reverse(reversedLeft);
+    java.util.Collections.reverse(reversedRight);
+    assertEquals(alignment,
+        comparison.compare(reversedLeft, reversedRight, cuts, parameters).relationAlignment());
+    org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+        () -> alignment.rightKeys().put("answer-extra", "ref-d"));
+  }
+
+  @Test
+  void relationAlignmentRejectsAmbiguousIdsWithinEitherVersion() {
+    String text = "甲乙丙丁";
+    var first = element("duplicate", 1, 0, 2, "SF", text);
+    var second = element("duplicate", 2, 2, 4, "SF", text);
+    var answer = element("answer", 1, 0, 2, "SF", text);
+    var comparison = new PropositionComparison();
+    var parameters = PropositionComparison.Parameters.defaults();
+    var result = comparison.compare(List.of(first, second), List.of(answer), List.of(), parameters);
+    assertEquals("INVALID_OPERAND", org.junit.jupiter.api.Assertions.assertThrows(
+        PropositionViolation.class, result::relationAlignment).code());
+    var otherSide = comparison.compare(List.of(answer), List.of(first, second), List.of(), parameters);
+    assertEquals("INVALID_OPERAND", org.junit.jupiter.api.Assertions.assertThrows(
+        PropositionViolation.class, otherSide::relationAlignment).code());
   }
 
   @Test
