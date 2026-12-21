@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.16",
+  "contractVersion": "v1.17",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -2742,7 +2742,10 @@
           "Idempotency-Key",
           "If-Match"
         ],
-        "body": {}
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
       },
       "expect": {
         "httpStatus": 200,
@@ -2753,7 +2756,7 @@
         "persisted": true
       },
       "basis": "states.json subFlags（ADJUDICATION_DRAFT 与 PENDING_RECHECK 的 appliesToStates 均不含 FINALIZED）/ issue #15 意见 4：阶段转换时清除不属于新状态的子标记。",
-      "note": "定稿成功后响应 subFlags 为空且工作项内存 subFlags 为空；写 T08、rRev=R-01。",
+      "note": "定稿成功后响应 subFlags 为空且工作项内存 subFlags 为空；写 T08、rRev=R-01。v1.17：请求体补 confirm=true 与 relationSubmissionDigest（{{currentRelation}} 由夹具替换为当前 relationSubmissionDigest），无权威关系定稿草稿 → 零关系（manualConfirmationRequired=true，仍须确认）。",
       "sources": [
         "states.json subFlags",
         "states.json T08",
@@ -3427,6 +3430,275 @@
         "FR-F16-04",
         "SR-F16-05",
         "issue #24"
+      ]
+    },
+    {
+      "id": "NC-77",
+      "kind": "NEGATIVE",
+      "title": "定稿请求省略提交集合摘要（仅 confirm=true）",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "INVALID_OPERAND",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "submissionDigest"
+        ]
+      },
+      "basis": "states.json T08 / 设计 §3.5.2 / FR-F7-08：定稿确认请求须携带提交集合摘要；v1.17 起必填非空，平台不得以服务端当前摘要补默认值。",
+      "note": "省略 submissionDigest → 422 INVALID_OPERAND，details 定位 submissionDigest；不置 FINALIZED、不写 rRev/T08/审计/回执/通知。",
+      "sources": [
+        "states.json T08",
+        "设计 V5.0 §3.5.2",
+        "FR-F7-08",
+        "INV-21"
+      ]
+    },
+    {
+      "id": "NC-78",
+      "kind": "NEGATIVE",
+      "title": "定稿请求携带非空但与当前集合不一致的提交集合摘要",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "stale-digest"
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "BASE_CHANGED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "submissionDigest"
+        ]
+      },
+      "basis": "设计 §3.5.2 / states.json T08：提交集合变化后原摘要失效，须重新核对提交集合后再定稿（与冻结 FZ-10 同口径）。",
+      "note": "非空但与当前 relationSubmissionDigest 不一致 → 409 BASE_CHANGED，零副作用。",
+      "sources": [
+        "设计 V5.0 §3.5.2",
+        "states.json T08",
+        "INV-21"
+      ]
+    },
+    {
+      "id": "NC-79",
+      "kind": "NEGATIVE",
+      "title": "定稿请求未显式二次确认（confirm=false）",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": false,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "confirm"
+        ]
+      },
+      "basis": "states.json T08 / FR-F7-09 / FR-F15-11：定稿须人工确认（零关系亦须确认）；v1.17 要求显式 confirm=true（缺失/null/false/非布尔均视为未确认，与冻结 FZ-11 同口径）。",
+      "note": "携带有效摘要但 confirm=false → 422 VALIDATION_FAILED，details 定位 confirm，零副作用。",
+      "sources": [
+        "states.json T08",
+        "FR-F7-09",
+        "INV-21"
+      ]
+    },
+    {
+      "id": "NC-80",
+      "kind": "FINALIZE_STRUCTURE",
+      "title": "定稿前结构完整性校验未通过：权威关系集存在指向未冻结命题的悬空操作数",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "adjudicatorRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p_missing"
+              }
+            ],
+            "expression": "S(p1, p_missing)"
+          }
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "FN-05",
+          "R-01",
+          "relations[1]",
+          "p_missing"
+        ]
+      },
+      "basis": "states.json T08 / FR-F7-08：定稿前须通过 RelationFinalizeCheck；断开的端点/未冻结命题属 FN-05，统一映射 422 VALIDATION_FAILED 并定位。",
+      "note": "权威关系集（当前有效关系裁定者的关系定稿草稿）中 R-01 的 TARGET p_missing 不在当前 ACTIVE 冻结快照 → 422 VALIDATION_FAILED，details 定位 relations[1]/R-01/FN-05/p_missing；同时 FN-06 报告结构无效无法核对原串。不签发 rRev/finalId、不写 T08/审计/回执/通知。",
+      "sources": [
+        "states.json T08",
+        "FR-F7-08",
+        "relation-render RelationFinalizeCheck",
+        "INV-21"
+      ]
+    },
+    {
+      "id": "NC-81",
+      "kind": "FINALIZE_RELATION",
+      "title": "定稿成功：权威关系集通过结构完整性校验，写 rRev、T08 与 FINALIZE 审计",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "adjudicatorRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p2"
+              }
+            ],
+            "expression": "S(p1, p2)"
+          },
+          {
+            "relationId": "R-02",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p3"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              }
+            ],
+            "expression": "S(p3, p1)"
+          }
+        ]
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 200,
+        "stateAfter": "FINALIZED",
+        "rRev": "R-01",
+        "transition": "T08",
+        "audit": "FINALIZE_RELATION",
+        "auditCategory": "FINALIZE",
+        "subFlags": [],
+        "relationCount": 2,
+        "manualConfirmationRequired": false,
+        "warnings": 0,
+        "persisted": true
+      },
+      "basis": "states.json T08（v1.17）/ FR-F7-08 / FR-F7-09：权威关系集（裁定者关系定稿草稿，显示号=seq 1 起）通过 RelationFinalizeCheck，且 confirm=true 与摘要一致 → 冻结 rRev 并置 FINALIZED。",
+      "note": "与 NC-77~80 配对正向：两条合法关系 S(p1, p2)、S(p3, p1) 结构通过且无告警，写 T08 迁移与 FINALIZE 审计（category=FINALIZE），FINALIZED 清除子标记；同键重放不再执行。",
+      "sources": [
+        "states.json T08",
+        "FR-F7-08",
+        "设计 V5.0 §3.5.2",
+        "INV-21"
       ]
     }
   ]

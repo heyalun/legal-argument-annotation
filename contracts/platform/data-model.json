@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.16",
+  "contractVersion": "v1.17",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-21",
@@ -79,7 +79,7 @@
       "name": "Task / WorkItem",
       "key": "taskId / workId",
       "ownerDomain": "platform",
-      "fieldsSummary": "任务存任务配置、文书清单、dRev/gRev 绑定、状态与发布指针；工作项存任务(taskId)、文书(docId)、dRev、gRev、状态修订、活跃 pRev 和定稿指针（v1.9：T01 发布时持久化 taskId/docId 外键，不以 workId 解析）；UQ(taskId, docId)；同工作项复合 FK 限制指针",
+      "fieldsSummary": "任务存任务配置、文书清单、dRev/gRev 绑定、状态与发布指针；工作项存任务(taskId)、文书(docId)、dRev、gRev、状态修订、活跃 pRev 和定稿指针（v1.9：T01 发布时持久化 taskId/docId 外键，不以 workId 解析）；UQ(taskId, docId)；同工作项复合 FK 限制指针；v1.17：定稿提交集合摘要 relationSubmissionDigest 由工作项、活跃 pRev、当前有效关系标注员中的已提交者与 relationSubmissionDrafts 确定性派生（不落库），定稿请求须携带一致摘要（设计 §3.5.2）",
       "sources": [
         "设计表 6-2"
       ]
@@ -115,7 +115,7 @@
       "name": "RelationDraft / DraftChange",
       "key": "draftId / (draftId, seq)",
       "ownerDomain": "relation-render",
-      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）；v1.11：草稿持久化关系内容 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）与图示修订字段 graphRevision / graphDirty（新增关系成功 graphRevision+1 且 graphDirty=true，P-01）；仅所有者可经 GET /works/{w}/drafts/{d} 回读",
+      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）；v1.11：草稿持久化关系内容 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）与图示修订字段 graphRevision / graphDirty（新增关系成功 graphRevision+1 且 graphDirty=true，P-01）；仅所有者可经 GET /works/{w}/drafts/{d} 回读；v1.17：当前唯一有效关系裁定者所有、operation=ADJUDICATE_RELATION、boundPRev=activePRev 的 RELATION 草稿为 T08 权威关系草稿，其 relations[] 按持久化 seq（1 起）作为显示号进入 RelationFinalizeCheck（缺失或为空视为零关系；同裁定者同 pRev 多于一份 → 409 STAGE_CLOSED）",
       "sources": [
         "设计表 6-2",
         "设计 §6.1.2"
@@ -156,7 +156,7 @@
       "name": "Submission / Decision / FinalSnapshot",
       "key": "submissionId / decisionId / finalId",
       "ownerDomain": "proposition（裁定与 pRev）/ relation-render（rRev 与 FinalSnapshot）",
-      "fieldsSummary": "提交引用本人轮次和个人快照；裁定保存差异、依据、处理人与源提交；finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链",
+      "fieldsSummary": "提交引用本人轮次和个人快照；裁定保存差异、依据、处理人与源提交；finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链；v1.17：T08 成功前以 RelationFinalizeCheck 校验权威关系集（FR-F7-08），通过后同事务写 rRev 与 FINALIZE 强制审计（含权威关系条数与零关系人工确认），零关系定稿须显式 confirm=true",
       "sources": [
         "设计表 6-2"
       ]
@@ -326,8 +326,7 @@
       "id": "INV-15",
       "ownerDomain": "platform",
       "text": "（v1.10）发布后任务可见性由创建者与当前有效工作项分配派生（DRAFT 按草稿配置）；rounds 仅作发布配置快照，works[].currentAssignments 展示逐案现行人员；移出分配者立即失去工作项与任务可见性。权限/门禁读取不得创建空分配集合（被拒请求快照不变）。每轮兼任标记随当前配置保存，人员变更审计 before/after 记录真实前后值。已进入待命题裁定/待关系裁定后追加人员并补交只改集合/计数并置 PENDING_RECHECK，不得写 T05/T07 自环迁移。"
-    }
-,
+    },
     {
       "id": "INV-16",
       "ownerDomain": "platform",
@@ -352,6 +351,11 @@
       "id": "INV-20",
       "ownerDomain": "platform",
       "text": "（v1.16，issue #26 / issue #24 第 2 项 / FR-F16-06~07）① 站内通知 DEADLINE_APPROACHING 以原子去重键 (recipientId, taskId, kind=DEADLINE_APPROACHING) 保证每任务每接收人至多 1 条：并发本人查询也至多写入 1 条，不重复、无部分写入；TASK_ASSIGNED / STAGE_ADVANCED 仍按各次真实事件生成，不使用该固定键去重。② 审计列表、详情与 JSON/CSV 导出统一要求系统权限 AUDIT_READ（系统权限单列，不入七类业务角色，不因业务角色自动获得）；未认证 401、缺权限 403 SCOPE_DENIED 且零副作用；工作项历史清单的附带审计对未持该权限者仅返回本人操作事件（FR-F16-04、SR-F16-05、R-ROLE-05、V-08）。③ 单制品按数据域分别部署，启动自检拒绝加载跨侧数据库连接/凭据（ISO-02）；正式/教学域与各标注域互不导入、argument-core 不依赖数据库或 HTTP（ISO-05/06）。"
+    },
+    {
+      "id": "INV-21",
+      "ownerDomain": "platform",
+      "text": "（v1.17，FR-F7-08 / 设计 §3.5.2）T08 定稿前：① 请求须显式 confirm=true 并携带与当前一致的 relationSubmissionDigest（缺失/非法摘要 422 INVALID_OPERAND、摘要过期 409 BASE_CHANGED、未确认 422 VALIDATION_FAILED），被拒零副作用；② 权威关系集 = 当前活跃 pRev 上当前唯一有效关系裁定者的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）的 relations[]，缺失或为空 → 零关系（manualConfirmationRequired=true，仍须确认），多于一份 → 409 STAGE_CLOSED；③ 以当前 ACTIVE 冻结命题快照为权威命题集调用 RelationFinalizeCheck（显示号=持久化 seq、编号起点 1，混排命题按显示号在前、子关系按 relationId 字典序，Entries 传已持久化 expression），任一阻断 → 422 VALIDATION_FAILED 并逐项定位，不签发 rRev/finalId、不写迁移/审计/回执/通知；通过后同事务写 FINALIZED、rRev、T08、FINALIZE 审计与通知，响应附 relationCount / manualConfirmationRequired / warnings。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

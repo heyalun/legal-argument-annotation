@@ -865,12 +865,20 @@ class PlatformPersonnelFlowTest {
             "ra",
             "loop-finalize-2",
             store.work(workId).etag(),
-            "{}");
+            finalizeBody(workId, "ra"));
     assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
     assertEquals("FINALIZED", store.work(workId).state);
     assertTrue(
         store.work(workId).subFlags.isEmpty(),
         "v1.13：FINALIZED 应清除 ADJUDICATION_DRAFT / PENDING_RECHECK：" + store.work(workId).subFlags);
+  }
+
+  /** v1.17：定稿请求体——显式 confirm=true 与 GET /works/{w} 的 relationSubmissionDigest。 */
+  private String finalizeBody(String workId, String actor) throws Exception {
+    JsonNode view = getJson("/api/v1/annotation/works/" + workId, actor);
+    return "{\"confirm\":true,\"submissionDigest\":\""
+        + view.path("relationSubmissionDigest").asText()
+        + "\"}";
   }
 
   private long t05Count() {
@@ -1067,7 +1075,7 @@ class PlatformPersonnelFlowTest {
             "ra",
             "rr-finalize",
             store.work(workId).etag(),
-            "{}");
+            finalizeBody(workId, "ra"));
     assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
     assertEquals("FINALIZED", store.work(workId).state);
     assertTrue(

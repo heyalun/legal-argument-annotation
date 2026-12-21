@@ -43,7 +43,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * NC-59/60 角色被撤销后读取原工作项 → 404 NOT_VISIBLE（有效分配可见性，不泄露存在性）、
  * NC-61 裁定阶段同人补交 → 置 PENDING_RECHECK 且不重复计数/不写自环、NC-62 冻结清除命题轮子标记、
  * NC-63 定稿清除已结束子标记（FINALIZED subFlags 为空）、NC-64~69 归档/历史版本清单/审计导出、NC-70~73 v1.15 通知 kind 非法 422 / 发布 TASK_ASSIGNED / T03 STAGE_ADVANCED / UNARCHIVE_TASK 审计完整、
- * NC-74 未持 AUDIT_READ 导出审计 403 SCOPE_DENIED、NC-75 可见标注员历史清单附带审计仅本人事件、NC-76 持 AUDIT_READ 筛选审计列表返回全部匹配事件）。
+ * NC-74 未持 AUDIT_READ 导出审计 403 SCOPE_DENIED、NC-75 可见标注员历史清单附带审计仅本人事件、NC-76 持 AUDIT_READ 筛选审计列表返回全部匹配事件；
+ * v1.17：NC-77 定稿省略提交集合摘要 422 INVALID_OPERAND、NC-78 摘要过期 409 BASE_CHANGED、NC-79 未显式 confirm 422 VALIDATION_FAILED、
+ * NC-80 定稿前结构完整性校验未通过（悬空操作数 FN-05）422 VALIDATION_FAILED 定位且零副作用、NC-81 合法权威关系集定稿成功写 rRev/T08/FINALIZE 审计）。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -71,7 +73,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(76, cases.size(), "contracts/platform/negative-cases.json 应含 76 条用例（v1.16）");
+    assertEquals(81, cases.size(), "contracts/platform/negative-cases.json 应含 81 条用例（v1.17）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -101,6 +103,8 @@ class PlatformNegativeCasesTest {
       case "RELATION_ADD" -> assertRelationAdd(c, p, expect, status, body, raw);
       case "RECHECK_RESUBMIT" -> assertRecheckResubmit(c, p, expect, status, body, raw);
       case "FINALIZE_FLAGS" -> assertFinalizeFlags(p, expect, status, body, raw);
+      case "FINALIZE_STRUCTURE" -> assertFinalizeStructure(p, expect, status, body, raw);
+      case "FINALIZE_RELATION" -> assertFinalizeRelation(p, expect, status, body, raw);
       case "ARCHIVE_TASK" -> assertArchiveTask(c, p, expect, status, body, raw);
       case "NOTIFY_PUBLISH" -> assertNotifyPublish(c, p, expect, status, body, raw);
       case "NOTIFY_STAGE" -> assertNotifyStage(c, p, expect, status, body, raw);
@@ -258,6 +262,77 @@ class PlatformNegativeCasesTest {
         store.transitions().stream()
             .anyMatch(t -> t.transitionId().equals(transition) && "FINALIZED".equals(t.toState())),
         "应写入 " + transition + " 状态变更版本记录");
+    if (expect.has("manualConfirmationRequired")) {
+      assertEquals(
+          expect.path("manualConfirmationRequired").asBoolean(),
+          body.path("manualConfirmationRequired").asBoolean(),
+          "零关系定稿应标记 manualConfirmationRequired：" + raw);
+      assertEquals(0, body.path("relationCount").asInt(), "无权威关系定稿草稿时权威关系集为空：" + raw);
+      assertEquals(0, body.path("warnings").size(), "零关系无告警：" + raw);
+    }
+  }
+
+  /** NC-80（v1.17 / FR-F7-08）：权威关系集结构完整性校验未通过 → 422 VALIDATION_FAILED 逐项定位且零副作用。 */
+  private void assertFinalizeStructure(
+      ContractCaseSupport.Prepared p, JsonNode expect, int status, JsonNode body, String raw) {
+    assertNegative(null, p, expect, status, body, raw);
+    assertDetailsContain(expect, body, raw);
+    assertEquals(
+        expect.path("stateAfter").asText(),
+        store.work(p.workId()).state,
+        "结构校验失败不得改变主状态");
+    assertNull(store.work(p.workId()).rRev, "结构校验失败不得签发 rRev");
+  }
+
+  /** NC-81（v1.17 / FR-F7-08）：合法权威关系集通过结构校验并定稿（rRev、T08、FINALIZE 审计）。 */
+  private void assertFinalizeRelation(
+      ContractCaseSupport.Prepared p, JsonNode expect, int status, JsonNode body, String raw) {
+    assertEquals(expect.path("httpStatus").asInt(), status, raw);
+    assertEquals(expect.path("stateAfter").asText(), body.path("state").asText(), raw);
+    assertEquals(expect.path("rRev").asText(), body.path("rRev").asText(), raw);
+    assertEquals(expect.path("subFlags").size(), body.path("subFlags").size(), "定稿响应 subFlags 应为空：" + raw);
+    assertEquals(expect.path("relationCount").asInt(), body.path("relationCount").asInt(), "应回显权威关系条数：" + raw);
+    assertEquals(
+        expect.path("manualConfirmationRequired").asBoolean(),
+        body.path("manualConfirmationRequired").asBoolean(),
+        "非零关系定稿 manualConfirmationRequired 应为 false：" + raw);
+    assertEquals(expect.path("warnings").asInt(), body.path("warnings").size(), "应回显非阻断告警数量：" + raw);
+
+    var work = store.work(p.workId());
+    assertNotNull(work, "工作项应存在");
+    assertEquals(expect.path("stateAfter").asText(), work.state, "定稿后主状态应为 FINALIZED");
+    assertEquals(expect.path("rRev").asText(), work.rRev, "定稿应写入 rRev");
+    assertTrue(work.subFlags.isEmpty(), "FINALIZED 不得保留已结束轮次子标记：" + work.subFlags);
+    String transition = expect.path("transition").asText();
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(t -> t.transitionId().equals(transition) && "FINALIZED".equals(t.toState())),
+        "应写入 " + transition + " 状态变更版本记录");
+    String auditAction = expect.path("audit").asText();
+    String auditCategory = expect.path("auditCategory").asText("FINALIZE");
+    String relationCount = String.valueOf(expect.path("relationCount").asInt());
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    e.action().equals(auditAction)
+                        && e.objectId().equals(p.workId())
+                        && e.category().equals(auditCategory)
+                        && e.detail() != null
+                        && e.detail().contains("权威关系 " + relationCount + " 条")),
+        "应写入 FINALIZE 强制审计并记录权威关系条数：" + store.auditEvents());
+  }
+
+  private void assertDetailsContain(JsonNode expect, JsonNode body, String raw) {
+    if (!expect.has("detailsContain")) {
+      return;
+    }
+    String details = body.path("error").path("details").toString();
+    for (JsonNode token : expect.get("detailsContain")) {
+      assertTrue(
+          details.contains(token.asText()),
+          "错误 details 应包含「" + token.asText() + "」：" + details + " / " + raw);
+    }
   }
 
   /** NC-40：发布同键同摘要重放返回原成功回执，不重复生成工作项、T01 迁移或审计。 */
@@ -757,6 +832,8 @@ class PlatformNegativeCasesTest {
     if (expect.has("persisted") && !expect.get("persisted").asBoolean()) {
       assertEquals(p.before(), store.snapshot(), "被拒绝的请求不得产生任何持久化副作用");
     }
+
+    assertDetailsContain(expect, body, raw);
 
     if (expect.path("mustNotLeakExistence").asBoolean(false)) {
       assertFalse(

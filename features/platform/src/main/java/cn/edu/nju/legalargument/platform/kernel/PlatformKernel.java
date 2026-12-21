@@ -1021,4 +1021,42 @@ public class PlatformKernel {
         java.util.Set.of(),
         noIssueAcknowledged);
   }
+
+  // ---------- 关系定稿接线（v1.17 / FR-F7-08 / 设计 §3.5.2） ----------
+
+  /**
+   * 定稿提交集合摘要：按当前活跃 pRev 上事务中当前有效关系标注员的已提交集合与已归集提交草稿确定性计算；
+   * 提交或人员变化后摘要随之变化。客户端经 GET /works/{w} 的 relationSubmissionDigest 读取并在定稿时携带。
+   */
+  public String relationSubmissionDigest(WorkItem work) {
+    return RelationBridge.submissionDigest(store, work);
+  }
+
+  /**
+   * 权威关系草稿（v1.17）：当前唯一有效关系裁定者在本工作项当前活跃 pRev 上的关系定稿草稿
+   * （kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev；旧 pRev 草稿视为历史不参与）。
+   * 0 份 → 权威关系集为空集（零关系）；多于 1 份 → 由调用方按 409 STAGE_CLOSED 拒绝，不得任选其一。
+   */
+  public List<Draft> authoritativeRelationDrafts(WorkItem work) {
+    if (work == null || work.activePRev == null) {
+      return List.of();
+    }
+    Set<String> adjudicators = effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE);
+    if (adjudicators.size() != 1) {
+      return List.of();
+    }
+    String adjudicatorId = adjudicators.iterator().next();
+    List<Draft> out = new ArrayList<>();
+    for (Draft draft : store.drafts().values()) {
+      if ("RELATION".equals(draft.kind)
+          && work.id.equals(draft.workId)
+          && adjudicatorId.equals(draft.ownerId)
+          && "ADJUDICATE_RELATION".equals(draft.operation)
+          && work.activePRev.equals(draft.boundPRev)) {
+        out.add(draft);
+      }
+    }
+    out.sort(java.util.Comparator.comparing(d -> d.id));
+    return out;
+  }
 }

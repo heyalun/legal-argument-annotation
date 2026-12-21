@@ -66,6 +66,8 @@ public class PlatformReadController {
     body.put("requiredRelation", kernel.effectiveRequired(work, false));
     body.put("submittedRelation", kernel.effectiveSubmitted(work, false));
     body.put("submissionDigest", kernel.submissionDigest(work));
+    // v1.17（设计 §3.5.2 / FR-F7-08）：定稿提交集合摘要（随当前活跃 pRev 的有效关系提交与草稿变化）
+    body.put("relationSubmissionDigest", kernel.relationSubmissionDigest(work));
     body.put("pRevHistory", new ArrayList<>(work.pRevHistory));
     body.put("revision", work.revision);
     body.put("etag", work.etag());

@@ -9,6 +9,8 @@ import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
+import cn.edu.nju.legalargument.platform.kernel.RelationBridge;
+import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -178,6 +180,15 @@ final class ContractCaseSupport {
         // v1.12 夹具占位：模拟客户端先 GET /works/{w} 取得当前提交集合摘要后随冻结请求携带（FZ-10，必填非空）
         ObjectNode copy = ((ObjectNode) reqBody).deepCopy();
         copy.put("submissionDigest", PropositionBridge.submissionDigest(store.work(workId)));
+        reqBody = copy;
+      }
+      if (workId != null
+          && reqBody.isObject()
+          && reqBody.has("submissionDigest")
+          && "{{currentRelation}}".equals(reqBody.get("submissionDigest").asText())) {
+        // v1.17 夹具占位：模拟客户端先 GET /works/{w} 取得 relationSubmissionDigest 后随定稿请求携带
+        ObjectNode copy = ((ObjectNode) reqBody).deepCopy();
+        copy.put("submissionDigest", RelationBridge.submissionDigest(store, store.work(workId)));
         reqBody = copy;
       }
       try {
@@ -638,9 +649,72 @@ final class ContractCaseSupport {
       store.putTask(parent);
     }
     store.putWork(work);
+    seedAdjudicatorRelations(work, g, store);
     // v1.11：为种子工作项绑定默认命题工作区（T06 真实冻结与关系校验均需要当前冻结快照）
     PropositionTestSupport.attach(store, work);
     return work;
+  }
+
+  /**
+   * v1.17（FR-F7-08 / NC-80/81）：以 given.adjudicatorRelations 物化当前有效关系裁定者的关系定稿草稿
+   * （kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）；未给出即零关系。
+   */
+  private static void seedAdjudicatorRelations(WorkItem work, JsonNode g, PlatformStore store) {
+    JsonNode relations = g.path("adjudicatorRelations");
+    if (!relations.isArray()) {
+      return;
+    }
+    String owner =
+        g.hasNonNull("adjudicatorDraftOwner")
+            ? g.get("adjudicatorDraftOwner").asText()
+            : firstEffectiveAdjudicator(work, store);
+    String draftId =
+        g.hasNonNull("adjudicatorDraftId") ? g.get("adjudicatorDraftId").asText() : "d_adjud_rel";
+    Draft draft = new Draft(draftId, work.id, owner, "RELATION", "ADJUDICATE_RELATION");
+    draft.content = "seed";
+    draft.boundPRev = work.activePRev;
+    int seq = 0;
+    for (JsonNode r : relations) {
+      seq++;
+      String relationId =
+          r.hasNonNull("relationId") ? r.get("relationId").asText() : String.format("R-%02d", seq);
+      List<StoredRelation.Operand> ops = new ArrayList<>();
+      int ordinal = 0;
+      for (JsonNode op : r.path("operands")) {
+        ordinal++;
+        ops.add(
+            new StoredRelation.Operand(
+                op.path("role").asText(),
+                op.path("kind").asText(),
+                op.path("id").asText(),
+                ordinal));
+      }
+      String expression = r.hasNonNull("expression") ? r.get("expression").asText() : "";
+      draft.relations.add(
+          new StoredRelation(
+              relationId,
+              r.path("kind").asText(),
+              work.activePRev,
+              ops,
+              expression,
+              List.of(),
+              r.hasNonNull("exceptionReason") ? r.get("exceptionReason").asText() : null,
+              r.hasNonNull("confirmationReason") ? r.get("confirmationReason").asText() : null,
+              seq));
+    }
+    draft.graphRevision = draft.relations.size();
+    draft.graphDirty = !draft.relations.isEmpty();
+    store.putDraft(draft);
+  }
+
+  private static String firstEffectiveAdjudicator(WorkItem work, PlatformStore store) {
+    for (String id : work.assignedIds("RELATION_ADJUDICATOR")) {
+      Actor actor = store.findActor(id).orElse(null);
+      if (actor != null && actor.hasRole("RELATION_ADJUDICATOR")) {
+        return id;
+      }
+    }
+    return "u_rel_adj";
   }
 
   private static void ensureActor(PlatformStore store, String userId, String role) {

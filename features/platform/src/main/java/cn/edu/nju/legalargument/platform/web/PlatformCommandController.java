@@ -10,6 +10,7 @@ import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
+import cn.edu.nju.legalargument.platform.kernel.RelationBridge;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
@@ -19,6 +20,7 @@ import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import cn.edu.nju.legalargument.proposition.PropositionElement;
 import cn.edu.nju.legalargument.proposition.PropositionViolation;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
+import cn.edu.nju.legalargument.relationrender.RelationFinalizeCheck;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -158,7 +160,7 @@ public class PlatformCommandController {
     List<RelationValidator.Relation> existing = new ArrayList<>();
     Map<String, String> expressions = new LinkedHashMap<>();
     for (StoredRelation stored : draft.relations) {
-      existing.add(toValidatorRelation(stored, scope));
+      existing.add(RelationBridge.toValidatorRelation(stored, scope));
       expressions.put(stored.relationId, stored.expression);
     }
     String relationId =
@@ -587,25 +589,6 @@ public class PlatformCommandController {
         0, 0, 0, null, "", List.of(), List.of(), Set.of(), false, true, 0.0, Set.of(), true);
   }
 
-  private static RelationValidator.Relation toValidatorRelation(
-      StoredRelation stored, RelationValidator.Scope scope) {
-    List<RelationValidator.Operand> ops = new ArrayList<>();
-    for (StoredRelation.Operand o : stored.operands) {
-      ops.add(
-          new RelationValidator.Operand(
-              RelationValidator.Role.valueOf(o.role()),
-              RelationValidator.OperandKind.valueOf(o.kind()),
-              o.id(),
-              o.ordinal()));
-    }
-    return new RelationValidator.Relation(
-        stored.relationId,
-        scope,
-        RelationValidator.RelationKind.valueOf(stored.kind),
-        ops,
-        stored.exceptionReason);
-  }
-
   /** 领域拒绝 → 平台错误码（INVALID_OPERAND / VALIDATION_FAILED）与操作数定位 details。 */
   private static ApiException relationRejected(RelationValidator.Rejected rejected) {
     List<ErrorResponse.Detail> details = new ArrayList<>();
@@ -884,7 +867,19 @@ public class PlatformCommandController {
     return new PropositionWorkspace.FreezePayload(confirmed, digest, reason, clauses);
   }
 
-  /** 确认关系定稿（T08）：全部关系提交 + 人工确认与复核后写 rRev 与 FinalSnapshot，关系集只读（L2）。 */
+  /**
+   * 确认关系定稿（T08，v1.17 接入 FR-F7-08 / 设计 §3.5.2）：全部关系提交 + 人工确认与复核后写 rRev 与
+   * FinalSnapshot，关系集只读（L2）。
+   *
+   * <p>请求体 {@code {confirm: true, submissionDigest}}：confirm/confirmed 须为显式布尔 true（零关系同样需要
+   * 人工确认）；submissionDigest 为 GET /works/{w} 的 relationSubmissionDigest（缺失/非字符串/空白 → 422
+   * INVALID_OPERAND；非空但不一致 → 409 BASE_CHANGED）。校验通过后以当前 ACTIVE 冻结命题快照与权威关系集
+   * （当前唯一有效关系裁定者在活跃 pRev 上的关系定稿草稿，kind=RELATION、operation=ADJUDICATE_RELATION、
+   * boundPRev=activePRev）调用 {@link RelationFinalizeCheck#check}；多于一份定稿草稿 → 409 STAGE_CLOSED；
+   * 缺失或为空视为零关系。阻断问题 → 422 VALIDATION_FAILED（details 逐项定位，FN-03~08 不新增错误码）；
+   * 通过后写 T08、rRev、强制审计（FINALIZE，含零关系人工确认口径）与站内通知，响应附 relationCount /
+   * manualConfirmationRequired / warnings（非阻断告警回显）。
+   */
   @PostMapping("/works/{workId}/finalize")
   public ResponseEntity<?> finalizeRelation(
       @PathVariable String workId,
@@ -933,6 +928,93 @@ public class PlatformCommandController {
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
 
+    // v1.17（FR-F7-08 / 设计 §3.5.2）：定稿须显式二次确认；零关系同样须确认后定稿
+    boolean confirmed = false;
+    if (payload != null && payload.isObject()) {
+      JsonNode confirmNode = payload.has("confirm") ? payload.get("confirm") : payload.get("confirmed");
+      confirmed = confirmNode != null && confirmNode.isBoolean() && confirmNode.asBoolean();
+    }
+    if (!confirmed) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "confirm", workId, "定稿须显式二次确认（confirm: true）", "true")),
+          "定稿须显式二次确认（confirm: true）");
+    }
+
+    // v1.17：提交集合摘要必填非空；缺失/null/非字符串/空串空白 → 422 INVALID_OPERAND（不补默认值），
+    // 非空但不一致 → 409 BASE_CHANGED（提交或人员变化后须重新核对）
+    String digest = null;
+    if (payload != null && payload.isObject() && payload.has("submissionDigest")) {
+      JsonNode digestNode = payload.get("submissionDigest");
+      if (digestNode != null && digestNode.isTextual()) {
+        digest = digestNode.asText();
+      }
+    }
+    if (digest == null || digest.isBlank()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "submissionDigest",
+                  workId,
+                  "定稿须携带非空的提交集合摘要（取自 GET /works/{w} 的 relationSubmissionDigest）",
+                  "非空字符串")),
+          "定稿须携带非空的提交集合摘要（submissionDigest）");
+    }
+    String currentDigest = kernel.relationSubmissionDigest(work);
+    if (!currentDigest.equals(digest)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "submissionDigest",
+                  workId,
+                  "提交集合摘要已变化（提交或人员变更），须重新核对提交集合后再定稿",
+                  "当前 relationSubmissionDigest")),
+          "提交集合摘要与当前集合不一致，须重新核对后定稿");
+    }
+
+    // v1.17（FR-F7-08）：以当前 ACTIVE 冻结命题快照为权威命题集，对权威关系集调用 RelationFinalizeCheck；
+    // 权威关系集 = 当前唯一有效关系裁定者在活跃 pRev 上的关系定稿草稿（缺失或为空 → 零关系）。
+    PropositionBinding binding = kernel.propositionBinding(workId);
+    requirePropositionBinding(work, binding, "关系定稿");
+    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    List<Draft> authoritativeDrafts = kernel.authoritativeRelationDrafts(work);
+    if (authoritativeDrafts.size() > 1) {
+      throw kernel.rejectStage(
+          work,
+          "唯一一份当前有效关系裁定者在活跃 pRev 上的关系定稿草稿（当前发现 "
+              + authoritativeDrafts.size()
+              + " 份，无法确定权威关系集）",
+          "保留唯一一份关系定稿草稿（移除或归档其余草稿）后再确认定稿");
+    }
+    List<StoredRelation> authoritativeRelations =
+        authoritativeDrafts.isEmpty()
+            ? List.of()
+            : List.copyOf(authoritativeDrafts.get(0).relations);
+    RelationValidator.Scope relationScope = new RelationValidator.Scope(work.docId, work.activePRev);
+    List<RelationValidator.Proposition> frozenPropositions = new ArrayList<>();
+    for (PropositionElement e : frozen.elements()) {
+      frozenPropositions.add(
+          new RelationValidator.Proposition(e.elementId(), relationScope, e.typeCode(), e.displayNo()));
+    }
+    List<RelationFinalizeCheck.Entry> entries =
+        RelationBridge.entries(authoritativeRelations, work.docId, work.activePRev);
+    RelationFinalizeCheck.Result structureCheck =
+        RelationFinalizeCheck.check(
+            relationScope,
+            frozenPropositions,
+            entries,
+            RelationBridge.numbering(authoritativeRelations));
+    if (!structureCheck.passed()) {
+      throw RelationBridge.structureRejected(structureCheck);
+    }
+    int relationCount = entries.size();
+    boolean manualConfirmationRequired = structureCheck.manualConfirmationRequired();
+    List<Map<String, Object>> warningsView = RelationBridge.warningsView(structureCheck);
+
     String from = work.state;
     work.state = "FINALIZED";
     work.rRev = "R-01";
@@ -941,7 +1023,17 @@ public class PlatformCommandController {
     kernel.recalcStaffCounts(work);
     work.revision++;
     kernel.recordTransition("T08", action, from, work.state, actor, "关系裁定确认定稿，写入 rRev 与 FinalSnapshot");
-    kernel.recordAudit(actor, action, workId, "定稿关系并写入 rRev / FinalSnapshot", "FINALIZE", null, null);
+    StringBuilder auditDetail = new StringBuilder("定稿关系并写入 rRev / FinalSnapshot（权威关系 ")
+        .append(relationCount)
+        .append(" 条");
+    if (manualConfirmationRequired) {
+      auditDetail.append("，零关系人工确认");
+    }
+    if (!warningsView.isEmpty()) {
+      auditDetail.append("，告警 ").append(warningsView);
+    }
+    auditDetail.append("）");
+    kernel.recordAudit(actor, action, workId, auditDetail.toString(), "FINALIZE", null, null);
     // v1.15（FR-F16-05 / FR-F15-11）：T08 定稿成功通知任务创建者与两轮有效裁定者
     kernel.notifyStageAdvanced(work, actor, "T08", from, work.state);
 
@@ -951,6 +1043,9 @@ public class PlatformCommandController {
     resp.put("state", work.state);
     resp.put("subFlags", new ArrayList<>(work.subFlags));
     resp.put("rRev", work.rRev);
+    resp.put("relationCount", relationCount);
+    resp.put("manualConfirmationRequired", manualConfirmationRequired);
+    resp.put("warnings", warningsView);
     resp.put("revision", work.revision);
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);

@@ -1,0 +1,501 @@
+package cn.edu.nju.legalargument.platform;
+
+import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
+import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+/**
+ * T08 关系定稿接线（platform v1.17；FR-F7-08、设计 §3.5.2、设计 §3.6.3）：
+ *
+ * <ol>
+ *   <li>定稿请求须 confirm=true 且携带当前 relationSubmissionDigest（过期 409 BASE_CHANGED、未确认 422）；
+ *       以裁定者本人的关系定稿草稿（operation=ADJUDICATE_RELATION、boundPRev=activePRev）为权威关系集，
+ *       经 HTTP 新增关系（J 成员规范化）保存并通过 RelationFinalizeCheck → 写 rRev、T08、FINALIZE 审计；
+ *   <li>权威关系集结构完整性校验未通过（表达式与结构不一致 FN-06）→ 422 VALIDATION_FAILED 定位且零副作用，
+ *       修正后同键重试成功；
+ *   <li>零关系定稿仍须显式确认（manualConfirmationRequired=true，审计记录零关系人工确认）；
+ *       同一裁定者在活跃 pRev 上多于一份关系定稿草稿 → 409 STAGE_CLOSED。
+ * </ol>
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class PlatformFinalizeFlowTest {
+
+  @Autowired private MockMvc mvc;
+  @Autowired private PlatformStore store;
+  @Autowired private ObjectMapper mapper;
+
+  @BeforeEach
+  void seed() {
+    store.reset();
+    putActor("creator", "TASK_CREATOR");
+    putActor("p1", "PROPOSITION_ANNOTATOR");
+    putActor("p2", "PROPOSITION_ANNOTATOR");
+    putActor("pa", "PROPOSITION_ADJUDICATOR");
+    putActor("r1", "RELATION_ANNOTATOR");
+    putActor("r2", "RELATION_ANNOTATOR");
+    putActor("ra", "RELATION_ADJUDICATOR");
+  }
+
+  private void putActor(String id, String... roles) {
+    store.putActor(new Actor(id, new LinkedHashSet<>(List.of(roles)), null));
+  }
+
+  private JsonNode json(MvcResult r) throws Exception {
+    return mapper.readTree(r.getResponse().getContentAsString(StandardCharsets.UTF_8));
+  }
+
+  private String raw(MvcResult r) throws Exception {
+    return r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+  }
+
+  private MockHttpServletRequestBuilder postReq(
+      String url, String actor, String key, String etag) {
+    var req = post(url).header("X-Actor-Id", actor);
+    if (key != null) {
+      req = req.header("Idempotency-Key", key);
+    }
+    if (etag != null) {
+      req = req.header("If-Match", etag);
+    }
+    return req;
+  }
+
+  private MvcResult postJson(String url, String actor, String key, String etag, String body)
+      throws Exception {
+    var req = postReq(url, actor, key, etag);
+    if (body != null) {
+      req = req.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+    return mvc.perform(req).andReturn();
+  }
+
+  private MvcResult putJson(String url, String actor, String key, String etag, String body)
+      throws Exception {
+    var req = put(url).header("X-Actor-Id", actor);
+    if (key != null) {
+      req = req.header("Idempotency-Key", key);
+    }
+    if (etag != null) {
+      req = req.header("If-Match", etag);
+    }
+    return mvc
+        .perform(req.contentType(MediaType.APPLICATION_JSON).content(body))
+        .andReturn();
+  }
+
+  private JsonNode getJson(String url, String actor) throws Exception {
+    MvcResult r = mvc.perform(get(url).header("X-Actor-Id", actor)).andReturn();
+    assertEquals(200, r.getResponse().getStatus(), raw(r));
+    return json(r);
+  }
+
+  /** 创建并发布（两轮人员齐备，AUTO），绑定默认命题工作区，返回 workId。 */
+  private String publishWork(String keyPrefix) throws Exception {
+    String taskBody =
+        "{"
+            + "\"name\":\"定稿接线任务\","
+            + "\"guideRevisionId\":\"G-01\","
+            + "\"documents\":[{\"docId\":\"doc_001\",\"dRev\":\"D-01\",\"title\":\"文书一\",\"caseNo\":\"(2023)苏0106民初18909号\"}],"
+            + "\"diffThreshold\":0.10,"
+            + "\"cutToleranceChars\":2,"
+            + "\"advanceMode\":\"AUTO\","
+            + "\"rounds\":{"
+            + "\"proposition\":{\"annotatorIds\":[\"p1\",\"p2\"],\"adjudicatorId\":\"pa\"},"
+            + "\"relation\":{\"annotatorIds\":[\"r1\",\"r2\"],\"adjudicatorId\":\"ra\"}}}";
+    MvcResult created =
+        postJson("/api/v1/annotation/tasks", "creator", keyPrefix + "-create", null, taskBody);
+    assertEquals(200, created.getResponse().getStatus(), raw(created));
+    String taskId = json(created).path("taskId").asText();
+    Task task = store.task(taskId);
+    MvcResult published =
+        postJson(
+            "/api/v1/annotation/tasks/" + taskId + "/publish",
+            "creator",
+            keyPrefix + "-publish",
+            task.etag(),
+            "{\"confirm\":true}");
+    assertEquals(200, published.getResponse().getStatus(), raw(published));
+    Task publishedTask = store.task(taskId);
+    assertEquals(1, publishedTask.workIds.size());
+    String workId = publishedTask.workIds.get(0);
+    PropositionTestSupport.attach(store, store.work(workId));
+    return workId;
+  }
+
+  private void draft(String draftId, String workId, String owner, String kind, String operation, String pRev) {
+    Draft d = new Draft(draftId, workId, owner, kind, operation);
+    d.content = "seed";
+    if (pRev != null) {
+      d.boundPRev = pRev;
+    }
+    store.putDraft(d);
+  }
+
+  private MvcResult submit(String workId, String actor, String key, String draftId) throws Exception {
+    return postJson(
+        "/api/v1/annotation/works/" + workId + "/submissions",
+        actor,
+        key,
+        store.draft(draftId).etag(),
+        "{\"draftId\":\"" + draftId + "\"}");
+  }
+
+  private MvcResult freeze(String workId, String actor, String key) throws Exception {
+    String digest = getJson("/api/v1/annotation/works/" + workId, actor).path("submissionDigest").asText();
+    return postJson(
+        "/api/v1/annotation/works/" + workId + "/freeze",
+        actor,
+        key,
+        store.work(workId).etag(),
+        "{\"confirm\":true,\"submissionDigest\":\""
+            + digest
+            + "\",\"noIssueAcknowledged\":true}");
+  }
+
+  /** 推进到待关系标注（命题两人提交 → 冻结 → 准备 r1/r2 关系草稿，尚未提交），返回 activePRev。 */
+  private String toRelationAnnotation(String workId, String keyPrefix) throws Exception {
+    WorkItem w = store.work(workId);
+    w.state = "CUT_VERIFYING";
+    MvcResult passed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            keyPrefix + "-cut",
+            w.etag(),
+            "{}");
+    assertEquals(200, passed.getResponse().getStatus(), raw(passed));
+    draft("d_prop_" + workId + "_p1", workId, "p1", "PROPOSITION", "ANNOTATE_PROPOSITION", null);
+    draft("d_prop_" + workId + "_p2", workId, "p2", "PROPOSITION", "ANNOTATE_PROPOSITION", null);
+    assertEquals(200, submit(workId, "p1", keyPrefix + "-sp1", "d_prop_" + workId + "_p1").getResponse().getStatus());
+    assertEquals(200, submit(workId, "p2", keyPrefix + "-sp2", "d_prop_" + workId + "_p2").getResponse().getStatus());
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", store.work(workId).state);
+    MvcResult frozen = freeze(workId, "pa", keyPrefix + "-freeze");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
+    String pRev = store.work(workId).activePRev;
+    assertNotNull(pRev);
+    draft("d_rel_" + workId + "_r1", workId, "r1", "RELATION", "ANNOTATE_RELATION", pRev);
+    draft("d_rel_" + workId + "_r2", workId, "r2", "RELATION", "ANNOTATE_RELATION", pRev);
+    return pRev;
+  }
+
+  /** 推进到待关系裁定：r1、r2 提交齐备（AUTO 进入 T07），返回 activePRev。 */
+  private String toRelationAdjudication(String workId, String keyPrefix) throws Exception {
+    String pRev = toRelationAnnotation(workId, keyPrefix);
+    assertEquals(200, submit(workId, "r1", keyPrefix + "-sr1", "d_rel_" + workId + "_r1").getResponse().getStatus());
+    MvcResult second = submit(workId, "r2", keyPrefix + "-sr2", "d_rel_" + workId + "_r2");
+    assertEquals(200, second.getResponse().getStatus(), raw(second));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+    assertEquals(pRev, store.work(workId).activePRev);
+    return pRev;
+  }
+
+  private String relationDigest(String workId, String actor) throws Exception {
+    return getJson("/api/v1/annotation/works/" + workId, actor).path("relationSubmissionDigest").asText();
+  }
+
+  private MvcResult finalize(String workId, String key, String body) throws Exception {
+    return postJson(
+        "/api/v1/annotation/works/" + workId + "/finalize",
+        "ra",
+        key,
+        store.work(workId).etag(),
+        body);
+  }
+
+  private static String finalizeBody(String digest) {
+    return "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}";
+  }
+
+  /** 1）摘要/确认门禁 + 裁定者关系定稿草稿经 HTTP 保存（J 成员规范化）+ RelationFinalizeCheck 通过 + 重放。 */
+  @Test
+  void finalizeChecksAuthoritativeRelationDraftWithDigestAndConfirm() throws Exception {
+    String workId = publishWork("k-fin");
+    String pRev = toRelationAnnotation(workId, "k-fin");
+
+    // 摘要随当前活跃 pRev 的提交集合变化：r1 提交后（1/2）与 r2 提交后（2/2）不同
+    assertEquals(200, submit(workId, "r1", "k-fin-sr1", "d_rel_" + workId + "_r1").getResponse().getStatus());
+    String beforeSecond = relationDigest(workId, "ra");
+    assertFalse(beforeSecond.isBlank(), "GET /works/{w} 应暴露 relationSubmissionDigest");
+    MvcResult secondSubmit = submit(workId, "r2", "k-fin-sr2", "d_rel_" + workId + "_r2");
+    assertEquals(200, secondSubmit.getResponse().getStatus(), raw(secondSubmit));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+
+    // 关系裁定者本人建立关系定稿草稿（operation=ADJUDICATE_RELATION），首次写入服务端绑定活跃 pRev
+    draft("d_adjud_rel", workId, "ra", "RELATION", "ADJUDICATE_RELATION", null);
+    MvcResult saved =
+        putJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_rel",
+            "ra",
+            "k-fin-adj-save",
+            store.draft("d_adjud_rel").etag(),
+            "{\"note\":\"最终关系选择\"}");
+    assertEquals(200, saved.getResponse().getStatus(), raw(saved));
+    assertEquals(pRev, store.draft("d_adjud_rel").boundPRev, "裁定草稿首次写入应绑定活跃 pRev");
+
+    // 新增 S(p1, p2) 与 J 成员简写 [p2,p1]（成功后按显示号规范化为 J(p1, p2)）
+    MvcResult first =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_rel/relations",
+            "ra",
+            "k-fin-adj-r1",
+            store.draft("d_adjud_rel").etag(),
+            "{\"pRev\":\""
+                + pRev
+                + "\",\"kind\":\"S\",\"operands\":[{\"role\":\"SOURCE\",\"kind\":\"PROPOSITION\",\"id\":\"p1\"},{\"role\":\"TARGET\",\"kind\":\"PROPOSITION\",\"id\":\"p2\"}]}");
+    assertEquals(200, first.getResponse().getStatus(), raw(first));
+    assertEquals("R-01", json(first).path("relationId").asText());
+    assertEquals("S(p1, p2)", json(first).path("expression").asText(), raw(first));
+    MvcResult second =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/drafts/d_adjud_rel/relations",
+            "ra",
+            "k-fin-adj-r2",
+            store.draft("d_adjud_rel").etag(),
+            "{\"pRev\":\""
+                + pRev
+                + "\",\"kind\":\"J\",\"members\":[\"p2\",\"p1\"]}");
+    assertEquals(200, second.getResponse().getStatus(), raw(second));
+    assertEquals("R-02", json(second).path("relationId").asText());
+    assertEquals("J(p1, p2)", json(second).path("expression").asText(), raw(second));
+
+    JsonNode draftView = getJson("/api/v1/annotation/works/" + workId + "/drafts/d_adjud_rel", "ra");
+    assertEquals(2, draftView.path("relations").size());
+    assertEquals("S(p1, p2)", draftView.path("relations").get(0).path("expression").asText());
+    assertEquals(1, draftView.path("relations").get(0).path("seq").asInt());
+    assertEquals("J(p1, p2)", draftView.path("relations").get(1).path("expression").asText());
+    assertEquals(2, draftView.path("graphRevision").asInt());
+
+    String digest = relationDigest(workId, "ra");
+    assertNotEquals(beforeSecond, digest, "提交集合变化后 relationSubmissionDigest 应随之变化");
+
+    var beforeRejected = store.snapshot();
+
+    // 过期摘要（r1 提交后 1/2 时的摘要）→ 409 BASE_CHANGED，零副作用
+    MvcResult stale = finalize(workId, "k-fin-stale", finalizeBody(beforeSecond));
+    assertEquals(409, stale.getResponse().getStatus(), raw(stale));
+    assertEquals("BASE_CHANGED", json(stale).path("error").path("code").asText());
+    assertEquals(beforeRejected, store.snapshot(), "摘要过期不得产生任何副作用");
+
+    // 未显式确认（confirm=false）→ 422 VALIDATION_FAILED，零副作用
+    MvcResult unconfirmed =
+        finalize(
+            workId,
+            "k-fin-unconfirmed",
+            "{\"confirm\":false,\"submissionDigest\":\"" + digest + "\"}");
+    assertEquals(422, unconfirmed.getResponse().getStatus(), raw(unconfirmed));
+    assertEquals("VALIDATION_FAILED", json(unconfirmed).path("error").path("code").asText());
+    assertTrue(
+        json(unconfirmed).path("error").path("details").toString().contains("confirm"),
+        "details 应定位 confirm：" + raw(unconfirmed));
+    assertEquals(beforeRejected, store.snapshot(), "未确认定稿不得产生任何副作用");
+
+    // 合法定稿：权威关系集通过 RelationFinalizeCheck，写 rRev、T08 与 FINALIZE 审计
+    MvcResult finalized = finalize(workId, "k-fin-final", finalizeBody(digest));
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    JsonNode body = json(finalized);
+    assertEquals("FINALIZED", body.path("state").asText());
+    assertEquals("R-01", body.path("rRev").asText());
+    assertEquals(2, body.path("relationCount").asInt(), raw(finalized));
+    assertFalse(body.path("manualConfirmationRequired").asBoolean(), "非零关系无需零关系人工确认标记");
+    assertEquals(0, body.path("warnings").size(), "两条合法关系应无告警：" + raw(finalized));
+    assertEquals(0, body.path("subFlags").size());
+    WorkItem work = store.work(workId);
+    assertEquals("FINALIZED", work.state);
+    assertEquals("R-01", work.rRev);
+    assertTrue(work.subFlags.isEmpty(), "FINALIZED 不得保留子标记：" + work.subFlags);
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(t -> t.transitionId().equals("T08") && "FINALIZED".equals(t.toState())),
+        "应写入 T08 迁移");
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    e.action().equals("FINALIZE_RELATION")
+                        && "FINALIZE".equals(e.category())
+                        && e.objectId().equals(workId)
+                        && e.detail() != null
+                        && e.detail().contains("权威关系 2 条")),
+        "应写入 FINALIZE 强制审计并记录权威关系条数：" + store.auditEvents());
+
+    // 同键同摘要重放：原回执原样返回，不再执行
+    var afterFinalize = store.snapshot();
+    MvcResult replay = finalize(workId, "k-fin-final", finalizeBody(digest));
+    assertEquals(200, replay.getResponse().getStatus(), raw(replay));
+    assertEquals(raw(finalized), raw(replay), "重放应原样返回既有成功回执");
+    assertEquals(afterFinalize, store.snapshot(), "重放不得重复写入");
+  }
+
+  /** 2）权威关系集结构完整性校验未通过 → 422 VALIDATION_FAILED 定位且零副作用；修正后同键可成功。 */
+  @Test
+  void structuralIntegrityFailureBlocksFinalizeWith422AndZeroSideEffects() throws Exception {
+    String workId = publishWork("k-bad");
+    String pRev = toRelationAdjudication(workId, "k-bad");
+
+    // 关系定稿草稿：R-01 合法；R-02 结构为 J(p1, p2) 但持久化表达式原串写反为 J(p2, p1) → FN-06
+    Draft adj = new Draft("d_adjud_rel", workId, "ra", "RELATION", "ADJUDICATE_RELATION");
+    adj.content = "seed";
+    adj.boundPRev = pRev;
+    adj.relations.add(
+        new StoredRelation(
+            "R-01",
+            "S",
+            pRev,
+            List.of(
+                new StoredRelation.Operand("SOURCE", "PROPOSITION", "p1", 1),
+                new StoredRelation.Operand("TARGET", "PROPOSITION", "p2", 2)),
+            "S(p1, p2)",
+            List.of(),
+            null,
+            null,
+            1));
+    adj.relations.add(
+        new StoredRelation(
+            "R-02",
+            "J",
+            pRev,
+            List.of(
+                new StoredRelation.Operand("MEMBER", "PROPOSITION", "p1", 1),
+                new StoredRelation.Operand("MEMBER", "PROPOSITION", "p2", 2)),
+            "J(p2, p1)",
+            List.of(),
+            null,
+            null,
+            2));
+    adj.graphRevision = 2;
+    store.putDraft(adj);
+
+    String digest = relationDigest(workId, "ra");
+    var before = store.snapshot();
+    int auditsBefore = store.auditEvents().size();
+
+    MvcResult blocked = finalize(workId, "k-bad-final", finalizeBody(digest));
+    assertEquals(422, blocked.getResponse().getStatus(), raw(blocked));
+    JsonNode body = json(blocked);
+    assertEquals("VALIDATION_FAILED", body.path("error").path("code").asText(), raw(blocked));
+    String details = body.path("error").path("details").toString();
+    assertTrue(details.contains("FN-06"), "details 应含 FN 编号：" + details);
+    assertTrue(details.contains("R-02"), "details 应定位关系稳定 ID：" + details);
+    assertTrue(details.contains("relations[2]"), "details 应按显示号定位：" + details);
+    assertTrue(details.contains("J(p2, p1)"), "details 应带已持久化表达式原串：" + details);
+    assertTrue(body.path("error").path("message").asText().contains("FR-F7-08"), raw(blocked));
+    assertEquals(before, store.snapshot(), "结构校验失败不得产生任何持久化副作用");
+
+    WorkItem work = store.work(workId);
+    assertEquals("PENDING_RELATION_ADJUDICATION", work.state, "被拒后主状态保持待关系裁定");
+    assertNull(work.rRev, "被拒不得签发 rRev");
+    assertFalse(
+        store.transitions().stream().anyMatch(t -> t.transitionId().equals("T08")),
+        "被拒不得写 T08 迁移");
+    assertEquals(auditsBefore, store.auditEvents().size(), "被拒不得写审计");
+
+    // 修正持久化表达式后，使用同一幂等键重试成功（失败请求不落回执）
+    List<StoredRelation> fixed = new ArrayList<>(adj.relations);
+    fixed.set(
+        1,
+        new StoredRelation(
+            "R-02",
+            "J",
+            pRev,
+            List.of(
+                new StoredRelation.Operand("MEMBER", "PROPOSITION", "p1", 1),
+                new StoredRelation.Operand("MEMBER", "PROPOSITION", "p2", 2)),
+            "J(p1, p2)",
+            List.of(),
+            null,
+            null,
+            2));
+    adj.relations.clear();
+    adj.relations.addAll(fixed);
+
+    MvcResult fixedResult = finalize(workId, "k-bad-final", finalizeBody(digest));
+    assertEquals(200, fixedResult.getResponse().getStatus(), raw(fixedResult));
+    assertEquals("FINALIZED", store.work(workId).state);
+    assertEquals(2, json(fixedResult).path("relationCount").asInt(), raw(fixedResult));
+  }
+
+  /** 3）零关系定稿仍须显式确认并标记 manualConfirmationRequired；多份定稿草稿 → 409 STAGE_CLOSED。 */
+  @Test
+  void zeroRelationRequiresConfirmAndMultipleAdjudicatorDraftsAreRejected() throws Exception {
+    // 零关系：裁定者无关系定稿草稿
+    String workId = publishWork("k-zero");
+    toRelationAdjudication(workId, "k-zero");
+    String digest = relationDigest(workId, "ra");
+
+    MvcResult unconfirmed =
+        finalize(
+            workId,
+            "k-zero-unconfirmed",
+            "{\"confirm\":false,\"submissionDigest\":\"" + digest + "\"}");
+    assertEquals(422, unconfirmed.getResponse().getStatus(), raw(unconfirmed));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+
+    MvcResult finalized = finalize(workId, "k-zero-final", finalizeBody(digest));
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    JsonNode body = json(finalized);
+    assertEquals("FINALIZED", body.path("state").asText());
+    assertEquals(0, body.path("relationCount").asInt(), "无权威关系定稿草稿 → 零关系：" + raw(finalized));
+    assertTrue(body.path("manualConfirmationRequired").asBoolean(), "零关系须人工确认：" + raw(finalized));
+    assertEquals(0, body.path("warnings").size());
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(
+                e ->
+                    e.action().equals("FINALIZE_RELATION")
+                        && "FINALIZE".equals(e.category())
+                        && e.detail() != null
+                        && e.detail().contains("零关系人工确认")),
+        "零关系定稿审计应记录零关系人工确认：" + store.auditEvents());
+
+    // 同一裁定者在活跃 pRev 上存在两份关系定稿草稿 → 无法确定权威关系集 → 409 STAGE_CLOSED，零副作用
+    String multiWorkId = publishWork("k-multi");
+    String pRev = toRelationAdjudication(multiWorkId, "k-multi");
+    draft("d_adjud_a", multiWorkId, "ra", "RELATION", "ADJUDICATE_RELATION", pRev);
+    draft("d_adjud_b", multiWorkId, "ra", "RELATION", "ADJUDICATE_RELATION", pRev);
+    String multiDigest = relationDigest(multiWorkId, "ra");
+    var before = store.snapshot();
+    MvcResult multi =
+        finalize(multiWorkId, "k-multi-final", finalizeBody(multiDigest));
+    assertEquals(409, multi.getResponse().getStatus(), raw(multi));
+    JsonNode err = json(multi);
+    assertEquals("STAGE_CLOSED", err.path("error").path("code").asText(), raw(multi));
+    String combined =
+        err.path("error").path("message").asText() + " " + err.path("error").path("details");
+    assertTrue(combined.contains("当前状态"), "拒绝应报告当前状态：" + raw(multi));
+    assertTrue(combined.contains("缺失的前置条件"), "拒绝应报告缺失前置条件：" + raw(multi));
+    assertTrue(combined.contains("可执行的下一步"), "拒绝应报告可执行的下一步：" + raw(multi));
+    assertTrue(combined.contains("无法确定权威关系集"), "拒绝应说明多份草稿原因：" + raw(multi));
+    assertEquals(before, store.snapshot(), "多份定稿草稿拒绝不得产生任何副作用");
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(multiWorkId).state);
+  }
+}
