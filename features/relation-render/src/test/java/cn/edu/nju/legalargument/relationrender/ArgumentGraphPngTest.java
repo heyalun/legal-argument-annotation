@@ -39,6 +39,18 @@ class ArgumentGraphPngTest {
     if (System.getProperty("png.sample") != null)
       ImageIO.write(image, "png", new File(System.getProperty("png.sample")));
 
+    var svg = ArgumentGraphSvg.render(input, layout);
+    if (System.getProperty("svg.sample") != null)
+      java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("svg.sample")),
+          "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + svg.width()
+          + "\" height=\"" + svg.height() + "\" viewBox=\"0 0 " + svg.width() + " " + svg.height()
+          + "\">" + svg.svg() + "</svg>");
+    assertEquals(svg.width(), image.getWidth());
+    assertEquals(svg.height(), image.getHeight());
+    assertFalse(svg.svg().contains("data-node=\"P-06\""));
+    assertFalse(svg.svg().contains("data-node=\"P-07\""));
+    assertTrue(svg.svg().contains(">p6/p7</text>"));
+    assertEquals(2, svg.svg().split(">\\[1\\]</text>").length - 1);
     var s = visualOf(layout, "R-03");
     var a = visualOf(layout, "R-04");
     var m = visualOf(layout, "R-02");
@@ -47,6 +59,16 @@ class ArgumentGraphPngTest {
     assertEquals(0x175faf, rgb(image, m.x() + 20, m.y() + 20));
     assertEquals(0x175faf, rgb(image, m.x() + 27, m.y() + 20));
     assertTrue(image.getWidth() > layout.canvasWidth());
+    assertEquals(s.y(), a.y());
+    assertEquals(s.y(), visualOf(layout, "P-05").y());
+    assertEquals(s.x(), m.x());
+    assertEquals(GraphDrawing.cx(s), GraphDrawing.cx(visualOf(layout, "P-03")));
+    assertEquals(GraphDrawing.cx(m), (GraphDrawing.cx(visualOf(layout, "P-01"))
+        + GraphDrawing.cx(visualOf(layout, "P-02"))) / 2);
+    var wide = ArgumentGraphSvg.render(input, layoutOk(input, VIEWPORT));
+    assertEquals(svg, wide);
+    assertTrue(svg.width() < VIEWPORT.viewportWidth());
+    assertTrue(svg.height() < VIEWPORT.viewportHeight());
     var p4 = layoutNode(layout, "P-04");
     // A filled arrowhead is wider than the shaft near the target boundary.
     int widest = 0;

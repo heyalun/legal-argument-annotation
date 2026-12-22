@@ -374,8 +374,10 @@ class ArgumentGraphLayoutTest {
     assertTrue(objection.originEdgeIds().containsAll(List.of(
         inputEdge(input, "R-02", "P-03", Role.SOURCE).id(),
         inputEdge(input, "R-02", "R-01", Role.TARGET).id())));
-    assertTrue(centerY(layout, "R-01") < centerY(layout, "R-02"));
-    assertTrue(centerY(layout, "R-02") < centerY(layout, "P-03"));
+    assertEquals(centerY(layout, "R-01"), centerY(layout, "R-02"));
+    assertEquals(centerY(layout, "R-02"), centerY(layout, "P-03"));
+    assertTrue(visualOf(layout, "R-01").x() < visualOf(layout, "R-02").x());
+    assertTrue(visualOf(layout, "R-02").x() < visualOf(layout, "P-03").x());
   }
 
   @Test

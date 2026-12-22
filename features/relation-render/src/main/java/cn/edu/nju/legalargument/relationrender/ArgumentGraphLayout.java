@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 
 /** Coordinates are top-left pixels. Inputs come from RenderInputProjection. */
 public final class ArgumentGraphLayout {
-  public static final String ALGORITHM_VERSION = "1.0";
+  public static final String ALGORITHM_VERSION = "2.0";
   public record LayoutConfig(double viewportWidth, double viewportHeight) {
     public LayoutConfig {
       if (!Double.isFinite(viewportWidth) || !Double.isFinite(viewportHeight)
@@ -126,6 +126,7 @@ public final class ArgumentGraphLayout {
   }
 
   private String label(Node n) {
+    if (n.kind() == NodeKind.PROPOSITION) return "p" + n.displayNo();
     if (n.relationKind() != RelationKind.I) return n.label();
     return g.operands.get(n.id()).stream().map(e -> g.nodes.get(e.from()).label())
         .collect(Collectors.joining("/"));
@@ -149,8 +150,6 @@ public final class ArgumentGraphLayout {
     for (var row : rows.entrySet()) {
       int layer = row.getKey();
       boolean visible = !fold || layer < 3;
-      double x = 24;
-      double y = 24 + layer * 96.0;
       for (String id : row.getValue()) {
         var ids = List.copyOf(origins.get(id));
         Node n = ids.size() == 1 ? g.nodes.get(id) : ids.stream().filter(i -> !id.equals(i))
@@ -158,15 +157,17 @@ public final class ArgumentGraphLayout {
         var shape = n.kind() != NodeKind.RELATION ? NodeShape.RECTANGLE
             : n.relationKind() == RelationKind.I ? NodeShape.IDENTITY_BOX : NodeShape.CIRCLE;
         String label = label(n);
-        double w = shape == NodeShape.CIRCLE ? 40 : Math.max(64, 24 + 12.0 * label.length());
+        double w = shape == NodeShape.CIRCLE ? 40 : Math.max(72, 28 + GraphDrawing.measure(label));
         var style = new NodeStyle(category(n), shape, n.kind() == NodeKind.NON_PROPOSITION, preview);
         placed.add(new LayoutNode(id, n.kind(), label, n.typeCode(), n.symbol(), n.expression(),
-            layer, x, y, w, 40, visible, style, ids));
+            layer, 0, 0, w, 40, visible, style, ids));
         if (!visible) hidden.addAll(ids);
-        x += w + 32;
       }
-      width = Math.max(width, x);
-      height = Math.max(height, y + 64);
+    }
+    placed = arrange(placed, links);
+    for (var node : placed) {
+      width = Math.max(width, node.x() + node.width() + 24);
+      height = Math.max(height, node.y() + node.height() + 24);
     }
     var hiddenIds = List.copyOf(hidden);
     var foldState = new Fold(fold, hiddenIds, hidden.isEmpty() ? List.of()
@@ -179,5 +180,113 @@ public final class ArgumentGraphLayout {
     }
     return new LayoutResult(ALGORITHM_VERSION, width, height, root, List.copyOf(placed), links,
         cycle, foldState, input.warnings(), preview, input.meta().exportReady() && cycle == null);
+  }
+
+  // Preserve logical layers for folding. Physical rows can also contain a side attack
+  // or an independent identity group. Only exclusive leaves may move with their owner.
+  private ArrayList<LayoutNode> arrange(List<LayoutNode> nodes, List<LayoutEdge> links) {
+    var uses = new HashMap<String, Integer>();
+    input.edges().forEach(e -> uses.merge(e.from(), 1, Integer::sum));
+    var byId = new HashMap<String, LayoutNode>();
+    nodes.forEach(n -> byId.put(n.id(), n));
+    var side = new LinkedHashMap<String, LayoutEdge>();
+    var detached = new HashSet<String>();
+    var identities = new ArrayList<LayoutNode>();
+    for (var n : nodes) {
+      if (n.style().shape() != NodeShape.IDENTITY_BOX || uses.containsKey(n.id())) continue;
+      var members = g.operands.get(n.id());
+      if (members.stream().allMatch(e -> uses.get(e.from()) == 1
+          && g.nodes.get(e.from()).kind() == NodeKind.PROPOSITION)) {
+        identities.add(n);
+        detached.add(n.id());
+        members.forEach(e -> detached.add(e.from()));
+      }
+    }
+    for (var e : links) {
+      if (e.style().category() == StyleCategory.OBJECTION
+          && byId.get(e.to()).style().category() == StyleCategory.SUPPORT
+          && byId.get(e.from()).kind() == NodeKind.PROPOSITION
+          && uses.get(e.from()) == 1 && !uses.containsKey(e.relationNodeId())
+          && side.putIfAbsent(e.to(), e) == null) {
+        detached.add(e.from());
+        detached.add(e.relationNodeId());
+      }
+    }
+
+    var rows = new TreeMap<Integer, List<LayoutNode>>();
+    var result = new ArrayList<LayoutNode>();
+    double top = 24;
+    for (var n : nodes) {
+      if (n.kind() == NodeKind.NON_PROPOSITION) {
+        result.add(at(n, 24, top));
+        top += 64;
+      } else if (!detached.contains(n.id())) {
+        rows.computeIfAbsent(n.layer(), k -> new ArrayList<>()).add(n);
+      }
+    }
+
+    // Measure from the leaves up. Shared children contribute to the centre of
+    // each parent, but are placed once. Resolve conflicts in projection order.
+    var children = new HashMap<String, List<String>>();
+    for (var e : links) {
+      for (var id : List.of(e.from(), e.to())) {
+        var a = byId.get(id);
+        var b = byId.get(e.relationNodeId());
+        if (detached.contains(id) || detached.contains(b.id()) || a.layer() == b.layer()) continue;
+        var parent = a.layer() < b.layer() ? a : b;
+        children.computeIfAbsent(parent.id(), k -> new ArrayList<>()).add(parent == a ? b.id() : id);
+      }
+    }
+    var centers = new HashMap<String, Double>();
+    double right = 24;
+    for (var row : rows.descendingMap().values()) {
+      double left = 24;
+      for (var n : row) {
+        var span = children.getOrDefault(n.id(), List.of()).stream()
+            .mapToDouble(centers::get).summaryStatistics();
+        double ideal = span.getCount() == 0 ? left : (span.getMin() + span.getMax()) / 2;
+        double x = Math.max(left, ideal - n.width() / 2);
+        centers.put(n.id(), x + n.width() / 2);
+        left = x + n.width() + 56;
+        right = Math.max(right, left - 56);
+      }
+    }
+    double bottom = top;
+    for (var row : rows.values()) {
+      double y = top + row.getFirst().layer() * 88;
+      bottom = Math.max(bottom, y);
+      double lane = right + 60;
+      for (var n : row) {
+        result.add(at(n, centers.get(n.id()) - n.width() / 2, y));
+        var attack = side.get(n.id());
+        if (attack != null) {
+          var source = byId.get(attack.from());
+          result.add(at(byId.get(attack.relationNodeId()), lane, y));
+          result.add(at(source, lane + 96, y));
+          lane += 152 + source.width();
+        }
+      }
+      if (row.getFirst().layer() == rows.lastKey()) right = Math.max(right, lane - 60);
+    }
+    double x = rows.isEmpty() ? 24 : right + 56;
+    for (var n : identities) {
+      result.add(at(n, x, bottom));
+      x += n.width() + 56;
+    }
+    // Keep original selectable endpoints for layout consumers. The drawing
+    // replaces these exclusive members with the slash box and retains their IDs.
+    for (var n : identities) {
+      for (var member : g.operands.get(n.id())) {
+        var p = byId.get(member.from());
+        result.add(at(p, x, bottom));
+        x += p.width() + 56;
+      }
+    }
+    return result;
+  }
+
+  private static LayoutNode at(LayoutNode n, double x, double y) {
+    return new LayoutNode(n.id(), n.kind(), n.label(), n.typeCode(), n.symbol(), n.expression(),
+        n.layer(), x, y, n.width(), n.height(), n.visible(), n.style(), n.originNodeIds());
   }
 }
