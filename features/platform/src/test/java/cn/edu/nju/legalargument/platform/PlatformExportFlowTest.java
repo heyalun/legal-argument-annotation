@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -567,18 +568,31 @@ class PlatformExportFlowTest {
         assertTrue(text.startsWith("<?xml") && text.contains("<svg"), text.substring(0, Math.min(80, text.length())));
         assertTrue(text.contains("<metadata>") && text.contains("G-01"), text);
         assertTrue(text.contains(work.activePRev) && text.contains("R-01"), text);
+        assertTrue(text.contains(">S(p1, p2)</text>"), "SVG 应绘制关系符号与表达式标签");
+        assertTrue(text.contains("data-node=\"p1\""), "SVG 应保留命题节点");
       } else if ("PNG".equals(fmt)) {
         assertEquals((byte) 0x89, bytes[0]);
         assertEquals((byte) 'P', bytes[1]);
         assertEquals((byte) 'N', bytes[2]);
         assertEquals((byte) 'G', bytes[3]);
-        assertTrue(text.contains("tEXtMeta"), "PNG 应带 tEXt 元信息块");
+        JsonNode meta = pngMeta(bytes);
+        assertEquals("(2023)苏0106民初18909号", meta.path("caseNo").asText(), "PNG iTXt 应以 UTF-8 保留中文案号");
+        assertEquals("G-01", meta.path("gRev").asText());
+        assertEquals(work.activePRev, meta.path("pRev").asText());
+        assertEquals("R-01", meta.path("rRev").asText());
+        assertEquals(work.finalId, meta.path("finalId").asText());
       } else {
         assertTrue(text.startsWith("%PDF-1.4"), text.substring(0, Math.min(20, text.length())));
+        assertTrue(text.contains("Summary report"), text);
         assertTrue(text.contains("gRev: G-01"), text);
         assertTrue(text.contains("pRev: " + work.activePRev), text);
         assertTrue(text.contains("rRev: R-01"), text);
         assertTrue(text.contains("exportedAt:"), text);
+        assertTrue(text.contains("/ToUnicode"), "含中文案号时应内嵌字形");
+        String caseNoHex =
+            HexFormat.of()
+                .formatHex("caseNo=(2023)苏0106民初18909号".getBytes(StandardCharsets.UTF_16BE));
+        assertTrue(text.contains(caseNoHex), "PDF 元信息应保留中文案号");
       }
     }
   }
@@ -654,5 +668,39 @@ class PlatformExportFlowTest {
     JsonNode inner = mapper.readTree(jsonBytes);
     assertEquals("(2023)苏0106民初18909号", inner.path("caseNo").asText());
     assertEquals(store.work(workId).finalId, inner.path("finalId").asText());
+  }
+
+  private JsonNode pngMeta(byte[] png) throws Exception {
+    int pos = 8;
+    while (pos + 12 <= png.length) {
+      int len =
+          ((png[pos] & 0xff) << 24)
+              | ((png[pos + 1] & 0xff) << 16)
+              | ((png[pos + 2] & 0xff) << 8)
+              | (png[pos + 3] & 0xff);
+      String type = new String(png, pos + 4, 4, StandardCharsets.ISO_8859_1);
+      if ("iTXt".equals(type)) {
+        byte[] data = java.util.Arrays.copyOfRange(png, pos + 8, pos + 8 + len);
+        int i = 0;
+        while (i < data.length && data[i] != 0) {
+          i++;
+        }
+        String keyword = new String(data, 0, i, StandardCharsets.ISO_8859_1);
+        i += 3;
+        while (i < data.length && data[i] != 0) {
+          i++;
+        }
+        i++;
+        while (i < data.length && data[i] != 0) {
+          i++;
+        }
+        i++;
+        if ("Meta".equals(keyword)) {
+          return mapper.readTree(new String(data, i, data.length - i, StandardCharsets.UTF_8));
+        }
+      }
+      pos += 12 + len;
+    }
+    throw new AssertionError("PNG 缺少 iTXt Meta 元信息块");
   }
 }

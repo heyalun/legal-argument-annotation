@@ -5,14 +5,12 @@ import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.proposition.PropositionElement;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import cn.edu.nju.legalargument.relationrender.ArgumentGraphLayout;
+import cn.edu.nju.legalargument.relationrender.ArgumentGraphPng;
+import cn.edu.nju.legalargument.relationrender.ArgumentGraphSvg;
 import cn.edu.nju.legalargument.relationrender.RenderInput;
 import cn.edu.nju.legalargument.relationrender.RenderInputProjection;
+import cn.edu.nju.legalargument.relationrender.SummaryReportPdf;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -499,11 +497,10 @@ public final class ExportBridge {
                   exportedAt,
                   range,
                   contentItem);
-          case "SVG" -> renderSvg(kernel, input, layout(input), work, snapshot);
-          case "PNG" -> renderPng(kernel, input, layout(input), work, snapshot);
+          case "SVG" -> renderSvg(kernel, input, layout(input), snapshot, exportedAt);
+          case "PNG" -> renderPng(kernel, input, layout(input), snapshot, exportedAt);
           case "PDF" ->
-              renderPdf(work, snapshot, elements.size(), relations.size(), exportedAt, range,
-                  contentItem);
+              renderPdf(work, snapshot, elements.size(), relations.size(), exportedAt, range);
           default -> throw new IllegalStateException("未支持格式：" + format);
         };
     return new Rendered(
@@ -734,8 +731,8 @@ public final class ExportBridge {
       PlatformKernel kernel,
       RenderInput input,
       ArgumentGraphLayout.LayoutResult layout,
-      WorkItem work,
-      RenderInputProjection.Snapshot snapshot) {
+      RenderInputProjection.Snapshot snapshot,
+      String exportedAt) {
     Map<String, Object> meta = new LinkedHashMap<>();
     meta.put("caseNo", snapshot.caseNo());
     meta.put("gRev", snapshot.gRev());
@@ -743,56 +740,23 @@ public final class ExportBridge {
     meta.put("rRev", input.meta().rRev());
     meta.put("finalId", input.meta().finalId());
     meta.put("dRev", snapshot.dRev());
-    meta.put("exportedAt", snapshot.generatedAt());
+    meta.put("exportedAt", exportedAt);
     String metaJson = xml(kernel.toJson(meta));
+    ArgumentGraphSvg.Layer layer = ArgumentGraphSvg.render(input, layout);
     StringBuilder sb = new StringBuilder();
     sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
-        .append((int) Math.ceil(layout.canvasWidth()))
+        .append((int) Math.ceil(layer.width()))
         .append("\" height=\"")
-        .append((int) Math.ceil(layout.canvasHeight()))
+        .append((int) Math.ceil(layer.height()))
         .append("\" viewBox=\"0 0 ")
-        .append(layout.canvasWidth())
+        .append(layer.width())
         .append(' ')
-        .append(layout.canvasHeight())
+        .append(layer.height())
         .append("\">\n");
     sb.append("<metadata>").append(metaJson).append("</metadata>\n");
     sb.append("<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>\n");
-    Map<String, ArgumentGraphLayout.LayoutNode> nodes = new LinkedHashMap<>();
-    for (ArgumentGraphLayout.LayoutNode n : layout.nodes()) {
-      nodes.put(n.id(), n);
-    }
-    for (ArgumentGraphLayout.LayoutEdge e : layout.edges()) {
-      ArgumentGraphLayout.LayoutNode from = nodes.get(e.from());
-      ArgumentGraphLayout.LayoutNode to = nodes.get(e.to());
-      if (from == null || to == null) {
-        continue;
-      }
-      double x1 = from.x() + from.width() / 2;
-      double y1 = from.y() + from.height() / 2;
-      double x2 = to.x() + to.width() / 2;
-      double y2 = to.y() + to.height() / 2;
-      sb.append(String.format(
-          java.util.Locale.ROOT,
-          "<line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" stroke=\"#37474f\" stroke-width=\"2\"/>\n",
-          x1, y1, x2, y2));
-    }
-    for (ArgumentGraphLayout.LayoutNode n : layout.nodes()) {
-      if (!n.visible()) {
-        continue;
-      }
-      sb.append(String.format(
-          java.util.Locale.ROOT,
-          "<g data-node-id=\"%s\"><rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" rx=\"6\" fill=\"#f5f7fa\" stroke=\"#37474f\"/><text x=\"%.1f\" y=\"%.1f\" font-family=\"sans-serif\" font-size=\"12\" fill=\"#111\">%s</text></g>\n",
-          xml(n.id()),
-          n.x(),
-          n.y(),
-          n.width(),
-          n.height(),
-          n.x() + 6,
-          n.y() + n.height() / 2 + 4,
-          xml(n.label() == null ? n.id() : n.label())));
-    }
+    sb.append(layer.svg());
     sb.append("</svg>\n");
     return sb.toString().getBytes(StandardCharsets.UTF_8);
   }
@@ -801,64 +765,9 @@ public final class ExportBridge {
       PlatformKernel kernel,
       RenderInput input,
       ArgumentGraphLayout.LayoutResult layout,
-      WorkItem work,
-      RenderInputProjection.Snapshot snapshot) {
-    int w = (int) Math.max(1, Math.ceil(layout.canvasWidth()));
-    int h = (int) Math.max(1, Math.ceil(layout.canvasHeight()));
-    BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-    Graphics2D g = image.createGraphics();
-    try {
-      g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      g.setColor(Color.WHITE);
-      g.fillRect(0, 0, w, h);
-      Map<String, ArgumentGraphLayout.LayoutNode> nodes = new LinkedHashMap<>();
-      for (ArgumentGraphLayout.LayoutNode n : layout.nodes()) {
-        nodes.put(n.id(), n);
-      }
-      g.setColor(new Color(0x37, 0x47, 0x4f));
-      g.setStroke(new BasicStroke(2f));
-      for (ArgumentGraphLayout.LayoutEdge e : layout.edges()) {
-        ArgumentGraphLayout.LayoutNode from = nodes.get(e.from());
-        ArgumentGraphLayout.LayoutNode to = nodes.get(e.to());
-        if (from == null || to == null) {
-          continue;
-        }
-        g.drawLine(
-            (int) Math.round(from.x() + from.width() / 2),
-            (int) Math.round(from.y() + from.height() / 2),
-            (int) Math.round(to.x() + to.width() / 2),
-            (int) Math.round(to.y() + to.height() / 2));
-      }
-      g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-      for (ArgumentGraphLayout.LayoutNode n : layout.nodes()) {
-        if (!n.visible()) {
-          continue;
-        }
-        g.setColor(new Color(0xf5, 0xf7, 0xfa));
-        g.fillRoundRect(
-            (int) Math.round(n.x()),
-            (int) Math.round(n.y()),
-            (int) Math.round(n.width()),
-            (int) Math.round(n.height()),
-            6,
-            6);
-        g.setColor(new Color(0x37, 0x47, 0x4f));
-        g.drawRoundRect(
-            (int) Math.round(n.x()),
-            (int) Math.round(n.y()),
-            (int) Math.round(n.width()),
-            (int) Math.round(n.height()),
-            6,
-            6);
-        g.setColor(Color.BLACK);
-        g.drawString(
-            n.label() == null ? n.id() : n.label(),
-            (int) Math.round(n.x() + 6),
-            (int) Math.round(n.y() + n.height() / 2 + 4));
-      }
-    } finally {
-      g.dispose();
-    }
+      RenderInputProjection.Snapshot snapshot,
+      String exportedAt) {
+    BufferedImage image = ArgumentGraphPng.render(input, layout);
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       ImageIO.write(image, "png", out);
@@ -869,7 +778,7 @@ public final class ExportBridge {
       meta.put("rRev", input.meta().rRev());
       meta.put("finalId", input.meta().finalId());
       meta.put("dRev", snapshot.dRev());
-      meta.put("exportedAt", snapshot.generatedAt());
+      meta.put("exportedAt", exportedAt);
       return insertPngText(out.toByteArray(), "Meta", kernel.toJson(meta));
     } catch (IOException e) {
       throw new IllegalStateException("PNG 生成失败", e);
@@ -892,15 +801,23 @@ public final class ExportBridge {
                 | (png[pos + 3] & 0xff);
         String type = new String(png, pos + 4, 4, StandardCharsets.ISO_8859_1);
         if ("IEND".equals(type)) {
-          byte[] data = (keyword + "\0" + text).getBytes(StandardCharsets.ISO_8859_1);
+          ByteArrayOutputStream chunk = new ByteArrayOutputStream();
+          chunk.write(keyword.getBytes(StandardCharsets.ISO_8859_1));
+          chunk.write(0);
+          chunk.write(0);
+          chunk.write(0);
+          chunk.write(0);
+          chunk.write(0);
+          chunk.write(text.getBytes(StandardCharsets.UTF_8));
+          byte[] data = chunk.toByteArray();
           out.write((data.length >>> 24) & 0xff);
           out.write((data.length >>> 16) & 0xff);
           out.write((data.length >>> 8) & 0xff);
           out.write(data.length & 0xff);
-          out.write("tEXt".getBytes(StandardCharsets.ISO_8859_1));
+          out.write("iTXt".getBytes(StandardCharsets.ISO_8859_1));
           out.write(data);
           CRC32 crc = new CRC32();
-          crc.update("tEXt".getBytes(StandardCharsets.ISO_8859_1));
+          crc.update("iTXt".getBytes(StandardCharsets.ISO_8859_1));
           crc.update(data);
           long c = crc.getValue();
           out.write((int) ((c >>> 24) & 0xff));
@@ -923,86 +840,31 @@ public final class ExportBridge {
       int elementCount,
       int relationCount,
       String exportedAt,
-      String range,
-      String contentItem) {
-    String gRev = snapshot.gRev();
-    String pRev = work.activePRev;
-    String rRev = work.rRev;
-    String finalId = work.finalId;
-    String caseNo = pdfAscii(snapshot.caseNo());
-    String subject =
-        "gRev=" + pdfAscii(gRev) + "; pRev=" + pdfAscii(pRev) + "; rRev=" + pdfAscii(rRev)
-            + "; finalId=" + pdfAscii(finalId) + "; exportedAt=" + pdfAscii(exportedAt);
-    String keywords =
-        "gRev=" + pdfAscii(gRev) + ",pRev=" + pdfAscii(pRev) + ",rRev=" + pdfAscii(rRev)
-            + ",finalId=" + pdfAscii(finalId);
-    String title = "Legal Argument Summary Report";
-    String lines =
-        "BT /F1 14 Tf 50 800 Td (" + pdfEsc(title) + ") Tj "
-            + "0 -24 Td /F1 10 Tf (caseNo: " + pdfEsc(caseNo) + ") Tj "
-            + "0 -16 Td (gRev: " + pdfEsc(gRev) + ") Tj "
-            + "0 -16 Td (pRev: " + pdfEsc(pRev) + ") Tj "
-            + "0 -16 Td (rRev: " + pdfEsc(rRev) + ") Tj "
-            + "0 -16 Td (finalId: " + pdfEsc(finalId) + ") Tj "
-            + "0 -16 Td (exportedAt: " + pdfEsc(exportedAt) + ") Tj "
-            + "0 -16 Td (range: " + pdfEsc(range) + ", contentItem: " + pdfEsc(contentItem)
-            + ") Tj "
-            + "0 -16 Td (elements: " + elementCount + ", relations: " + relationCount + ") Tj ET";
-    byte[] stream = lines.getBytes(StandardCharsets.ISO_8859_1);
-    String info =
-        "<< /Title (" + pdfEsc(title) + ") /Subject (" + pdfEsc(subject) + ") /Keywords ("
-            + pdfEsc(keywords) + ") >>";
-    String objs =
-        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-            + "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-            + "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            + "/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n"
-            + "4 0 obj\n<< /Length " + stream.length + " >>\nstream\n"
-            + lines + "\nendstream\nendobj\n"
-            + "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
-            + "6 0 obj\n" + info + "\nendobj\n";
+      String range) {
     try {
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      out.write("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));
-      List<Integer> offsets = new ArrayList<>();
-      String[] parts = objs.split("(?=\\d 0 obj\\n)");
-      for (String part : parts) {
-        offsets.add(out.size());
-        out.write(part.getBytes(StandardCharsets.ISO_8859_1));
-      }
-      int xref = out.size();
-      StringBuilder x = new StringBuilder();
-      x.append("xref\n0 ").append(offsets.size() + 1).append('\n');
-      x.append("0000000000 65535 f \n");
-      for (int off : offsets) {
-        x.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", off));
-      }
-      x.append("trailer\n<< /Size ")
-          .append(offsets.size() + 1)
-          .append(" /Root 1 0 R /Info 6 0 R >>\nstartxref\n")
-          .append(xref)
-          .append("\n%%EOF\n");
-      out.write(x.toString().getBytes(StandardCharsets.ISO_8859_1));
-      return out.toByteArray();
-    } catch (IOException e) {
-      throw new IllegalStateException("PDF 生成失败", e);
+      return SummaryReportPdf.render(
+          snapshot.caseNo(),
+          snapshot.gRev(),
+          work.activePRev,
+          work.rRev,
+          work.finalId,
+          exportedAt,
+          range,
+          elementCount,
+          relationCount);
+    } catch (IllegalArgumentException e) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "summaryReport", work.id, "汇总报告超出单页容量或字形上限", null)),
+          "汇总报告生成失败");
+    } catch (IllegalStateException e) {
+      throw new ApiException(
+          "INTERNAL_ERROR",
+          List.of(),
+          "汇总报告字体或字形不可用");
     }
-  }
-
-  private static String pdfAscii(String value) {
-    if (value == null) {
-      return "";
-    }
-    StringBuilder sb = new StringBuilder();
-    for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      sb.append(c >= 0x20 && c <= 0x7e ? c : '?');
-    }
-    return sb.toString();
-  }
-
-  private static String pdfEsc(String value) {
-    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)");
   }
 
   private static String exportFilename(
