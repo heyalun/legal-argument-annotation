@@ -1,0 +1,35 @@
+.rr-element-guide {
+  max-width: 1080px;
+  margin: auto;
+  padding: clamp(12px, 3vw, 36px);
+  background: #f4f7fa;
+  color: #18334d;
+  font: 16px/1.7 "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+}
+.rr-element-guide h2 { font-size: 1.8em; margin: .2em 0; }
+.rr-element-guide h3 { margin: 1.4em 0 .6em; border-left: 4px solid #087668; padding-left: .6em; }
+.rr-element-guide h4 { margin: 0; font-size: 1.1em; }
+.rr-element-guide small { color: #506780; }
+.rr-element-guide p { margin: .65em 0; }
+.rr-element-guide .eg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 16px;
+}
+.rr-element-guide article {
+  background: white;
+  padding: 1.2em;
+  border: 1px solid #d9e2ea;
+  border-radius: 12px;
+}
+.rr-element-guide b {
+  display: inline-block;
+  padding: 0 .45em;
+  background: #e7f1ff;
+  color: #18559d;
+  border-radius: 5px;
+}
+.rr-element-guide .eg-positive strong { color: #007263; }
+.rr-element-guide .eg-negative strong { color: #a63528; }
+.rr-element-guide .eg-negative { margin-bottom: 0; }
