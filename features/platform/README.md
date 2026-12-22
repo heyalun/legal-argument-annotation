@@ -59,6 +59,7 @@
 | `kernel/CompareReport` / `PlatformStore.compareReports`（v1.19） | 不可变正式比对报告模型（reportId/workId/taskId/round/dRev/gRev/cRev/pRev/algorithmVersion/submissionSetDigest/createdAt/createdBy/body，`signature()` 纳入快照）；`PlatformStore` 增 `compareReports`（reset 清空、按写入顺序回读） |
 | `kernel/CompareBridge`（v1.19） | 拆分只读派生 `buildPropositionResult`/`buildRelationResult` 与报告保存/回读：`savePropositionReport`/`saveRelationReport`（固定版本/算法/参数/提交集合摘要，关系轮附 `alignment{basis:SNAPSHOT_ELEMENT_ID,pRev,mapping[]}` 与 `parameters:{}`）、`listPropositionReports`/`listRelationReports`（实时计算 `current`，新有效提交/版本变化使旧报告成为历史） |
 | `web/PlatformCompareController`（v1.19） | 新增 `POST/GET /works/{w}/proposition-compare-reports`、`POST/GET /works/{w}/relation-compare-reports`：保存要求 Idempotency-Key（同键同摘要重放同一 reportId、异摘要 409 KEY_REUSED），写 1 条 `OTHER` 审计（`PROPOSITION_COMPARE_REPORT`/`RELATION_COMPARE_REPORT`）与回执；回读仅对应轮次当前有效裁定者 |
+| `web/PlatformReadController.listTasks`（v1.20） | `GET /api/v1/annotation/tasks`：认证 401；只读、不写审计；按 `PlatformKernel.taskVisibleTo` 过滤当前主体可见任务（创建者、DRAFT 配置且仍持角色、PUBLISHED 当前有效分配）；摘要含 `documentCount`/`workCount`（非创建者仅计可见工作项及对应文书）、DRAFT `missingForPublish`、归档与截止字段；按任务 ID 数字后缀降序；`PlatformTaskFlowTest` 覆盖 |
 ## 骨架约定与待接项
 
 - **认证为骨架占位**：请求头 `X-Actor-Id` 从内存用户目录解析主体与角色；接入正式会话认证后只替换 `PlatformKernel.authenticate` 的解析来源，7 步判定顺序不变。

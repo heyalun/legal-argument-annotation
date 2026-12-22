@@ -91,7 +91,7 @@
 | `argument-core/` | 共享规则纯计算（`TextInterval` 等值对象），无 Spring / HTTP / SQL 依赖 | 甲（共享内核，改动由甲合并） |
 | `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/` 占位 | 甲 |
 | `features/input/` `features/proposition/` `features/relation-render/` | 各自域的空模块（`package-info.java` + README） | 乙 / 丙 / 丁 |
-| `frontend/` | React + Vite + TS 占位页：两域入口 + 后端健康探测；后续域页面放 `frontend/src/features/<域>/` | 各域 |
+| `frontend/` | React + Vite + TS 平台端页面骨架：哈希路由（任务 / 工作项 / 通知 / 审计 / 域页面占位）+ `X-Actor-Id` 与幂等头封装；域页面放 `frontend/src/features/<域>/` | 各域 |
 | `compose.yaml`、`.env.example` | PostgreSQL 两实例：`db-formal` 5432 / `db-teaching` 5433，各自独立卷与口令 | 甲 |
 
 启动（开发模式：前后端分离热更新）：
@@ -100,6 +100,8 @@
 # 后端（8080）
 ./mvnw -B package        # Windows cmd/PowerShell 用 mvnw.cmd -B package
 java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
+# 联调演示（可选）：加 --la.demo.seed-actors=true 预置演示主体（默认不生效）：
+# u_creator（含 AUDIT_READ）、u_ann1/u_ann2/u_adj、u_rel1/u_rel2/u_rel_adj、u_teacher、u_student
 
 # 前端开发（5173，/api 代理到 8080）
 cd frontend && npm install && npm run dev
