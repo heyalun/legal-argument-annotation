@@ -1,11 +1,15 @@
 package cn.edu.nju.legalargument.platform;
 
+import cn.edu.nju.legalargument.core.TextInterval;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.proposition.PropositionElement;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
@@ -14,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -668,6 +673,309 @@ class PlatformExportFlowTest {
     JsonNode inner = mapper.readTree(jsonBytes);
     assertEquals("(2023)苏0106民初18909号", inner.path("caseNo").asText());
     assertEquals(store.work(workId).finalId, inner.path("finalId").asText());
+  }
+
+  private void replaceBinding(String workId, String text, String dRev, List<PropositionElement> draft) {
+    PropositionBinding old = store.propositionBinding(workId);
+    PropositionBinding next =
+        new PropositionBinding(
+            old.workId,
+            old.taskId,
+            old.docId,
+            dRev,
+            old.gRev,
+            old.cRev,
+            text,
+            old.cutUnits,
+            old.enabledLabelCodes);
+    next.draft = new ArrayList<>(old.draft);
+    if (draft != null) {
+      next.draft.clear();
+      next.draft.addAll(draft);
+    }
+    next.decisionDraft = old.decisionDraft;
+    next.versions = new ArrayList<>(old.versions);
+    next.receipts = new ArrayList<>(old.receipts);
+    next.revision = old.revision;
+    store.putPropositionBinding(next);
+  }
+
+  private JsonNode exportAndDownloadJson(String workId, String key, String contentItem)
+      throws Exception {
+    String body =
+        "{\"workId\":\""
+            + workId
+            + "\",\"format\":\"JSON\",\"contentItem\":\""
+            + contentItem
+            + "\",\"range\":\"SINGLE_DOCUMENT\"}";
+    MvcResult res = exportReq(workId, "creator", key, body);
+    assertEquals(200, res.getResponse().getStatus(), raw(res));
+    String jobId = json(res).path("jobId").asText();
+    MvcResult dl = getReq("/api/v1/annotation/exports/" + jobId + "/files/1", "creator");
+    assertEquals(200, dl.getResponse().getStatus(), raw(dl));
+    return mapper.readTree(dl.getResponse().getContentAsByteArray());
+  }
+
+  @Test
+  void csvAndJsonPreserveSpecialCharactersInQuotes() throws Exception {
+    String workId = publishWork("exp-special", "doc_001");
+    PropositionBinding old = store.propositionBinding(workId);
+    String text = "甲,乙\"丙\"\n\uD83D\uDE00丁。";
+    assertEquals(11, text.length());
+    List<PropositionElement> elements =
+        List.of(
+            new PropositionElement(
+                "p1", 1, 0, 4, "SF", PropositionWorkspace.hash(text.substring(0, 4)), Set.of(), List.of()),
+            new PropositionElement(
+                "p2", 2, 4, 7, "SF", PropositionWorkspace.hash(text.substring(4, 7)), Set.of(), List.of()),
+            new PropositionElement(
+                "p3", 3, 7, 11, "SM", PropositionWorkspace.hash(text.substring(7, 11)), Set.of(), List.of()));
+    PropositionBinding custom =
+        new PropositionBinding(
+            old.workId,
+            old.taskId,
+            old.docId,
+            old.dRev,
+            old.gRev,
+            old.cRev,
+            text,
+            List.of(new TextInterval(0, 11)),
+            old.enabledLabelCodes);
+    custom.draft = new ArrayList<>(elements);
+    custom.decisionDraft = old.decisionDraft;
+    store.putPropositionBinding(custom);
+
+    String pRev = toRelationAdjudication(workId, "exp-special");
+    saveSupportRelation(workId, pRev, "exp-special");
+    String digest = relationDigest(workId, "ra");
+    MvcResult finalized =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/finalize",
+            "ra",
+            "exp-special-finalize",
+            store.work(workId).etag(),
+            "{\"confirm\":true,\"submissionDigest\":\"" + digest + "\"}");
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+
+    MvcResult csvRes =
+        exportReq(
+            workId,
+            "creator",
+            "exp-special-csv",
+            "{\"workId\":\"" + workId + "\",\"format\":\"CSV\",\"contentItem\":\"PROPOSITION_DATA\"}");
+    assertEquals(200, csvRes.getResponse().getStatus(), raw(csvRes));
+    String csvJob = json(csvRes).path("jobId").asText();
+    MvcResult csvDl = getReq("/api/v1/annotation/exports/" + csvJob + "/files/1", "creator");
+    assertEquals(200, csvDl.getResponse().getStatus(), raw(csvDl));
+    String csv = new String(csvDl.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    assertTrue(csv.contains("p1,1,SF,0,4,\"甲,乙\"\"\""), "CSV 应保留逗号与双引号转义：" + csv);
+    assertTrue(csv.contains("p2,2,SF,4,7,\"丙\"\"\n\""), "CSV 应保留换行与双引号转义：" + csv);
+    assertTrue(csv.contains("p3,3,SM,7,11,\uD83D\uDE00丁。"), "CSV 应保留非 BMP 字符：" + csv);
+
+    JsonNode exported = exportAndDownloadJson(workId, "exp-special-json", "PROPOSITION_DATA");
+    JsonNode elems = exported.path("elements");
+    assertEquals("甲,乙\"", elems.get(0).path("quote").asText());
+    assertEquals("丙\"\n", elems.get(1).path("quote").asText());
+    assertEquals("\uD83D\uDE00丁。", elems.get(2).path("quote").asText());
+  }
+
+  @Test
+  void exportBlocksSourceAndQuoteAnomaliesWithElementLocation() throws Exception {
+    String workId = finalizedWork("exp-exa5");
+    WorkItem work = store.work(workId);
+    String csvBody =
+        "{\"workId\":\""
+            + workId
+            + "\",\"format\":\"CSV\",\"contentItem\":\"PROPOSITION_DATA\"}";
+
+    // 等长替换原文：切片哈希与冻结 quoteHash 不一致 → 阻止交付并定位 p2/p3
+    replaceBinding(workId, "甲事实。丙事实。", "D-01", null);
+    var before = store.snapshot();
+    MvcResult mismatch = exportReq(workId, "creator", "exp-exa5-hash", csvBody);
+    assertEquals(422, mismatch.getResponse().getStatus(), raw(mismatch));
+    assertEquals("VALIDATION_FAILED", json(mismatch).path("error").path("code").asText());
+    String mismatchRaw = raw(mismatch);
+    assertTrue(mismatchRaw.contains("EX-A5") && mismatchRaw.contains("切片哈希"), mismatchRaw);
+    String mismatchDetails = json(mismatch).path("error").path("details").toString();
+    assertTrue(
+        mismatchDetails.contains("\"p2\"") && mismatchDetails.contains("\"p3\""),
+        "details 应定位哈希不一致的要素：" + mismatchDetails);
+    assertFalse(mismatchDetails.contains("\"p1\""), "正常要素不应被误报：" + mismatchDetails);
+    assertEquals(before, store.snapshot(), "EX-A5 拒绝不得产生副作用");
+
+    // 截断文书：p2/p3 区间越界
+    replaceBinding(workId, "甲事实。乙事", "D-01", null);
+    MvcResult truncated = exportReq(workId, "creator", "exp-exa5-trunc", csvBody);
+    assertEquals(422, truncated.getResponse().getStatus(), raw(truncated));
+    String truncatedRaw = raw(truncated);
+    assertTrue(truncatedRaw.contains("EX-A5") && truncatedRaw.contains("越界"), truncatedRaw);
+    String truncatedDetails = json(truncated).path("error").path("details").toString();
+    assertTrue(
+        truncatedDetails.contains("\"p2\"") && truncatedDetails.contains("\"p3\""),
+        "details 应定位越界要素：" + truncatedDetails);
+
+    // 空文本：全部要素区间越界
+    replaceBinding(workId, "", "D-01", null);
+    MvcResult empty = exportReq(workId, "creator", "exp-exa5-empty", csvBody);
+    assertEquals(422, empty.getResponse().getStatus(), raw(empty));
+    String emptyDetails = json(empty).path("error").path("details").toString();
+    for (String id : List.of("p1", "p2", "p3")) {
+      assertTrue(emptyDetails.contains("\"" + id + "\""), "空文本应定位 " + id + "：" + emptyDetails);
+    }
+    assertEquals(before, store.snapshot(), "连续 EX-A5 拒绝不得产生副作用");
+
+    // 区间截断 UTF-16 代理对：p2/p3 边界落在代理对中间
+    replaceBinding(workId, "甲事实。乙事实\uD83D\uDE00", "D-01", null);
+    MvcResult surrogate = exportReq(workId, "creator", "exp-exa5-surrogate", csvBody);
+    assertEquals(422, surrogate.getResponse().getStatus(), raw(surrogate));
+    String surrogateRaw = raw(surrogate);
+    assertTrue(surrogateRaw.contains("EX-A5") && surrogateRaw.contains("代理对"), surrogateRaw);
+    String surrogateDetails = json(surrogate).path("error").path("details").toString();
+    assertTrue(
+        surrogateDetails.contains("\"p2\"") && surrogateDetails.contains("\"p3\""),
+        "details 应定位截断代理对的要素：" + surrogateDetails);
+
+    // 来源版本不一致：绑定 dRev 与工作项/冻结快照不一致
+    replaceBinding(workId, PropositionTestSupport.TEXT, "D-99", null);
+    var beforeSource = store.snapshot();
+    MvcResult source = exportReq(workId, "creator", "exp-exa5-source", csvBody);
+    assertEquals(422, source.getResponse().getStatus(), raw(source));
+    String sourceRaw = raw(source);
+    assertTrue(sourceRaw.contains("EX-A5") && sourceRaw.contains("来源版本不一致"), sourceRaw);
+    String sourceDetails = json(source).path("error").path("details").toString();
+    assertTrue(sourceDetails.contains("\"source\""), "应定位资料来源版本：" + sourceDetails);
+    assertEquals(beforeSource, store.snapshot(), "来源版本拒绝不得产生副作用");
+    assertEquals("FINALIZED", work.state);
+  }
+
+  @Test
+  void jsonContentItemsExportDistinctArtifactsFromSameFinalization() throws Exception {
+    String workId = finalizedWork("exp-art");
+    WorkItem work = store.work(workId);
+    JsonNode prop = exportAndDownloadJson(workId, "exp-art-prop", "PROPOSITION_DATA");
+    JsonNode rel = exportAndDownloadJson(workId, "exp-art-rel", "RELATION_DATA");
+    JsonNode merged = exportAndDownloadJson(workId, "exp-art-merged", "MERGED_RESULT");
+    JsonNode diagram = exportAndDownloadJson(workId, "exp-art-diagram", "DIAGRAM");
+
+    assertNotEquals(prop, rel);
+    assertNotEquals(prop, merged);
+    assertNotEquals(prop, diagram);
+    assertNotEquals(rel, merged);
+    assertNotEquals(rel, diagram);
+    assertNotEquals(merged, diagram);
+
+    for (JsonNode doc : List.of(prop, rel, merged, diagram)) {
+      assertEquals("1.0", doc.path("schemaVersion").asText());
+      assertEquals(work.activePRev, doc.path("pRev").asText());
+      assertEquals("R-01", doc.path("rRev").asText());
+      assertEquals(work.finalId, doc.path("finalId").asText());
+      assertTrue(doc.path("files").isArray());
+      assertEquals(3, doc.path("elements").size());
+      JsonNode e0 = doc.path("elements").get(0);
+      assertEquals("p1", e0.path("elementId").asText());
+      assertEquals("甲事实。", e0.path("quote").asText());
+      assertTrue(e0.path("flags").isArray());
+      assertTrue(e0.path("sourceRefs").path("fromSubmissionIds").isArray());
+      assertEquals(1, doc.path("relations").size());
+      JsonNode r0 = doc.path("relations").get(0);
+      assertEquals("S", r0.path("kind").asText());
+      assertEquals(1, r0.path("seq").asInt());
+      assertEquals(work.activePRev, r0.path("pRev").asText());
+      assertEquals(1, r0.path("operands").get(0).path("ordinal").asInt());
+      assertEquals(2, r0.path("operands").get(1).path("ordinal").asInt());
+      assertTrue(r0.path("warnings").isArray());
+    }
+
+    // PROPOSITION_DATA：命题轮产物（冻结节、裁定、来源）
+    assertEquals("PROPOSITION_DATA", prop.path("contentItem").asText());
+    assertEquals("PROPOSITION_ROUND", prop.path("artifact").asText());
+    assertEquals(work.activePRev, prop.path("propositionRound").path("pRev").asText());
+    assertEquals(1, prop.path("propositionRound").path("sequence").asInt());
+    assertEquals("pa", prop.path("propositionDecision").path("adjudicatorId").asText());
+    assertEquals("dec_seed", prop.path("propositionDecision").path("decisionId").asText());
+    assertEquals("统一裁定", prop.path("propositionDecision").path("reason").asText());
+    assertEquals("D-01", prop.path("source").path("dRev").asText());
+    assertEquals(8, prop.path("source").path("textLength").asInt());
+    assertFalse(prop.has("relationRound"));
+    assertFalse(prop.has("diagram"));
+
+    // RELATION_DATA：关系轮产物（定稿关系、参与角色、关系裁定）
+    assertEquals("RELATION_DATA", rel.path("contentItem").asText());
+    assertEquals("RELATION_ROUND", rel.path("artifact").asText());
+    JsonNode rr = rel.path("relationRound");
+    assertEquals("R-01", rr.path("rRev").asText());
+    assertEquals(work.activePRev, rr.path("pRev").asText());
+    assertEquals(work.finalId, rr.path("finalId").asText());
+    assertEquals("ra", rr.path("finalizedBy").asText());
+    assertFalse(rr.path("finalizedAt").asText().isBlank());
+    assertFalse(rr.path("submissionDigest").asText().isBlank());
+    assertEquals(1, rr.path("relationCount").asInt());
+    assertTrue(rr.path("participantIds").toString().contains("r1"));
+    assertTrue(rr.path("participantIds").toString().contains("r2"));
+    JsonNode rd = rel.path("relationDecision");
+    assertEquals(work.finalId, rd.path("finalId").asText());
+    assertEquals("ra", rd.path("adjudicatorId").asText());
+    assertFalse(rd.path("decidedAt").asText().isBlank());
+    assertFalse(rel.has("propositionRound"));
+    assertFalse(rel.has("document"));
+
+    // MERGED_RESULT：原文、指南、切割、命题及关系、版本与两轮裁定
+    assertEquals("MERGED_RESULT", merged.path("contentItem").asText());
+    assertEquals("MERGED_RESULT", merged.path("artifact").asText());
+    JsonNode doc = merged.path("document");
+    assertEquals("甲事实。乙事实。", doc.path("text").asText());
+    assertEquals(8, doc.path("textLength").asInt());
+    assertEquals("(2023)苏0106民初18909号", doc.path("caseNo").asText());
+    JsonNode guide = merged.path("guide");
+    assertEquals("G-01", guide.path("gRev").asText());
+    assertEquals("G-01", guide.path("guideRevisionId").asText());
+    assertEquals(15, guide.path("enabledLabelCodes").size());
+    assertEquals("指南 §4.2", guide.path("guideClauses").get(0).asText());
+    JsonNode cut = merged.path("cut");
+    assertEquals("cRev_unified_auto", cut.path("cRev").asText());
+    assertEquals(2, cut.path("units").size());
+    assertEquals(2, cut.path("unitCount").asInt());
+    assertEquals(0, cut.path("units").get(0).path("start16").asInt());
+    assertEquals(4, cut.path("units").get(0).path("end16").asInt());
+    JsonNode versions = merged.path("versions");
+    assertEquals("G-01", versions.path("gRev").asText());
+    assertEquals("D-01", versions.path("dRev").asText());
+    assertEquals("cRev_unified_auto", versions.path("cRev").asText());
+    assertEquals(work.activePRev, versions.path("pRev").asText());
+    assertEquals("R-01", versions.path("rRev").asText());
+    assertEquals(work.finalId, versions.path("finalId").asText());
+    assertEquals(work.activePRev, merged.path("propositionRound").path("pRev").asText());
+    assertEquals(work.finalId, merged.path("relationRound").path("finalId").asText());
+    assertFalse(merged.path("finalSnapshot").path("finalizedAt").asText().isBlank());
+    assertEquals("ra", merged.path("finalSnapshot").path("finalizedBy").asText());
+    assertEquals(1, merged.path("finalSnapshot").path("relationCount").asInt());
+
+    // DIAGRAM：复用正式图投影（节点、边、元信息）
+    assertEquals("DIAGRAM", diagram.path("contentItem").asText());
+    assertEquals("DIAGRAM", diagram.path("artifact").asText());
+    JsonNode dg = diagram.path("diagram");
+    assertEquals("1.0", dg.path("schemaVersion").asText());
+    assertEquals("FULL", dg.path("view").asText());
+    assertEquals(work.finalId, dg.path("meta").path("finalId").asText());
+    assertEquals(work.activePRev, dg.path("meta").path("pRev").asText());
+    assertEquals("R-01", dg.path("meta").path("rRev").asText());
+    assertTrue(dg.path("meta").path("exportReady").asBoolean());
+    boolean sawP1 = false;
+    boolean sawRelationNode = false;
+    for (JsonNode node : dg.path("nodes")) {
+      if ("p1".equals(node.path("id").asText()) && "PROPOSITION".equals(node.path("kind").asText())) {
+        sawP1 = true;
+      }
+      if ("RELATION".equals(node.path("kind").asText())) {
+        sawRelationNode = true;
+      }
+    }
+    assertTrue(sawP1, "图示 JSON 应含命题节点 p1：" + dg.path("nodes"));
+    assertTrue(sawRelationNode, "图示 JSON 应含关系节点：" + dg.path("nodes"));
+    assertFalse(dg.path("edges").isEmpty());
+    assertEquals("SOURCE", dg.path("edges").get(0).path("role").asText());
+    assertFalse(diagram.has("propositionRound"));
+    assertFalse(diagram.has("relationRound"));
   }
 
   private JsonNode pngMeta(byte[] png) throws Exception {

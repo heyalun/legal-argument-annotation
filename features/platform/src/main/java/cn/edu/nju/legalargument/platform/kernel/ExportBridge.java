@@ -434,6 +434,9 @@ public final class ExportBridge {
             .thenComparingInt(PropositionElement::displayNo)
             .thenComparing(PropositionElement::elementId));
     checkEx01(work, elements);
+    validateSourceAndQuotes(work, binding, frozen, elements);
+    String sourceText = binding.text == null ? "" : binding.text;
+    FinalSnapshot finalSnapshot = store.finalSnapshot(work.finalId);
 
     RenderInputProjection.Result projected = RenderInputProjection.projectFormal(snapshot);
     if (projected instanceof RenderInputProjection.Rejected rejected) {
@@ -480,9 +483,15 @@ public final class ExportBridge {
                   .toJson(
                       jsonExport(
                           work,
+                          task,
+                          binding,
                           frozen,
                           elements,
                           relations,
+                          finalSnapshot,
+                          input,
+                          title,
+                          sourceText,
                           exportedAt,
                           range,
                           contentItem,
@@ -491,7 +500,7 @@ public final class ExportBridge {
           case "CSV" ->
               renderCsv(
                   elements,
-                  binding == null ? "" : binding.text,
+                  sourceText,
                   work,
                   caseNo,
                   exportedAt,
@@ -553,6 +562,99 @@ public final class ExportBridge {
     }
   }
 
+  /**
+   * EX-A5（export-spec.json）：导出前核验原文来源版本（绑定与工作项/冻结快照一致）、每个要素的
+   * UTF-16 半开区间与切片哈希（quoteHash）；异常时以 422 VALIDATION_FAILED 阻止交付并定位要素。
+   */
+  private static void validateSourceAndQuotes(
+      WorkItem work,
+      PropositionBinding binding,
+      PropositionWorkspace.FrozenVersion frozen,
+      List<PropositionElement> elements) {
+    List<ErrorResponse.Detail> details = new ArrayList<>();
+    if (binding == null) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 缺少命题工作区绑定，无法核验原文来源版本", "PropositionBinding"));
+      throw new ApiException("VALIDATION_FAILED", details, "导出完整性校验未通过（EX-A5）");
+    }
+    if (!Objects.equals(work.id, binding.workId)) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 workId 与工作项不一致", work.id));
+    }
+    if (!Objects.equals(binding.taskId, work.taskId)
+        || !Objects.equals(binding.taskId, frozen.taskId())) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 taskId 与工作项/冻结快照不一致", work.taskId));
+    }
+    if (!Objects.equals(binding.docId, work.docId)) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 docId 与工作项不一致", work.docId));
+    }
+    if (!Objects.equals(binding.dRev, work.dRev)
+        || !Objects.equals(binding.dRev, frozen.dRev())) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 dRev 与工作项/冻结快照不一致", work.dRev));
+    }
+    if (!Objects.equals(binding.gRev, work.gRev)
+        || !Objects.equals(binding.gRev, frozen.gRev())) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 gRev 与工作项/冻结快照不一致", work.gRev));
+    }
+    if (!Objects.equals(binding.cRev, frozen.cRev())) {
+      details.add(
+          new ErrorResponse.Detail(
+              "source", work.id, "EX-A5 来源版本不一致：绑定 cRev 与冻结快照不一致", frozen.cRev()));
+    }
+    String text = binding.text == null ? "" : binding.text;
+    for (PropositionElement e : elements) {
+      String id = e.elementId();
+      if (e.start16() < 0 || e.end16() <= e.start16() || e.end16() > text.length()) {
+        details.add(
+            new ErrorResponse.Detail(
+                "quote",
+                id,
+                "EX-A5 要素 " + id + " 原文区间越界或为空：[" + e.start16() + "," + e.end16()
+                    + ") 不在原文长度 " + text.length() + " 内",
+                "0 <= start16 < end16 <= " + text.length()));
+        continue;
+      }
+      if (cutsSurrogate(text, e.start16()) || cutsSurrogate(text, e.end16())) {
+        details.add(
+            new ErrorResponse.Detail(
+                "quote",
+                id,
+                "EX-A5 要素 " + id + " 原文区间截断 UTF-16 代理对",
+                "区间边界不得落在代理对中间"));
+        continue;
+      }
+      String expected = PropositionWorkspace.hash(text.substring(e.start16(), e.end16()));
+      if (!expected.equals(e.quoteHash())) {
+        details.add(
+            new ErrorResponse.Detail(
+                "quote",
+                id,
+                "EX-A5 要素 " + id + " 切片哈希与冻结 quoteHash 不一致",
+                e.quoteHash()));
+      }
+    }
+    if (!details.isEmpty()) {
+      throw new ApiException("VALIDATION_FAILED", details, "导出完整性校验未通过（EX-A5）");
+    }
+  }
+
+  private static boolean cutsSurrogate(String text, int offset) {
+    return offset > 0
+        && offset < text.length()
+        && Character.isHighSurrogate(text.charAt(offset - 1))
+        && Character.isLowSurrogate(text.charAt(offset));
+  }
+
   private static ApiException integrityFailure(
       WorkItem work, List<RenderInputProjection.Issue> issues) {
     boolean cycle =
@@ -597,9 +699,15 @@ public final class ExportBridge {
 
   private static Map<String, Object> jsonExport(
       WorkItem work,
+      Task task,
+      PropositionBinding binding,
       PropositionWorkspace.FrozenVersion frozen,
       List<PropositionElement> elements,
       List<StoredRelation> relations,
+      FinalSnapshot finalSnapshot,
+      RenderInput input,
+      String title,
+      String sourceText,
       String exportedAt,
       String range,
       String contentItem,
@@ -625,17 +733,27 @@ public final class ExportBridge {
       m.put("start16", e.start16());
       m.put("end16", e.end16());
       m.put("quoteHash", e.quoteHash());
+      m.put("quote", sourceText.substring(e.start16(), e.end16()));
+      List<String> flags = new ArrayList<>(e.flags());
+      flags.sort(Comparator.naturalOrder());
+      m.put("flags", flags);
+      Map<String, Object> sourceRefs = new LinkedHashMap<>();
+      sourceRefs.put("fromSubmissionIds", new ArrayList<>(e.sourceSubmissionIds()));
+      sourceRefs.put("fromElementIds", List.of());
+      m.put("sourceRefs", sourceRefs);
       elementList.add(m);
     }
     List<StoredRelation> ordered = new ArrayList<>(relations);
     ordered.sort(
         Comparator.comparingInt((StoredRelation r) -> r.seq)
-            .thenComparing(r -> r.relationId));
+            .thenComparing(r -> r.relationId == null ? "" : r.relationId));
     List<Map<String, Object>> relationList = new ArrayList<>();
     for (StoredRelation r : ordered) {
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("relationId", r.relationId);
+      m.put("seq", r.seq);
       m.put("kind", r.kind);
+      m.put("pRev", r.pRev);
       m.put("expression", r.expression);
       List<Map<String, Object>> operands = new ArrayList<>();
       List<String> nested = new ArrayList<>();
@@ -644,6 +762,7 @@ public final class ExportBridge {
         o.put("role", op.role());
         o.put("kind", op.kind());
         o.put("id", op.id());
+        o.put("ordinal", op.ordinal());
         operands.add(o);
         if ("RELATION".equals(op.kind())) {
           nested.add(op.id());
@@ -651,8 +770,23 @@ public final class ExportBridge {
       }
       m.put("operands", operands);
       m.put("nestedRefs", nested);
+      List<Map<String, Object>> warnings = new ArrayList<>();
+      for (StoredRelation.Warning w : r.warnings) {
+        Map<String, Object> wm = new LinkedHashMap<>();
+        wm.put("code", w.code());
+        wm.put("message", w.message());
+        warnings.add(wm);
+      }
+      m.put("warnings", warnings);
+      if (r.exceptionReason != null) {
+        m.put("exceptionReason", r.exceptionReason);
+      }
+      if (r.confirmationReason != null) {
+        m.put("confirmationReason", r.confirmationReason);
+      }
       relationList.add(m);
     }
+
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("schemaVersion", "1.0");
     body.put("caseNo", caseNo);
@@ -663,11 +797,305 @@ public final class ExportBridge {
     body.put("finalId", work.finalId);
     body.put("generatedAt", exportedAt);
     body.put("range", range);
+    body.put("contentItem", contentItem);
     body.put("meta", meta);
     body.put("elements", elementList);
     body.put("relations", relationList);
     body.put("files", List.of());
+
+    switch (contentItem) {
+      case "PROPOSITION_DATA" -> {
+        body.put("artifact", "PROPOSITION_ROUND");
+        body.put("source", sourceSection(work, binding, frozen, sourceText));
+        body.put("propositionRound", propositionRound(frozen));
+        body.put("propositionDecision", propositionDecision(frozen));
+      }
+      case "RELATION_DATA" -> {
+        body.put("artifact", "RELATION_ROUND");
+        body.put("relationRound", relationRound(work, finalSnapshot));
+        body.put("relationDecision", relationDecision(work, finalSnapshot));
+      }
+      case "MERGED_RESULT" -> {
+        body.put("artifact", "MERGED_RESULT");
+        body.put("document", documentSection(work, frozen, title, caseNo, sourceText));
+        body.put("guide", guideSection(work, task, binding, frozen));
+        body.put("cut", cutSection(work, binding, frozen));
+        body.put("versions", versionsSection(work, frozen));
+        body.put("propositionRound", propositionRound(frozen));
+        body.put("propositionDecision", propositionDecision(frozen));
+        body.put("relationRound", relationRound(work, finalSnapshot));
+        body.put("relationDecision", relationDecision(work, finalSnapshot));
+        body.put("finalSnapshot", finalSnapshotSection(work, finalSnapshot));
+      }
+      case "DIAGRAM" -> {
+        body.put("artifact", "DIAGRAM");
+        body.put("diagram", diagramSection(work, input, exportedAt));
+      }
+      default -> throw new IllegalStateException("未支持 JSON 内容项：" + contentItem);
+    }
     return body;
+  }
+
+  private static Map<String, Object> sourceSection(
+      WorkItem work,
+      PropositionBinding binding,
+      PropositionWorkspace.FrozenVersion frozen,
+      String sourceText) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("workId", work.id);
+    m.put("taskId", work.taskId);
+    m.put("docId", work.docId);
+    m.put("dRev", frozen.dRev());
+    m.put("gRev", frozen.gRev());
+    m.put("cRev", frozen.cRev());
+    m.put("textLength", sourceText.length());
+    m.put("participantIds", new ArrayList<>(frozen.participantIds()));
+    m.put("sourceSubmissionIds", new ArrayList<>(frozen.sourceSubmissionIds()));
+    return m;
+  }
+
+  private static Map<String, Object> propositionRound(PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("artifact", "PROPOSITION_ROUND");
+    m.put("pRev", frozen.pRev());
+    m.put("workId", frozen.workId());
+    m.put("taskId", frozen.taskId());
+    m.put("dRev", frozen.dRev());
+    m.put("gRev", frozen.gRev());
+    m.put("cRev", frozen.cRev());
+    m.put("sequence", frozen.sequence());
+    m.put("status", frozen.status());
+    m.put("schemaVersion", frozen.schemaVersion());
+    m.put("frozenAt", frozen.frozenAt());
+    m.put("adjudicatorId", frozen.adjudicatorId());
+    m.put("participantIds", new ArrayList<>(frozen.participantIds()));
+    m.put("sourceSubmissionIds", new ArrayList<>(frozen.sourceSubmissionIds()));
+    m.put("decisionId", frozen.decisionId());
+    m.put("reason", frozen.reason());
+    m.put("guideClauses", new ArrayList<>(frozen.guideClauses()));
+    m.put("labelCounts", new TreeMap<>(frozen.labelCounts()));
+    m.put("unmatchedRate", frozen.unmatchedRate());
+    return m;
+  }
+
+  private static Map<String, Object> propositionDecision(PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("decisionId", frozen.decisionId());
+    m.put("pRev", frozen.pRev());
+    m.put("adjudicatorId", frozen.adjudicatorId());
+    m.put("decidedAt", frozen.frozenAt());
+    m.put("reason", frozen.reason());
+    m.put("guideClauses", new ArrayList<>(frozen.guideClauses()));
+    m.put("participantIds", new ArrayList<>(frozen.participantIds()));
+    m.put("sourceSubmissionIds", new ArrayList<>(frozen.sourceSubmissionIds()));
+    return m;
+  }
+
+  private static Map<String, Object> relationRound(WorkItem work, FinalSnapshot snapshot) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("artifact", "RELATION_ROUND");
+    m.put("rRev", work.rRev);
+    m.put("pRev", work.activePRev);
+    m.put("finalId", work.finalId);
+    m.put("workId", work.id);
+    m.put("taskId", work.taskId);
+    m.put("docId", work.docId);
+    m.put("dRev", work.dRev);
+    m.put("gRev", work.gRev);
+    m.put("cRev", snapshot != null ? snapshot.cRev : null);
+    m.put("finalizedAt", snapshot != null ? snapshot.finalizedAt : null);
+    m.put("finalizedBy", snapshot != null ? snapshot.finalizedBy : null);
+    m.put("submissionDigest", snapshot != null ? snapshot.submissionDigest : null);
+    m.put("relationCount", snapshot != null ? snapshot.relationCount : 0);
+    m.put(
+        "manualConfirmationRequired",
+        snapshot != null && snapshot.manualConfirmationRequired);
+    m.put(
+        "warnings",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.warnings));
+    m.put(
+        "participantIds",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.participantIds));
+    m.put(
+        "submitterIds",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.submitterIds));
+    m.put("sourceDraftId", snapshot != null ? snapshot.sourceDraftId : null);
+    return m;
+  }
+
+  private static Map<String, Object> relationDecision(WorkItem work, FinalSnapshot snapshot) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("decisionId", work.finalId);
+    m.put("rRev", work.rRev);
+    m.put("pRev", work.activePRev);
+    m.put("finalId", work.finalId);
+    m.put("adjudicatorId", snapshot != null ? snapshot.finalizedBy : null);
+    m.put("decidedAt", snapshot != null ? snapshot.finalizedAt : null);
+    m.put("submissionDigest", snapshot != null ? snapshot.submissionDigest : null);
+    m.put("relationCount", snapshot != null ? snapshot.relationCount : 0);
+    m.put(
+        "manualConfirmationRequired",
+        snapshot != null && snapshot.manualConfirmationRequired);
+    m.put(
+        "warnings",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.warnings));
+    m.put(
+        "participantIds",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.participantIds));
+    m.put(
+        "submitterIds",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.submitterIds));
+    m.put("sourceDraftId", snapshot != null ? snapshot.sourceDraftId : null);
+    return m;
+  }
+
+  private static Map<String, Object> documentSection(
+      WorkItem work,
+      PropositionWorkspace.FrozenVersion frozen,
+      String title,
+      String caseNo,
+      String sourceText) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("docId", work.docId);
+    m.put("dRev", frozen.dRev());
+    m.put("caseNo", caseNo);
+    m.put("title", title == null ? "" : title);
+    m.put("text", sourceText);
+    m.put("textLength", sourceText.length());
+    return m;
+  }
+
+  private static Map<String, Object> guideSection(
+      WorkItem work,
+      Task task,
+      PropositionBinding binding,
+      PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("gRev", frozen.gRev());
+    m.put("guideRevisionId", task == null ? null : task.guideRevisionId);
+    List<String> labels =
+        task != null && !task.enabledLabelCodes.isEmpty()
+            ? new ArrayList<>(task.enabledLabelCodes)
+            : new ArrayList<>(binding.enabledLabelCodes);
+    labels.sort(Comparator.naturalOrder());
+    m.put("enabledLabelCodes", labels);
+    m.put("guideClauses", new ArrayList<>(frozen.guideClauses()));
+    return m;
+  }
+
+  private static Map<String, Object> cutSection(
+      WorkItem work,
+      PropositionBinding binding,
+      PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("cRev", frozen.cRev());
+    m.put("unifiedCutVersion", work.unifiedCutVersion);
+    m.put("unifiedCutBy", work.unifiedCutBy);
+    List<Map<String, Object>> units = new ArrayList<>();
+    for (var interval : binding.cutUnits) {
+      Map<String, Object> u = new LinkedHashMap<>();
+      u.put("start16", interval.start16());
+      u.put("end16", interval.end16());
+      units.add(u);
+    }
+    m.put("units", units);
+    m.put("unitCount", units.size());
+    return m;
+  }
+
+  private static Map<String, Object> versionsSection(
+      WorkItem work, PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("gRev", work.gRev);
+    m.put("dRev", work.dRev);
+    m.put("cRev", frozen.cRev());
+    m.put("pRev", work.activePRev);
+    m.put("rRev", work.rRev);
+    m.put("finalId", work.finalId);
+    return m;
+  }
+
+  private static Map<String, Object> finalSnapshotSection(
+      WorkItem work, FinalSnapshot snapshot) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("finalId", work.finalId);
+    m.put("workId", work.id);
+    m.put("taskId", work.taskId);
+    m.put("docId", work.docId);
+    m.put("pRev", work.activePRev);
+    m.put("rRev", work.rRev);
+    m.put("gRev", work.gRev);
+    m.put("dRev", work.dRev);
+    m.put("cRev", snapshot != null ? snapshot.cRev : null);
+    m.put("finalizedAt", snapshot != null ? snapshot.finalizedAt : null);
+    m.put("finalizedBy", snapshot != null ? snapshot.finalizedBy : null);
+    m.put("submissionDigest", snapshot != null ? snapshot.submissionDigest : null);
+    m.put("relationCount", snapshot != null ? snapshot.relationCount : 0);
+    m.put(
+        "manualConfirmationRequired",
+        snapshot != null && snapshot.manualConfirmationRequired);
+    m.put(
+        "warnings",
+        snapshot == null ? List.of() : new ArrayList<>(snapshot.warnings));
+    return m;
+  }
+
+  private static Map<String, Object> diagramSection(
+      WorkItem work, RenderInput input, String exportedAt) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("schemaVersion", input.schemaVersion());
+    Map<String, Object> meta = new LinkedHashMap<>();
+    RenderInput.Meta im = input.meta();
+    meta.put("workId", im.workId());
+    meta.put("caseNo", im.caseNo());
+    meta.put("pRev", im.pRev());
+    meta.put("rRev", im.rRev());
+    meta.put("finalId", im.finalId());
+    meta.put("gRev", im.gRev());
+    meta.put("dRev", im.dRev());
+    meta.put("exportReady", im.exportReady());
+    meta.put("preview", im.preview());
+    meta.put("generatedAt", im.generatedAt() == null ? exportedAt : im.generatedAt());
+    m.put("meta", meta);
+    m.put("view", input.view() == null ? null : input.view().name());
+    List<Map<String, Object>> nodes = new ArrayList<>();
+    for (RenderInput.Node n : input.nodes()) {
+      Map<String, Object> nm = new LinkedHashMap<>();
+      nm.put("id", n.id());
+      nm.put("kind", n.kind() == null ? null : n.kind().name());
+      nm.put("label", n.label());
+      nm.put("typeCode", n.typeCode());
+      nm.put("displayNo", n.displayNo());
+      nm.put("relationKind", n.relationKind() == null ? null : n.relationKind().name());
+      nm.put("symbol", n.symbol());
+      nm.put("expression", n.expression());
+      nm.put("collapsed", n.collapsed());
+      nodes.add(nm);
+    }
+    m.put("nodes", nodes);
+    List<Map<String, Object>> edges = new ArrayList<>();
+    for (RenderInput.Edge e : input.edges()) {
+      Map<String, Object> em = new LinkedHashMap<>();
+      em.put("id", e.id());
+      em.put("from", e.from());
+      em.put("to", e.to());
+      em.put("role", e.role() == null ? null : e.role().name());
+      em.put("ordinal", e.ordinal());
+      edges.add(em);
+    }
+    m.put("edges", edges);
+    if (input.cycle() != null) {
+      m.put("cycle", new ArrayList<>(input.cycle()));
+    }
+    List<Map<String, Object>> warnings = new ArrayList<>();
+    for (RenderInput.Warning w : input.warnings()) {
+      Map<String, Object> wm = new LinkedHashMap<>();
+      wm.put("code", w.code());
+      wm.put("message", w.message());
+      warnings.add(wm);
+    }
+    m.put("warnings", warnings);
+    return m;
   }
 
   private static byte[] renderCsv(
@@ -692,13 +1120,7 @@ public final class ExportBridge {
     sb.append("# schemaVersion=1.0\n");
     sb.append("elementId,displayNo,typeCode,start16,end16,quote\n");
     for (PropositionElement e : elements) {
-      String quote = "";
-      if (text != null
-          && e.start16() >= 0
-          && e.end16() >= e.start16()
-          && e.end16() <= text.length()) {
-        quote = text.substring(e.start16(), e.end16());
-      }
+      String quote = text.substring(e.start16(), e.end16());
       sb.append(csv(e.elementId()))
           .append(',')
           .append(e.displayNo())

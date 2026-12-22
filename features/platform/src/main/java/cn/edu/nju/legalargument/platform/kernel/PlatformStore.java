@@ -32,6 +32,8 @@ public class PlatformStore {
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
   /** 导出作业（F8）：jobId → 作业与分卷内容；仅成功导出写入。 */
   private final Map<String, ExportJob> exportJobs = new ConcurrentHashMap<>();
+  /** 定稿快照（T08）：finalId → 不可变快照（两轮版本与关系裁定链）；仅定稿成功写入。 */
+  private final Map<String, FinalSnapshot> finalSnapshots = new ConcurrentHashMap<>();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
@@ -48,6 +50,7 @@ public class PlatformStore {
     receipts.clear();
     reopenRequests.clear();
     exportJobs.clear();
+    finalSnapshots.clear();
     auditEvents.clear();
     transitions.clear();
     notifications.clear();
@@ -147,6 +150,14 @@ public class PlatformStore {
 
   public ExportJob exportJob(String jobId) {
     return jobId == null ? null : exportJobs.get(jobId);
+  }
+
+  public void putFinalSnapshot(FinalSnapshot snapshot) {
+    finalSnapshots.put(snapshot.finalId, snapshot);
+  }
+
+  public FinalSnapshot finalSnapshot(String finalId) {
+    return finalId == null ? null : finalSnapshots.get(finalId);
   }
 
   public void appendAudit(AuditEvent event) {
@@ -343,6 +354,8 @@ public class PlatformStore {
     for (Notification n : notifications) {
       notificationSig.add(n.signature());
     }
+    Map<String, String> finalSig = new TreeMap<>();
+    finalSnapshots.forEach((id, s) -> finalSig.put(id, s.signature()));
     return new Snapshot(
         workSig,
         draftSig,
@@ -352,7 +365,8 @@ public class PlatformStore {
         transitions.size(),
         receipts.size(),
         bindingSig,
-        notificationSig);
+        notificationSig,
+        finalSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -373,5 +387,6 @@ public class PlatformStore {
       int transitions,
       int receipts,
       Map<String, String> propositionBindings,
-      List<String> notifications) {}
+      List<String> notifications,
+      Map<String, String> finalSnapshots) {}
 }

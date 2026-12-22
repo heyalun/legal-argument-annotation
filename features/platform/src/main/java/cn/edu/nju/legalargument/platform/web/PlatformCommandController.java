@@ -7,6 +7,7 @@ import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
 import cn.edu.nju.legalargument.platform.kernel.ExportJob;
+import cn.edu.nju.legalargument.platform.kernel.FinalSnapshot;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
@@ -1028,6 +1029,32 @@ public class PlatformCommandController {
     work.subFlags.clear();
     kernel.recalcStaffCounts(work);
     work.revision++;
+    String finalizedAt =
+        java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString();
+    String relationDraftId =
+        authoritativeDrafts.isEmpty() ? null : authoritativeDrafts.get(0).id;
+    store.putFinalSnapshot(
+        new FinalSnapshot(
+            work.finalId,
+            work.id,
+            work.taskId,
+            work.docId,
+            work.activePRev,
+            work.rRev,
+            work.gRev,
+            work.dRev,
+            binding.cRev,
+            finalizedAt,
+            actor.id(),
+            digest,
+            relationCount,
+            manualConfirmationRequired,
+            warningsView,
+            new ArrayList<>(
+                kernel.effectiveAssigned(work, PlatformKernel.RELATION_ANNOTATOR_ROLE)),
+            new ArrayList<>(work.relationSubmitters),
+            relationDraftId,
+            authoritativeRelations));
     kernel.recordTransition("T08", action, from, work.state, actor, "关系裁定确认定稿，写入 rRev 与 FinalSnapshot");
     StringBuilder auditDetail = new StringBuilder("定稿关系并写入 rRev / FinalSnapshot（权威关系 ")
         .append(relationCount)
