@@ -60,6 +60,7 @@
 | `kernel/CompareBridge`（v1.19） | 拆分只读派生 `buildPropositionResult`/`buildRelationResult` 与报告保存/回读：`savePropositionReport`/`saveRelationReport`（固定版本/算法/参数/提交集合摘要，关系轮附 `alignment{basis:SNAPSHOT_ELEMENT_ID,pRev,mapping[]}` 与 `parameters:{}`）、`listPropositionReports`/`listRelationReports`（实时计算 `current`，新有效提交/版本变化使旧报告成为历史） |
 | `web/PlatformCompareController`（v1.19） | 新增 `POST/GET /works/{w}/proposition-compare-reports`、`POST/GET /works/{w}/relation-compare-reports`：保存要求 Idempotency-Key（同键同摘要重放同一 reportId、异摘要 409 KEY_REUSED），写 1 条 `OTHER` 审计（`PROPOSITION_COMPARE_REPORT`/`RELATION_COMPARE_REPORT`）与回执；回读仅对应轮次当前有效裁定者 |
 | `web/PlatformReadController.listTasks`（v1.20） | `GET /api/v1/annotation/tasks`：认证 401；只读、不写审计；按 `PlatformKernel.taskVisibleTo` 过滤当前主体可见任务（创建者、DRAFT 配置且仍持角色、PUBLISHED 当前有效分配）；摘要含 `documentCount`/`workCount`（非创建者仅计可见工作项及对应文书）、DRAFT `missingForPublish`、归档与截止字段；按任务 ID 数字后缀降序；`PlatformTaskFlowTest` 覆盖 |
+| `frontend/src/features/platform`（工作项流程命令面板） | `WorkDetailPage` 接入 `WorkflowActions`：人员分配（`assignments`）、草稿提交（`submissions`）、人工确认推进（`advance-confirm`）、命题冻结（`freeze`，显式确认 + 提交摘要 + 裁定依据/无 IS 确认）、关系定稿（`finalize`，显式确认 + `relationSubmissionDigest`）、定稿前回退申请/审批/执行（`reopen-requests` 三步链）；所有命令带 `If-Match` 与自动 `Idempotency-Key`，字段严格按 `contracts/platform/api-conventions.json` 白名单；`workflowActions.ts` 抽离在途主体守卫（切主体后旧成功/失败回包统一废弃，不回调 `onChanged`）；`actorIsolation.test.mjs` 覆盖 8 条（含命令在途切主体成功/失败丢弃） |
 ## 骨架约定与待接项
 
 - **认证为骨架占位**：请求头 `X-Actor-Id` 从内存用户目录解析主体与角色；接入正式会话认证后只替换 `PlatformKernel.authenticate` 的解析来源，7 步判定顺序不变。
