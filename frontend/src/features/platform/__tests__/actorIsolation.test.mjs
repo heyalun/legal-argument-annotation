@@ -26,6 +26,7 @@ const { getActorId, setActorId } = await import('../../../api/client.ts')
 const { listRecentTasks, rememberTask } = await import('../recentTasks.ts')
 const { actorScopedView } = await import('../actorScoped.ts')
 const { submitCreateTask } = await import('../taskCreation.ts')
+const { submitUpdateTask } = await import('../taskUpdate.ts')
 const { submitWorkflowAction } = await import('../workflowActions.ts')
 
 test('同浏览器切主体：私有任务名/ID 不在最近记录中跨主体泄漏', () => {
@@ -300,6 +301,79 @@ test('工作项流程命令在途切主体：旧成功/失败回包均丢弃', a
     })
     assert.equal(ok.kind, 'success')
     assert.deepEqual(ok.data, { workId: 'w_1', state: 'FINALIZED' })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('任务草稿配置保存在途切主体：旧成功/失败回包均丢弃，同主体正常保存', async () => {
+  const originalFetch = globalThis.fetch
+  storage.clear()
+  setActorId('u_creator')
+  const calls = []
+  let resolveFetch
+  globalThis.fetch = (url, init) => {
+    calls.push({ url, init })
+    return new Promise((resolve) => {
+      resolveFetch = resolve
+    })
+  }
+  try {
+    const pendingSuccess = submitUpdateTask({
+      taskId: 't_1',
+      etag: '"2"',
+      payload: { name: 'Updated task', rounds: { proposition: { annotatorIds: [] } } },
+      requestActor: 'u_creator',
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/v1/annotation/tasks/t_1')
+    assert.equal(calls[0].init.method, 'PUT')
+    assert.equal(calls[0].init.headers['X-Actor-Id'], 'u_creator')
+    assert.equal(calls[0].init.headers['If-Match'], '"2"')
+    assert.ok(calls[0].init.headers['Idempotency-Key'])
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      name: 'Updated task',
+      rounds: { proposition: { annotatorIds: [] } },
+    })
+
+    setActorId('u_stranger')
+    resolveFetch(jsonResponse(200, { taskId: 't_1', taskStatus: 'DRAFT', revision: 3, etag: '"3"' }))
+    assert.deepEqual(await pendingSuccess, { kind: 'stale' })
+
+    setActorId('u_creator')
+    let resolveFailure
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        resolveFailure = resolve
+      })
+    const pendingFailure = submitUpdateTask({
+      taskId: 't_1',
+      etag: '"3"',
+      payload: { name: 'Rejected task' },
+      requestActor: 'u_creator',
+    })
+    setActorId('u_stranger')
+    resolveFailure(jsonResponse(409, { error: { code: 'STAGE_CLOSED', message: 'closed' } }))
+    assert.deepEqual(await pendingFailure, { kind: 'stale' })
+
+    setActorId('u_creator')
+    globalThis.fetch = async () =>
+      jsonResponse(200, {
+        taskId: 't_1',
+        taskStatus: 'DRAFT',
+        missingForPublish: ['至少选入 1 份有效文书'],
+        revision: 4,
+        etag: '"4"',
+      })
+    const ok = await submitUpdateTask({
+      taskId: 't_1',
+      etag: '"3"',
+      payload: { name: 'Saved task' },
+      requestActor: 'u_creator',
+    })
+    assert.equal(ok.kind, 'updated')
+    assert.equal(ok.response.revision, 4)
+    assert.equal(ok.response.etag, '"4"')
   } finally {
     globalThis.fetch = originalFetch
   }

@@ -5,6 +5,7 @@ import { Link } from '../../../router'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { rememberTask } from '../recentTasks'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
+import { TaskConfigEditor } from './TaskConfigEditor'
 
 type WorkSummary = {
   workId: string
@@ -20,9 +21,26 @@ type TaskDetail = {
   name?: string
   description?: string
   course?: string
-  guideRevisionId?: string
+  guideRevisionId?: string | null
   documents?: unknown[]
-  rounds?: Record<string, unknown>
+  enabledLabelCodes?: string[]
+  cancelRequiredSubclassAcknowledged?: boolean
+  diffThreshold?: number
+  cutToleranceChars?: number
+  advanceMode?: string
+  deadlineAt?: string | null
+  rounds?: {
+    proposition?: {
+      annotatorIds?: string[]
+      adjudicatorId?: string | null
+      coAssignmentAcknowledged?: boolean
+    }
+    relation?: {
+      annotatorIds?: string[]
+      adjudicatorId?: string | null
+      coAssignmentAcknowledged?: boolean
+    }
+  }
   taskStatus: string
   publishedAt?: string
   configLocked?: boolean
@@ -227,6 +245,14 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               </div>
             </div>
           </section>
+
+          {task.taskStatus === 'DRAFT' && !task.archived && (
+            <TaskConfigEditor
+              key={`${actorId}:${task.taskId}`}
+              task={task}
+              onSaved={() => setReloadToken((value) => value + 1)}
+            />
+          )}
 
           <section className="panel">
             <div className="section-head">
