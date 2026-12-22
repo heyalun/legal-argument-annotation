@@ -278,6 +278,113 @@ class PlatformTaskFlowTest {
   }
 
   @Test
+  void listTasksReturnsOnlyVisibleSummariesNewestFirstWithoutSideEffects() throws Exception {
+    MvcResult noAuth = mvc.perform(get("/api/v1/annotation/tasks")).andReturn();
+    assertEquals(401, noAuth.getResponse().getStatus());
+    assertEquals("UNAUTHENTICATED", json(noAuth).path("error").path("code").asText());
+
+    String draftId =
+        json(
+                postJson(
+                    "/api/v1/annotation/tasks",
+                    "u_creator",
+                    "k-list-draft",
+                    null,
+                    "{\"name\":\"缺项草稿\"}"))
+            .path("taskId")
+            .asText();
+    MvcResult fullDraft =
+        postJson("/api/v1/annotation/tasks", "u_creator", "k-list-full", null, fullConfig(2));
+    assertEquals(200, fullDraft.getResponse().getStatus(), fullDraft.getResponse().getContentAsString());
+    JsonNode fullJson = json(fullDraft);
+    String taskId = fullJson.path("taskId").asText();
+
+    // DRAFT 按草稿配置可见（仍持对应角色），非创建者尚无可见工作项与文书
+    MvcResult draftByAssigned =
+        mvc.perform(get("/api/v1/annotation/tasks").header("X-Actor-Id", "u_a1")).andReturn();
+    assertEquals(200, draftByAssigned.getResponse().getStatus());
+    JsonNode draftAssignedBody = json(draftByAssigned);
+    assertEquals(1, draftAssignedBody.path("total").asInt());
+    JsonNode draftAssigned = draftAssignedBody.path("tasks").get(0);
+    assertEquals(taskId, draftAssigned.path("taskId").asText());
+    assertEquals("DRAFT", draftAssigned.path("taskStatus").asText());
+    assertEquals(0, draftAssigned.path("workCount").asInt());
+    assertEquals(0, draftAssigned.path("documentCount").asInt());
+    assertEquals(0, draftAssigned.path("missingForPublish").size());
+
+    // 发布后可见性改按当前有效工作项分配派生，计数只含可见工作项与对应文书
+    MvcResult published =
+        postJson(
+            "/api/v1/annotation/tasks/" + taskId + "/publish",
+            "u_creator",
+            "k-list-pub",
+            fullJson.path("etag").asText(),
+            "{\"confirm\":true}");
+    assertEquals(200, published.getResponse().getStatus(), published.getResponse().getContentAsString());
+
+    MvcResult publishedByAssigned =
+        mvc.perform(get("/api/v1/annotation/tasks").header("X-Actor-Id", "u_a1")).andReturn();
+    JsonNode publishedAssignedBody = json(publishedByAssigned);
+    assertEquals(1, publishedAssignedBody.path("total").asInt());
+    JsonNode publishedAssigned = publishedAssignedBody.path("tasks").get(0);
+    assertEquals("PUBLISHED", publishedAssigned.path("taskStatus").asText());
+    assertEquals(2, publishedAssigned.path("workCount").asInt());
+    assertEquals(2, publishedAssigned.path("documentCount").asInt());
+    assertEquals(0, publishedAssigned.path("missingForPublish").size());
+    assertTrue(publishedAssigned.path("configLocked").asBoolean());
+
+    // 其他创建者任务不进入 u_creator 列表
+    String otherId =
+        json(
+                postJson(
+                    "/api/v1/annotation/tasks",
+                    "u_other_creator",
+                    "k-list-other",
+                    null,
+                    "{\"name\":\"他人任务\"}"))
+            .path("taskId")
+            .asText();
+
+    long auditBefore = store.auditEvents().size();
+    MvcResult listCreator =
+        mvc.perform(get("/api/v1/annotation/tasks").header("X-Actor-Id", "u_creator")).andReturn();
+    assertEquals(200, listCreator.getResponse().getStatus());
+    JsonNode creatorBody = json(listCreator);
+    assertEquals(2, creatorBody.path("total").asInt());
+    assertEquals(2, creatorBody.path("tasks").size());
+    JsonNode first = creatorBody.path("tasks").get(0);
+    JsonNode second = creatorBody.path("tasks").get(1);
+    assertEquals(taskId, first.path("taskId").asText(), "应按数字后缀新→旧排序");
+    assertEquals(draftId, second.path("taskId").asText());
+    assertEquals("PUBLISHED", first.path("taskStatus").asText());
+    assertEquals("u_creator", first.path("createdBy").asText());
+    assertEquals(2, first.path("documentCount").asInt(), "创建者统计任务全量文书");
+    assertEquals(2, first.path("workCount").asInt(), "创建者统计任务全量工作项");
+    assertEquals("DRAFT", second.path("taskStatus").asText());
+    assertEquals(0, second.path("documentCount").asInt());
+    assertTrue(second.path("missingForPublish").size() > 0, "DRAFT 应返回发布前缺项");
+    assertFalse(second.path("configLocked").asBoolean());
+    assertFalse(first.path("etag").asText().isBlank());
+
+    MvcResult listOther =
+        mvc.perform(get("/api/v1/annotation/tasks").header("X-Actor-Id", "u_other_creator"))
+            .andReturn();
+    JsonNode otherBody = json(listOther);
+    assertEquals(1, otherBody.path("total").asInt());
+    assertEquals(otherId, otherBody.path("tasks").get(0).path("taskId").asText());
+    assertFalse(otherBody.toString().contains("\"" + taskId + "\""));
+    assertFalse(otherBody.toString().contains("\"" + draftId + "\""));
+
+    MvcResult listStranger =
+        mvc.perform(get("/api/v1/annotation/tasks").header("X-Actor-Id", "u_r1")).andReturn();
+    JsonNode strangerBody = json(listStranger);
+    assertEquals(200, listStranger.getResponse().getStatus());
+    assertEquals(0, strangerBody.path("total").asInt());
+    assertEquals(0, strangerBody.path("tasks").size());
+    assertEquals(auditBefore, store.auditEvents().size(), "任务列表只读，不得追加审计");
+  }
+
+  @Test
   void publishReportsAllMissingItemsAtOnce() throws Exception {
     MvcResult created =
         postJson(

@@ -67,29 +67,31 @@ public class PlatformCompareController {
     WorkItem work = kernel.visibleWork(actor, workId);
     String action = "PROPOSITION_COMPARE_REPORT";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
-    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
-    if (prior != null) {
-      return kernel.replay(prior);
+    synchronized (store.compareReportLock()) {
+      Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+      if (prior != null) {
+        return kernel.replay(prior);
+      }
+      kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+      kernel.requireNotArchived(work);
+      Map<String, Object> resp =
+          CompareBridge.savePropositionReport(kernel, store, actor, work, rawBody);
+      Map<String, Object> auditAfter = new LinkedHashMap<>();
+      auditAfter.put("reportId", resp.get("reportId"));
+      auditAfter.put("algorithmVersion", resp.get("algorithmVersion"));
+      auditAfter.put("submissionSetDigest", resp.get("submissionSetDigest"));
+      auditAfter.put("versionCount", ((List<?>) resp.get("versions")).size());
+      kernel.recordAudit(
+          actor,
+          action,
+          workId,
+          "保存命题轮正式比对报告（设计 §7.5.1/§7.5.3）",
+          "OTHER",
+          null,
+          auditAfter);
+      kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+      return kernel.jsonOk(resp);
     }
-    kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
-    kernel.requireNotArchived(work);
-    Map<String, Object> resp =
-        CompareBridge.savePropositionReport(kernel, store, actor, work, rawBody);
-    Map<String, Object> auditAfter = new LinkedHashMap<>();
-    auditAfter.put("reportId", resp.get("reportId"));
-    auditAfter.put("algorithmVersion", resp.get("algorithmVersion"));
-    auditAfter.put("submissionSetDigest", resp.get("submissionSetDigest"));
-    auditAfter.put("versionCount", ((List<?>) resp.get("versions")).size());
-    kernel.recordAudit(
-        actor,
-        action,
-        workId,
-        "保存命题轮正式比对报告（设计 §7.5.1/§7.5.3）",
-        "OTHER",
-        null,
-        auditAfter);
-    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
-    return kernel.jsonOk(resp);
   }
 
   @PostMapping("/works/{workId}/relation-compare-reports")
@@ -103,29 +105,31 @@ public class PlatformCompareController {
     WorkItem work = kernel.visibleWork(actor, workId);
     String action = "RELATION_COMPARE_REPORT";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
-    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
-    if (prior != null) {
-      return kernel.replay(prior);
+    synchronized (store.compareReportLock()) {
+      Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+      if (prior != null) {
+        return kernel.replay(prior);
+      }
+      kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+      kernel.requireNotArchived(work);
+      Map<String, Object> resp =
+          CompareBridge.saveRelationReport(kernel, store, actor, work, rawBody);
+      Map<String, Object> auditAfter = new LinkedHashMap<>();
+      auditAfter.put("reportId", resp.get("reportId"));
+      auditAfter.put("algorithmVersion", resp.get("algorithmVersion"));
+      auditAfter.put("submissionSetDigest", resp.get("submissionSetDigest"));
+      auditAfter.put("versionCount", ((List<?>) resp.get("versions")).size());
+      kernel.recordAudit(
+          actor,
+          action,
+          workId,
+          "保存关系轮正式比对报告（设计 §7.2.1/§7.5.1/§7.5.3）",
+          "OTHER",
+          null,
+          auditAfter);
+      kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+      return kernel.jsonOk(resp);
     }
-    kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
-    kernel.requireNotArchived(work);
-    Map<String, Object> resp =
-        CompareBridge.saveRelationReport(kernel, store, actor, work, rawBody);
-    Map<String, Object> auditAfter = new LinkedHashMap<>();
-    auditAfter.put("reportId", resp.get("reportId"));
-    auditAfter.put("algorithmVersion", resp.get("algorithmVersion"));
-    auditAfter.put("submissionSetDigest", resp.get("submissionSetDigest"));
-    auditAfter.put("versionCount", ((List<?>) resp.get("versions")).size());
-    kernel.recordAudit(
-        actor,
-        action,
-        workId,
-        "保存关系轮正式比对报告（设计 §7.2.1/§7.5.1/§7.5.3）",
-        "OTHER",
-        null,
-        auditAfter);
-    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
-    return kernel.jsonOk(resp);
   }
 
   @GetMapping("/works/{workId}/proposition-compare-reports")

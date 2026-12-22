@@ -14,6 +14,8 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
+import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -314,6 +316,105 @@ public class PlatformReadController {
     }
     body.put("relations", relations);
     return kernel.jsonOk(body);
+  }
+
+  /**
+   * 当前主体可见任务摘要列表（v1.20；FR-F2-10、FR-F14-05）：只读，不写审计、不改状态；
+   * 可见性与 GET /tasks/{id} 同口径；按任务 ID 数字后缀降序（新→旧）。
+   */
+  @GetMapping("/api/v1/annotation/tasks")
+  public ResponseEntity<?> listTasks(
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    List<Task> visible = new ArrayList<>();
+    for (Task task : store.tasks().values()) {
+      if (kernel.taskVisibleTo(actor, task)) {
+        visible.add(task);
+      }
+    }
+    visible.sort((a, b) -> compareTaskIdDesc(a.id, b.id));
+    List<Map<String, Object>> items = new ArrayList<>();
+    for (Task task : visible) {
+      boolean creator = actor.id().equals(task.createdBy);
+      int workCount = 0;
+      java.util.Set<String> visibleDocIds = new java.util.LinkedHashSet<>();
+      for (String workId : task.workIds) {
+        WorkItem w = store.work(workId);
+        if (w == null) {
+          continue;
+        }
+        if (!creator && !kernel.effectivelyVisibleTo(actor, w)) {
+          continue;
+        }
+        workCount++;
+        if (w.docId != null) {
+          visibleDocIds.add(w.docId);
+        }
+      }
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("taskId", task.id);
+      m.put("name", task.name);
+      m.put("description", task.description);
+      m.put("course", task.course);
+      m.put("guideRevisionId", task.guideRevisionId);
+      m.put("taskStatus", task.status);
+      m.put("publishedAt", task.publishedAt);
+      m.put("configLocked", task.configLocked);
+      m.put("archived", task.archived);
+      m.put("archivedAt", task.archivedAt);
+      m.put("archivedBy", task.archivedBy);
+      m.put("deadlineAt", task.deadlineAt);
+      m.put("createdBy", task.createdBy);
+      m.put(
+          "documentCount",
+          creator ? (task.documents == null ? 0 : task.documents.size()) : visibleDocIds.size());
+      m.put("workCount", workCount);
+      m.put(
+          "missingForPublish",
+          "DRAFT".equals(task.status) ? TaskConfigCodec.missingForPublish(task) : List.of());
+      m.put("revision", task.revision);
+      m.put("etag", task.etag());
+      items.add(m);
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("tasks", items);
+    body.put("total", items.size());
+    return kernel.jsonOk(body);
+  }
+
+  private static int compareTaskIdDesc(String a, String b) {
+    long sa = taskIdSuffix(a);
+    long sb = taskIdSuffix(b);
+    boolean na = sa >= 0;
+    boolean nb = sb >= 0;
+    if (na && nb && sa != sb) {
+      return Long.compare(sb, sa);
+    }
+    if (na != nb) {
+      return na ? -1 : 1;
+    }
+    return b.compareTo(a);
+  }
+
+  private static long taskIdSuffix(String id) {
+    if (id == null) {
+      return -1;
+    }
+    int i = id.lastIndexOf('_');
+    if (i < 0 || i == id.length() - 1) {
+      return -1;
+    }
+    String suffix = id.substring(i + 1);
+    for (int j = 0; j < suffix.length(); j++) {
+      if (!Character.isDigit(suffix.charAt(j))) {
+        return -1;
+      }
+    }
+    try {
+      return Long.parseLong(suffix);
+    } catch (NumberFormatException e) {
+      return -1;
+    }
   }
 
   /**

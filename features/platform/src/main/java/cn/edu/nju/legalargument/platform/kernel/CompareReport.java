@@ -1,6 +1,9 @@
 package cn.edu.nju.legalargument.platform.kernel;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -13,6 +16,7 @@ public final class CompareReport {
   public final String reportId;
   public final String workId;
   public final String taskId;
+  public final String docId;
   public final String round;
   public final String dRev;
   public final String gRev;
@@ -29,6 +33,7 @@ public final class CompareReport {
       String reportId,
       String workId,
       String taskId,
+      String docId,
       String round,
       String dRev,
       String gRev,
@@ -42,6 +47,7 @@ public final class CompareReport {
     this.reportId = reportId;
     this.workId = workId;
     this.taskId = taskId;
+    this.docId = docId;
     this.round = round;
     this.dRev = dRev;
     this.gRev = gRev;
@@ -51,14 +57,39 @@ public final class CompareReport {
     this.submissionSetDigest = submissionSetDigest;
     this.createdAt = createdAt;
     this.createdBy = createdBy;
-    this.body = new LinkedHashMap<>(body);
-    this.body.put("current", true);
+    Map<String, Object> frozen = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> entry : body.entrySet()) {
+      frozen.put(entry.getKey(), deepImmutable(entry.getValue()));
+    }
+    frozen.put("current", true);
+    this.body = Collections.unmodifiableMap(frozen);
+  }
+
+  /** 深度冻结报告内容（保留 null 与插入顺序），防止经存储对象改写嵌套版本/比对结果影响回读。 */
+  private static Object deepImmutable(Object value) {
+    if (value instanceof Map<?, ?> map) {
+      Map<Object, Object> copy = new LinkedHashMap<>();
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        copy.put(entry.getKey(), deepImmutable(entry.getValue()));
+      }
+      return Collections.unmodifiableMap(copy);
+    }
+    if (value instanceof List<?> list) {
+      List<Object> copy = new ArrayList<>(list.size());
+      for (Object item : list) {
+        copy.add(deepImmutable(item));
+      }
+      return Collections.unmodifiableList(copy);
+    }
+    return value;
   }
 
   public String signature() {
     return reportId
         + '|'
         + workId
+        + '|'
+        + docId
         + '|'
         + round
         + '|'
