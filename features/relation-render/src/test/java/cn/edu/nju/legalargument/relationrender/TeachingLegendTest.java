@@ -31,15 +31,29 @@ class TeachingLegendTest {
     var file = Path.of("../../frontend/src/features/relation-render/teaching.svg");
     if (Boolean.getBoolean("generateLegend")) Files.writeString(file, svg);
     var checkedIn = Files.readString(file).replace("\r\n", "\n");
-    // GraphDrawing measures the caption column with the host's logical SansSerif.
-    // Keep every path, label, position and the height under exact comparison.
-    assertEquals(withoutCaptionWidth(svg), withoutCaptionWidth(checkedIn));
+    assertEquals(normalizedLegend(svg), normalizedLegend(checkedIn));
   }
 
-  private static String withoutCaptionWidth(String svg) {
-    var width = java.util.regex.Pattern.compile("viewBox=\"0 0 ([0-9.]+) ").matcher(svg);
-    assertTrue(width.find());
-    assertTrue(Double.parseDouble(width.group(1)) >= 780, "caption column clipped");
-    return width.replaceFirst("viewBox=\"0 0 WIDTH ");
+  // SansSerif metrics affect the caption width and the p6/p7 box (72px on Windows,
+  // 75px on Linux). Check its dependent positions before comparing the rest exactly.
+  private static String normalizedLegend(String svg) {
+    var viewport = java.util.regex.Pattern.compile("viewBox=\"0 0 ([0-9.]+) ").matcher(svg);
+    assertTrue(viewport.find());
+    assertTrue(Double.parseDouble(viewport.group(1)) >= 780, "caption column clipped");
+    var box = java.util.regex.Pattern.compile(
+        "data-node=\"R5\"[^>]*><rect x=\"([0-9.]+)\"[^>]* width=\"([0-9.]+)\"[^>]*>"
+        + "<text x=\"([0-9.]+)\"[^>]*>p6/p7</text>").matcher(svg);
+    assertTrue(box.find(), "missing identity box");
+    double left = Double.parseDouble(box.group(1));
+    double width = Double.parseDouble(box.group(2));
+    assertTrue(width >= 72 && width <= 84, "unexpected identity width");
+    assertEquals(left + width / 2, Double.parseDouble(box.group(3)));
+    String badge = "<text x=\"" + (left + width + 4) + "\"";
+    assertTrue(svg.contains(badge + " y=\"371.0\">[4]</text>"));
+    var normalized = new StringBuilder(svg);
+    normalized.replace(box.start(3), box.end(3), "CENTER");
+    normalized.replace(box.start(2), box.end(2), "BOX_WIDTH");
+    normalized.replace(viewport.start(1), viewport.end(1), "CAPTION_WIDTH");
+    return normalized.toString().replace(badge + " y=\"371.0\">[4]", "<text x=\"BADGE\" y=\"371.0\">[4]");
   }
 }
