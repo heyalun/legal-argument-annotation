@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.18",
+  "contractVersion": "v1.19",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -262,6 +262,30 @@
       "method": "POST",
       "path": "/works/{w}/relation-compare",
       "note": "关系轮正式多方比对（v1.18；FR-F7-01/02/04、FR-F12-07/08、NC-P-11、设计 §7.2.1）：只读派生，不要求 Idempotency-Key / If-Match，不写工作项状态、草稿、审计、回执或任何持久化；判定顺序 认证 401 → 可见性 404 → 写权限（ADJUDICATE_RELATION，含角色矩阵与分配）403 → 状态门禁 409 → 载荷 422。仅状态 PENDING_RELATION_ADJUDICATION 可调用（其它状态 409 STAGE_CLOSED）；须当前活跃 pRev 存在 ACTIVE 冻结命题快照且 dRev/gRev 一致，否则 409 BASE_CHANGED。取当前有效关系标注员（已分配 ∩ 仍持 RELATION_ANNOTATOR）在当前活跃 pRev 上的最新已提交关系草稿，按 userId 字典序形成版本；缺失有效提交或不足 2 份 → 409 STAGE_CLOSED，超过 5 份 → 422 INVALID_OPERAND。每份版本以冻结命题快照为范围，对持久化关系调用 RelationFinalizeCheck（FN-03~08，含结构模板、引用环、编号与 FN-06 已存表达式与结构一致）核对；任一关系未知编码、结构或表达式不能解析或核对失败 → 422 VALIDATION_FAILED、error.message=解析失败项定位，要求标注员修正后重新提交、details[{field:submissions[userId].relations[关系稳定ID].expression, objectId:关系稳定ID, reason:草稿 draftId（用户 userId）已存表达式 原串 + 中文冒号 + 校验失败原因, expected:修正后重新提交}]（同一关系稳定ID或同一坏表达式跨版本时按 userId 与 draftId 分别定位具体版本），零持久化且比对不输出部分结果（NC-P-11 的 comparisonBlocked 语义）。校验通过后按 RelationSignatures.sameVersion 与 RelationComparison 规范化（J/I 操作数对称排序，M 严格保留个别→一般方向）并两两有序比对，差异码仅用 RELATION_TYPE_MISMATCH / DIRECTION_OR_TARGET_MISMATCH / RELATION_MISSING_OR_EXTRA。返回 {workId, pRev, versions:[{userId,draftId,revision,relations:[{relationId,expression,signature:{type,operands[]}}]}], comparisons:[{leftUserId,leftDraftId,rightUserId,rightDraftId,differences:[{code,left:{relationId,expression,signature}|null,right:{relationId,expression,signature}|null}]}], presence:[{signature:{type,operands[]},presentVersionIds[],absentVersionIds[],majorityPresent}]}；presence 按不同规范签名汇总，2~5 份版本严格多数才为 true、平票为 null，全部版本一致出现的签名不列出。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/proposition-compare-reports",
+      "note": "命题轮正式比对报告保存（v1.19；FR-F5-01/02/03/12/14、FR-F12-07/08、NC-P-12、设计 §7.2.1/§7.5.1/§7.5.3）：在 `POST /works/{w}/proposition-compare` 相同校验、状态门禁与派生结果基础上生成并持久化不可变 `CompareReport`。判定顺序：认证 401 → 可见性 404 → 幂等（缺 `Idempotency-Key` 400 `IDEMPOTENCY_KEY_REQUIRED`；同键同摘要重放原回执返回同一 `reportId` 且不新增报告/审计/回执；同键异摘要 409 `KEY_REUSED`）→ 写权限（`ADJUDICATE_PROPOSITION`）403 → 归档门禁 409 `STAGE_CLOSED` → 状态门禁 409 `STAGE_CLOSED`（仅 `PENDING_PROPOSITION_ADJUDICATION`）→ 快照/载荷校验（同只读命题比对；有效提交缺失或不足 2 份 409 `STAGE_CLOSED`、超过 5 份 422 `INVALID_OPERAND`、快照不合法 422 `VALIDATION_FAILED`；请求体可省略或 `{}`，提供时须为合法 JSON 否则 422 `INVALID_OPERAND`）。不要求 `If-Match`，不改变工作项状态/修订号、草稿、命题绑定或冻结/定稿记录。成功写 1 条不可变报告（只追加，不可改删）、1 条 `OTHER` 审计（`action=PROPOSITION_COMPARE_REPORT`、`objectId=workId`、`after={reportId, algorithmVersion, submissionSetDigest, versionCount}`）与幂等回执；报告字段：`{reportId, workId, taskId, docId, dRev, gRev, cRev, pRev（未冻结时 null）, round:\"PROPOSITION\", algorithmVersion:\"proposition-compare-v1\", parameters{同只读比对}, versions[], comparisons[], warningCode, message, blocked:false, submissionSetDigest（SHA-256：`PROPOSITION|workId|dRev|gRev|cRev|pRev|` 与有效命题标注员按 userId 字典序的 `userId=draftId@revision` 串，未提交记 `-`）, createdAt, createdBy, current:true}`。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/relation-compare-reports",
+      "note": "关系轮正式比对报告保存（v1.19；FR-F7-01/02/04/13、FR-F12-07/08、NC-P-11、设计 §7.2.1/§7.5.1/§7.5.3）：在 `POST /works/{w}/relation-compare` 相同校验、判定顺序与派生结果基础上持久化不可变 `CompareReport`。判定顺序：认证 401 → 可见性 404 → 幂等（缺 `Idempotency-Key` 400；同键同摘要重放原回执返回同一 `reportId` 且不新增报告/审计/回执；同键异摘要 409 `KEY_REUSED`）→ 写权限（`ADJUDICATE_RELATION`）403 → 归档门禁 409 `STAGE_CLOSED` → 状态门禁 409 `STAGE_CLOSED`（仅 `PENDING_RELATION_ADJUDICATION`）→ 活跃 pRev 冻结快照守卫 409 `BASE_CHANGED` → 快照/载荷校验（有效提交缺失或不足 2 份 409 `STAGE_CLOSED`、超过 5 份 422 `INVALID_OPERAND`、关系结构/表达式失败 422 `VALIDATION_FAILED` 按只读关系比对定位且零持久化；请求体可省略或 `{}`，提供时须为合法 JSON 否则 422 `INVALID_OPERAND`）。不要求 `If-Match`，不改变工作项状态/修订号、草稿、命题绑定或定稿记录。成功写 1 条不可变报告、1 条 `OTHER` 审计（`action=RELATION_COMPARE_REPORT`、`objectId=workId`、`after={reportId, algorithmVersion, submissionSetDigest, versionCount}`）与幂等回执；报告字段：`{reportId, workId, taskId, docId, dRev, gRev, cRev, pRev, round:\"RELATION\", algorithmVersion:\"relation-compare-v1\", parameters:{}, alignment{basis:\"SNAPSHOT_ELEMENT_ID\", pRev, mapping:[{elementId, displayNo, typeCode}]（活跃 pRev 冻结命题快照按 displayNo、elementId 升序；作为两侧公共键对齐证据）}, versions[], comparisons[], presence[], submissionSetDigest（SHA-256：`RELATION|workId|dRev|gRev|pRev|` 与有效关系标注员按 userId 字典序的 `userId=draftId@revision` 串，未提交记 `-`）, createdAt, createdBy, current:true}`；对齐证据、版本、两两差异与 presence 随报告固定，不因后续重算改变。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/proposition-compare-reports",
+      "note": "命题轮正式比对报告回读（v1.19；FR-F5-12、设计 §7.5.3）：只读。认证 401 → 可见性 404 → 写权限（`ADJUDICATE_PROPOSITION`，仅当前有效命题裁定者；其他主体 403 `SCOPE_DENIED`）→ 200。返回 `{workId, round:\"PROPOSITION\", reports:[...报告完整字段 + current], total}`，按报告写入顺序排列；不要求 `Idempotency-Key` / `If-Match`，不写状态/审计/回执。`current` 由服务端实时计算：仅当工作项仍处于 `PENDING_PROPOSITION_ADJUDICATION`、绑定与工作项 dRev/gRev/cRev 与报告一致且当前有效命题标注员最新已提交草稿集合摘要等于报告 `submissionSetDigest` 时为 true；任何有效新提交使旧报告变为 `current=false`（历史报告仍保留可回读）。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/relation-compare-reports",
+      "note": "关系轮正式比对报告回读（v1.19；FR-F7-13、设计 §7.5.3）：只读。认证 401 → 可见性 404 → 写权限（`ADJUDICATE_RELATION`，仅当前有效关系裁定者；其他主体 403 `SCOPE_DENIED`）→ 200。返回 `{workId, round:\"RELATION\", reports:[...报告完整字段 + current], total}`，按报告写入顺序排列；不要求 `Idempotency-Key` / `If-Match`，不写状态/审计/回执。`current` 由服务端实时计算：仅当工作项仍处于 `PENDING_RELATION_ADJUDICATION`、活跃 pRev 与报告 `pRev` 一致且绑定/工作项 dRev/gRev/cRev 一致、当前有效关系标注员最新已提交草稿集合摘要等于报告 `submissionSetDigest` 时为 true；任何有效新提交使旧报告变为 `current=false`（历史报告仍保留可回读）。"
     },
     {
       "domain": "teaching",

@@ -34,6 +34,8 @@ public class PlatformStore {
   private final Map<String, ExportJob> exportJobs = new ConcurrentHashMap<>();
   /** 定稿快照（T08）：finalId → 不可变快照（两轮版本与关系裁定链）；仅定稿成功写入。 */
   private final Map<String, FinalSnapshot> finalSnapshots = new ConcurrentHashMap<>();
+  /** 正式比对报告（v1.19）：reportId → 不可变报告；仅报告保存成功写入。 */
+  private final Map<String, CompareReport> compareReports = new ConcurrentHashMap<>();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
@@ -51,6 +53,7 @@ public class PlatformStore {
     reopenRequests.clear();
     exportJobs.clear();
     finalSnapshots.clear();
+    compareReports.clear();
     auditEvents.clear();
     transitions.clear();
     notifications.clear();
@@ -158,6 +161,24 @@ public class PlatformStore {
 
   public FinalSnapshot finalSnapshot(String finalId) {
     return finalId == null ? null : finalSnapshots.get(finalId);
+  }
+
+  public void putCompareReport(CompareReport report) {
+    compareReports.put(report.reportId, report);
+  }
+
+  public CompareReport compareReport(String reportId) {
+    return reportId == null ? null : compareReports.get(reportId);
+  }
+
+  /** 按写入顺序返回某工作项、某轮次的比对报告（只追加）。 */
+  public List<CompareReport> compareReports(String workId, String round) {
+    return compareReports.values().stream()
+        .filter(r -> Objects.equals(r.workId, workId) && Objects.equals(r.round, round))
+        .sorted(
+            java.util.Comparator.comparingInt(
+                r -> Integer.parseInt(r.reportId.substring(r.reportId.lastIndexOf('_') + 1))))
+        .toList();
   }
 
   public void appendAudit(AuditEvent event) {
@@ -356,6 +377,8 @@ public class PlatformStore {
     }
     Map<String, String> finalSig = new TreeMap<>();
     finalSnapshots.forEach((id, s) -> finalSig.put(id, s.signature()));
+    Map<String, String> reportSig = new TreeMap<>();
+    compareReports.forEach((id, r) -> reportSig.put(id, r.signature()));
     return new Snapshot(
         workSig,
         draftSig,
@@ -366,7 +389,8 @@ public class PlatformStore {
         receipts.size(),
         bindingSig,
         notificationSig,
-        finalSig);
+        finalSig,
+        reportSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -388,5 +412,6 @@ public class PlatformStore {
       int receipts,
       Map<String, String> propositionBindings,
       List<String> notifications,
-      Map<String, String> finalSnapshots) {}
+      Map<String, String> finalSnapshots,
+      Map<String, String> compareReports) {}
 }

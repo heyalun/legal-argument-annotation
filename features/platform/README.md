@@ -56,6 +56,9 @@
 | `web/PlatformReadController.getGraph`（F8 图示接线） | `GET /api/v1/annotation/works/{w}/graph?rev=formal`：认证 → 可见性 404 → `VIEW_GRAPH` 403 → 未定稿 409 `STAGE_CLOSED` → 非法 rev 422 `INVALID_OPERAND` → 200 `{renderInput, layout}`；不写状态/审计/回执 |
 | `kernel/ExportBridge` / `ExportJob`（F8 导出接线） | 导出作业创建与产物生成：门禁/角色/版本/完整性（EX-01~05）、JSON/CSV/SVG/PNG/PDF 基线渲染（SVG=`ArgumentGraphSvg`、PNG=`ArgumentGraphPng`+iTXt UTF-8 元信息、PDF=`SummaryReportPdf` 中文案号 A4 汇总报告）、WHOLE_TASK ZIP + manifest、文件名规范与元信息头、幂等重放；`PlatformStore.exportJobs` 存不可变作业 |
 | `web/PlatformCommandController.export` / `PlatformReadController.downloadExport`（F8 导出接线） | `POST /api/v1/annotation/exports`（认证→可见→幂等→`EXPORT`→归档→快照/版本/载荷→生成作业→`EXPORT` 审计→回执）；`GET /api/v1/annotation/exports/{jobId}/files/{part}`（认证→作业/工作项可见 404→`EXPORT` 403→内容 sha256 核验→不可变分卷下载 + 下载审计；支持单段 HTTP Range 206/416，权限与哈希每次复验） |
+| `kernel/CompareReport` / `PlatformStore.compareReports`（v1.19） | 不可变正式比对报告模型（reportId/workId/taskId/round/dRev/gRev/cRev/pRev/algorithmVersion/submissionSetDigest/createdAt/createdBy/body，`signature()` 纳入快照）；`PlatformStore` 增 `compareReports`（reset 清空、按写入顺序回读） |
+| `kernel/CompareBridge`（v1.19） | 拆分只读派生 `buildPropositionResult`/`buildRelationResult` 与报告保存/回读：`savePropositionReport`/`saveRelationReport`（固定版本/算法/参数/提交集合摘要，关系轮附 `alignment{basis:SNAPSHOT_ELEMENT_ID,pRev,mapping[]}` 与 `parameters:{}`）、`listPropositionReports`/`listRelationReports`（实时计算 `current`，新有效提交/版本变化使旧报告成为历史） |
+| `web/PlatformCompareController`（v1.19） | 新增 `POST/GET /works/{w}/proposition-compare-reports`、`POST/GET /works/{w}/relation-compare-reports`：保存要求 Idempotency-Key（同键同摘要重放同一 reportId、异摘要 409 KEY_REUSED），写 1 条 `OTHER` 审计（`PROPOSITION_COMPARE_REPORT`/`RELATION_COMPARE_REPORT`）与回执；回读仅对应轮次当前有效裁定者 |
 ## 骨架约定与待接项
 
 - **认证为骨架占位**：请求头 `X-Actor-Id` 从内存用户目录解析主体与角色；接入正式会话认证后只替换 `PlatformKernel.authenticate` 的解析来源，7 步判定顺序不变。

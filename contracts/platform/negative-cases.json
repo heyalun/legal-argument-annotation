@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.18",
+  "contractVersion": "v1.19",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。",
   "cases": [
     {

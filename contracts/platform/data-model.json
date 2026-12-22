@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.18",
+  "contractVersion": "v1.19",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
@@ -182,6 +182,19 @@
         "SRS v4.0 SR-F16-03",
         "SRS v4.0 FR-F15-11",
         "设计 V5.0 §6.1.2"
+      ]
+    },
+    {
+      "name": "CompareReport / CompareReport.current",
+      "key": "reportId",
+      "ownerDomain": "platform（校验、保存与回读）/ proposition（命题比对算法与差异常量）/ relation-render（关系签名、归一化与结构校验）",
+      "fieldsSummary": "v1.19（FR-F5-12、FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：命题轮或关系轮正式多方（2~5 份）比对成功后写入的不可变报告，固定 workId/taskId/docId/dRev/gRev/cRev/pRev、round（PROPOSITION|RELATION）、algorithmVersion（proposition-compare-v1|relation-compare-v1）、parameters（命题轮 alignmentScoreThreshold/boundaryToleranceChars/unmatchedAlertRate；关系轮为空对象）、各版本快照与两两比对结果（关系轮另含 presence 与 alignment 对齐证据：basis=SNAPSHOT_ELEMENT_ID、pRev、冻结快照 elementId/displayNo/typeCode 映射）、submissionSetDigest（当前有效标注员按 userId 字典序的 draftId@revision 集合摘要）、createdAt、createdBy；只追加不可改删，回读时由服务端按当前状态/版本与提交集合计算 current（新提交使旧报告成为历史 current=false）",
+      "sources": [
+        "设计 §7.2.1",
+        "设计 §7.5.1",
+        "设计 §7.5.3",
+        "FR-F5-12",
+        "FR-F7-13"
       ]
     }
   ],

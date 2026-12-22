@@ -13,6 +13,7 @@ import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -34,6 +35,8 @@ public final class CompareBridge {
       "解析失败项定位，要求标注员修正后重新提交";
   public static final String PROPOSITION_SNAPSHOT_FAILED =
       "命题提交快照解析失败，要求标注员修正后重新提交";
+  public static final String PROPOSITION_REPORT_ALGORITHM = "proposition-compare-v1";
+  public static final String RELATION_REPORT_ALGORITHM = "relation-compare-v1";
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Set<String> PROPOSITION_CODES =
       Set.of("SF", "GF", "SM", "SM-C", "GM-L", "GM-I", "GM-U", "GM-M", "GM-O");
@@ -54,6 +57,11 @@ public final class CompareBridge {
   public static Map<String, Object> comparePropositions(
       PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work) {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    return buildPropositionResult(kernel, store, work);
+  }
+
+  private static Map<String, Object> buildPropositionResult(
+      PlatformKernel kernel, PlatformStore store, WorkItem work) {
     if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
       throw kernel.rejectStage(
           work,
@@ -145,6 +153,11 @@ public final class CompareBridge {
   public static Map<String, Object> compareRelations(
       PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work) {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+    return buildRelationResult(kernel, store, work);
+  }
+
+  private static Map<String, Object> buildRelationResult(
+      PlatformKernel kernel, PlatformStore store, WorkItem work) {
     if (!"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
       throw kernel.rejectStage(
           work,
@@ -276,6 +289,263 @@ public final class CompareBridge {
     body.put("comparisons", comparisons);
     body.put("presence", presenceView);
     return body;
+  }
+
+  /**
+   * 保存命题轮正式比对报告（v1.19；FR-F5-12、FR-F12-07/08、设计 §7.5.1/§7.5.3）：
+   * 校验与派生同只读比对，成功后追加不可变报告并返回含 current=true 的完整快照。
+   */
+  public static Map<String, Object> savePropositionReport(
+      PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work, String rawBody) {
+    Map<String, Object> result = buildPropositionResult(kernel, store, work);
+    kernel.validatePayload(rawBody);
+    PropositionBinding binding = kernel.propositionBinding(work.id);
+    String digest = propositionSubmissionDigest(kernel, store, work, binding);
+    String reportId = store.nextId("cr");
+    String createdAt = Instant.now().toString();
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("reportId", reportId);
+    body.put("workId", work.id);
+    body.put("taskId", work.taskId);
+    body.put("docId", work.docId);
+    body.put("dRev", work.dRev);
+    body.put("gRev", work.gRev);
+    body.put("cRev", binding.cRev);
+    body.put("pRev", work.activePRev);
+    body.put("round", "PROPOSITION");
+    body.put("algorithmVersion", PROPOSITION_REPORT_ALGORITHM);
+    copyResultFields(result, body);
+    body.put("submissionSetDigest", digest);
+    body.put("createdAt", createdAt);
+    body.put("createdBy", actor.id());
+    CompareReport report =
+        new CompareReport(
+            reportId,
+            work.id,
+            work.taskId,
+            "PROPOSITION",
+            work.dRev,
+            work.gRev,
+            binding.cRev,
+            work.activePRev,
+            PROPOSITION_REPORT_ALGORITHM,
+            digest,
+            createdAt,
+            actor.id(),
+            body);
+    store.putCompareReport(report);
+    return reportView(report, true);
+  }
+
+  /**
+   * 保存关系轮正式比对报告（v1.19；FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：
+   * 记录算法标识、活跃 pRev 冻结快照的公共键对齐证据（SNAPSHOT_ELEMENT_ID）、各版关系与两两差异/presence。
+   */
+  public static Map<String, Object> saveRelationReport(
+      PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work, String rawBody) {
+    Map<String, Object> result = buildRelationResult(kernel, store, work);
+    kernel.validatePayload(rawBody);
+    PropositionBinding binding = requireBinding(kernel, work);
+    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    String digest = relationSubmissionDigest(kernel, store, work);
+    String reportId = store.nextId("cr");
+    String createdAt = Instant.now().toString();
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("reportId", reportId);
+    body.put("workId", work.id);
+    body.put("taskId", work.taskId);
+    body.put("docId", work.docId);
+    body.put("dRev", work.dRev);
+    body.put("gRev", work.gRev);
+    body.put("cRev", binding.cRev);
+    body.put("pRev", work.activePRev);
+    body.put("round", "RELATION");
+    body.put("algorithmVersion", RELATION_REPORT_ALGORITHM);
+    body.put("parameters", new LinkedHashMap<>());
+    body.put("alignment", relationAlignmentView(frozen));
+    copyResultFields(result, body);
+    body.put("submissionSetDigest", digest);
+    body.put("createdAt", createdAt);
+    body.put("createdBy", actor.id());
+    CompareReport report =
+        new CompareReport(
+            reportId,
+            work.id,
+            work.taskId,
+            "RELATION",
+            work.dRev,
+            work.gRev,
+            binding.cRev,
+            work.activePRev,
+            RELATION_REPORT_ALGORITHM,
+            digest,
+            createdAt,
+            actor.id(),
+            body);
+    store.putCompareReport(report);
+    return reportView(report, true);
+  }
+
+  /** 命题轮报告回读（v1.19）：仅当前有效命题裁定者；按写入顺序返回，current 按当前提交集合计算。 */
+  public static Map<String, Object> listPropositionReports(
+      PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work) {
+    kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
+    List<Map<String, Object>> reports = new ArrayList<>();
+    for (CompareReport report : store.compareReports(work.id, "PROPOSITION")) {
+      reports.add(reportView(report, propositionReportCurrent(kernel, store, work, report)));
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("round", "PROPOSITION");
+    body.put("reports", reports);
+    body.put("total", reports.size());
+    return body;
+  }
+
+  /** 关系轮报告回读（v1.19）：仅当前有效关系裁定者；按写入顺序返回，current 按当前提交集合计算。 */
+  public static Map<String, Object> listRelationReports(
+      PlatformKernel kernel, PlatformStore store, Actor actor, WorkItem work) {
+    kernel.requireWriteScope(actor, work, "ADJUDICATE_RELATION");
+    List<Map<String, Object>> reports = new ArrayList<>();
+    for (CompareReport report : store.compareReports(work.id, "RELATION")) {
+      reports.add(reportView(report, relationReportCurrent(kernel, store, work, report)));
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("round", "RELATION");
+    body.put("reports", reports);
+    body.put("total", reports.size());
+    return body;
+  }
+
+  private static Map<String, Object> reportView(CompareReport report, boolean current) {
+    Map<String, Object> view = new LinkedHashMap<>(report.body);
+    view.put("current", current);
+    return view;
+  }
+
+  private static void copyResultFields(Map<String, Object> result, Map<String, Object> target) {
+    for (Map.Entry<String, Object> entry : result.entrySet()) {
+      if (!"workId".equals(entry.getKey())) {
+        target.put(entry.getKey(), entry.getValue());
+      }
+    }
+  }
+
+  private static Map<String, Object> relationAlignmentView(
+      PropositionWorkspace.FrozenVersion frozen) {
+    Map<String, Object> alignment = new LinkedHashMap<>();
+    alignment.put("basis", "SNAPSHOT_ELEMENT_ID");
+    alignment.put("pRev", frozen.pRev());
+    List<PropositionElement> sortedElements = new ArrayList<>(frozen.elements());
+    sortedElements.sort(
+        Comparator.comparingInt(PropositionElement::displayNo)
+            .thenComparing(PropositionElement::elementId));
+    List<Map<String, Object>> mapping = new ArrayList<>();
+    for (PropositionElement element : sortedElements) {
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("elementId", element.elementId());
+      row.put("displayNo", element.displayNo());
+      row.put("typeCode", element.typeCode());
+      mapping.add(row);
+    }
+    alignment.put("mapping", mapping);
+    return alignment;
+  }
+
+  private static boolean propositionReportCurrent(
+      PlatformKernel kernel, PlatformStore store, WorkItem work, CompareReport report) {
+    if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
+      return false;
+    }
+    PropositionBinding binding = kernel.propositionBinding(work.id);
+    if (binding == null
+        || !Objects.equals(binding.dRev, report.dRev)
+        || !Objects.equals(binding.gRev, report.gRev)
+        || !Objects.equals(binding.cRev, report.cRev)
+        || !Objects.equals(work.dRev, report.dRev)
+        || !Objects.equals(work.gRev, report.gRev)
+        || !Objects.equals(work.activePRev, report.pRev)) {
+      return false;
+    }
+    try {
+      return report.submissionSetDigest.equals(
+          propositionSubmissionDigest(kernel, store, work, binding));
+    } catch (RuntimeException ex) {
+      return false;
+    }
+  }
+
+  private static boolean relationReportCurrent(
+      PlatformKernel kernel, PlatformStore store, WorkItem work, CompareReport report) {
+    if (!"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
+      return false;
+    }
+    PropositionBinding binding = kernel.propositionBinding(work.id);
+    if (binding == null
+        || work.activePRev == null
+        || !Objects.equals(work.activePRev, report.pRev)
+        || !Objects.equals(work.dRev, report.dRev)
+        || !Objects.equals(work.gRev, report.gRev)
+        || !Objects.equals(binding.cRev, report.cRev)) {
+      return false;
+    }
+    try {
+      return report.submissionSetDigest.equals(relationSubmissionDigest(kernel, store, work));
+    } catch (RuntimeException ex) {
+      return false;
+    }
+  }
+
+  private static String propositionSubmissionDigest(
+      PlatformKernel kernel, PlatformStore store, WorkItem work, PropositionBinding binding) {
+    Set<String> users =
+        effectiveAnnotators(kernel, work, PlatformKernel.PROPOSITION_ANNOTATOR_ROLE);
+    Map<String, Draft> latest = latestPropDrafts(store, work, new LinkedHashSet<>(users));
+    StringBuilder sb =
+        new StringBuilder("PROPOSITION|")
+            .append(work.id)
+            .append('|')
+            .append(work.dRev)
+            .append('|')
+            .append(work.gRev)
+            .append('|')
+            .append(binding.cRev)
+            .append('|')
+            .append(work.activePRev == null ? "" : work.activePRev)
+            .append('|');
+    for (String user : sorted(users)) {
+      Draft draft = latest.get(user);
+      sb.append(user)
+          .append('=')
+          .append(draft == null ? "-" : draft.id + "@" + draft.revision)
+          .append(';');
+    }
+    return PropositionWorkspace.hash(sb.toString());
+  }
+
+  private static String relationSubmissionDigest(
+      PlatformKernel kernel, PlatformStore store, WorkItem work) {
+    Set<String> users = effectiveAnnotators(kernel, work, PlatformKernel.RELATION_ANNOTATOR_ROLE);
+    Map<String, Draft> latest = latestRelationDrafts(store, work, new LinkedHashSet<>(users));
+    StringBuilder sb =
+        new StringBuilder("RELATION|")
+            .append(work.id)
+            .append('|')
+            .append(work.dRev)
+            .append('|')
+            .append(work.gRev)
+            .append('|')
+            .append(work.activePRev == null ? "" : work.activePRev)
+            .append('|');
+    for (String user : sorted(users)) {
+      Draft draft = latest.get(user);
+      sb.append(user)
+          .append('=')
+          .append(draft == null ? "-" : draft.id + "@" + draft.revision)
+          .append(';');
+    }
+    return PropositionWorkspace.hash(sb.toString());
   }
 
   // ---------- proposition helpers ----------
