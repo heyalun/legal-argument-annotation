@@ -308,7 +308,7 @@ class PlatformGraphViewTest {
     assertEquals(2, targetEdge.path("ordinal").asInt());
 
     JsonNode layout = graph.path("layout");
-    assertEquals("1.0", layout.path("algorithmVersion").asText());
+    assertEquals("2.0", layout.path("algorithmVersion").asText(), "PR #44 共用嵌套图布局算法版本 2.0");
     assertEquals("p2", layout.path("rootId").asText(), "S(p1,p2)：p2 为无外向支持结论：" + raw(formal));
     assertFalse(layout.path("preview").asBoolean());
     assertTrue(layout.path("exportReady").asBoolean());
