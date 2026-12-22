@@ -60,6 +60,13 @@ class ArgumentGraphSvgTest {
     assertEquals(20, Math.hypot(Double.parseDouble(tip[0]) - support.x() - 20,
         Double.parseDouble(tip[1]) - support.y() - 20), 1e-6);
     assertTrue(svg.contains(">p1/p2</text>"));
+    for (String id : List.of("P1", "P2")) {
+      assertTrue(svg.contains("data-node=\"" + id + "\""));
+      var drawing = new GraphDrawing(input, layout);
+      assertTrue(drawing.routes.stream().anyMatch(r -> r.edge().from().equals(id)
+          && r.edge().to().equals("R5") && !r.points().isEmpty()
+          && !r.edge().originEdgeIds().isEmpty()));
+    }
     assertTrue(svg.contains("stroke-dasharray"));
     assertTrue(doc.getDocumentElement().getTextContent().contains("I(p1,p2) <&\"'>"));
   }
