@@ -26,6 +26,7 @@ const { getActorId, setActorId } = await import('../../../api/client.ts')
 const { listRecentTasks, rememberTask } = await import('../recentTasks.ts')
 const { actorScopedView } = await import('../actorScoped.ts')
 const { submitCreateTask } = await import('../taskCreation.ts')
+const { submitWorkflowAction } = await import('../workflowActions.ts')
 
 test('同浏览器切主体：私有任务名/ID 不在最近记录中跨主体泄漏', () => {
   setActorId('u_creator')
@@ -238,6 +239,67 @@ test('创建任务在途切主体：旧失败回包不展示错误、不污染�
 
     setActorId('u_creator')
     assert.deepEqual(listRecentTasks(), [])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('工作项流程命令在途切主体：旧成功/失败回包均丢弃', async () => {
+  const originalFetch = globalThis.fetch
+  storage.clear()
+  setActorId('u_creator')
+  const calls = []
+  let resolveFetch
+  globalThis.fetch = (url, init) => {
+    calls.push({ url, init })
+    return new Promise((resolve) => {
+      resolveFetch = resolve
+    })
+  }
+  try {
+    const pendingSuccess = submitWorkflowAction({
+      workId: 'w_1',
+      etag: '"2"',
+      path: 'freeze',
+      body: { confirm: true, submissionDigest: 'digest' },
+      requestActor: 'u_creator',
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/v1/annotation/works/w_1/freeze')
+    assert.equal(calls[0].init.headers['X-Actor-Id'], 'u_creator')
+    assert.equal(calls[0].init.headers['If-Match'], '"2"')
+    assert.ok(calls[0].init.headers['Idempotency-Key'])
+
+    setActorId('u_stranger')
+    resolveFetch(jsonResponse(200, { workId: 'w_1', pRev: 'P-01' }))
+    assert.deepEqual(await pendingSuccess, { kind: 'stale' })
+
+    setActorId('u_creator')
+    let resolveFailure
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        resolveFailure = resolve
+      })
+    const pendingFailure = submitWorkflowAction({
+      workId: 'w_1',
+      etag: '"2"',
+      path: 'finalize',
+      requestActor: 'u_creator',
+    })
+    setActorId('u_stranger')
+    resolveFailure(jsonResponse(409, { error: { code: 'STAGE_CLOSED', message: 'closed' } }))
+    assert.deepEqual(await pendingFailure, { kind: 'stale' })
+
+    setActorId('u_creator')
+    globalThis.fetch = async () => jsonResponse(200, { workId: 'w_1', state: 'FINALIZED' })
+    const ok = await submitWorkflowAction({
+      workId: 'w_1',
+      etag: '"3"',
+      path: 'finalize',
+      requestActor: 'u_creator',
+    })
+    assert.equal(ok.kind, 'success')
+    assert.deepEqual(ok.data, { workId: 'w_1', state: 'FINALIZED' })
   } finally {
     globalThis.fetch = originalFetch
   }

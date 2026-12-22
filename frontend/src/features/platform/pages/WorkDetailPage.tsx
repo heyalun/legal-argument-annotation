@@ -4,6 +4,7 @@ import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
+import { WorkflowActions } from './WorkflowActions'
 
 type WorkDetail = {
   workId: string
@@ -162,6 +163,16 @@ export function WorkDetailPage({ workId }: { workId: string }) {
               关系提交摘要：<code>{work.relationSubmissionDigest ?? '—'}</code>
             </p>
           </section>
+
+          <WorkflowActions
+            workId={work.workId}
+            state={work.state}
+            etag={work.etag}
+            activePRev={work.activePRev}
+            submissionDigest={work.submissionDigest}
+            relationSubmissionDigest={work.relationSubmissionDigest}
+            onChanged={() => setReloadToken((value) => value + 1)}
+          />
 
           <section className="panel">
             <div className="section-head">
