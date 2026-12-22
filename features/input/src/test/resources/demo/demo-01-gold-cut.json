@@ -1,0 +1,437 @@
+{
+  "demoId": "demo-01",
+  "sourceFile": "demo-01-ordinary-judgment.txt",
+  "docId": "doc_demo_01",
+  "dRev": "dRev-demo-01",
+  "gRev": "gRev-v1.2",
+  "workId": "w_demo_01",
+  "documentType": "ORDINARY_JUDGMENT",
+  "caseNo": "(2026)苏0106民初9001号",
+  "metadata": {
+    "court": "某市某区人民法院",
+    "trialLevel": "一审",
+    "judgmentDate": "2026-03-18",
+    "causeOfAction": "劳务合同纠纷"
+  },
+  "documentContentHash": "aaadcd1d624e889b2bba75f5b8c867bac1aed428e815eba9f044814d7ecc2578",
+  "documentReasoningRange": {
+    "start16": 310,
+    "end16": 641
+  },
+  "coordinateBasis": "reasoningText-local UTF-16 [0, length16)",
+  "reasoningLength16": 331,
+  "personalCuts": [
+    {
+      "cRev": "cRev-demo01-ann1",
+      "workId": "w_demo_01",
+      "dRev": "dRev-demo-01",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_01",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-22T02:00:00Z",
+      "unitCount": 16,
+      "avgLength": 20.69,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 34,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 34,
+          "end16": 49,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 3,
+          "start16": 49,
+          "end16": 68,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 4,
+          "start16": 68,
+          "end16": 111,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 5,
+          "start16": 111,
+          "end16": 154,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分合同约定子句（指南 §4.2.2，合同内容强制 SM-C）"
+        },
+        {
+          "ordinal": 6,
+          "start16": 154,
+          "end16": 178,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分效力判断子句"
+        },
+        {
+          "ordinal": 7,
+          "start16": 178,
+          "end16": 196,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分法律关系判断子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 196,
+          "end16": 206,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分履约事实子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 206,
+          "end16": 222,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分给付义务子句"
+        },
+        {
+          "ordinal": 10,
+          "start16": 222,
+          "end16": 241,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分证据认定子句"
+        },
+        {
+          "ordinal": 11,
+          "start16": 241,
+          "end16": 258,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分欠款金额事实子句"
+        },
+        {
+          "ordinal": 12,
+          "start16": 258,
+          "end16": 274,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分支付义务结论子句"
+        },
+        {
+          "ordinal": 13,
+          "start16": 274,
+          "end16": 288,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分主张事实子句"
+        },
+        {
+          "ordinal": 14,
+          "start16": 288,
+          "end16": 304,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分举证不足子句"
+        },
+        {
+          "ordinal": 15,
+          "start16": 304,
+          "end16": 324,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分请求对象子句"
+        },
+        {
+          "ordinal": 16,
+          "start16": 324,
+          "end16": 331,
+          "crossParagraph": false,
+          "reasonCode": "TOO_SHORT",
+          "reason": "裁判结论句短于8字但表达独立规范判断（指南 §7.2 表9 P13），予以保留"
+        }
+      ]
+    },
+    {
+      "cRev": "cRev-demo01-ann2",
+      "workId": "w_demo_01",
+      "dRev": "dRev-demo-01",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_02",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-22T02:05:00Z",
+      "unitCount": 15,
+      "avgLength": 22.07,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 34,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 34,
+          "end16": 49,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 3,
+          "start16": 49,
+          "end16": 68,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 4,
+          "start16": 68,
+          "end16": 111,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 5,
+          "start16": 111,
+          "end16": 154,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分合同约定子句（指南 §4.2.2，合同内容强制 SM-C）"
+        },
+        {
+          "ordinal": 6,
+          "start16": 154,
+          "end16": 178,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分效力判断子句"
+        },
+        {
+          "ordinal": 7,
+          "start16": 178,
+          "end16": 196,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分法律关系判断子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 196,
+          "end16": 206,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分履约事实子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 206,
+          "end16": 222,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分给付义务子句"
+        },
+        {
+          "ordinal": 10,
+          "start16": 222,
+          "end16": 241,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分证据认定子句"
+        },
+        {
+          "ordinal": 11,
+          "start16": 241,
+          "end16": 258,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分欠款金额事实子句"
+        },
+        {
+          "ordinal": 12,
+          "start16": 258,
+          "end16": 274,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分支付义务结论子句"
+        },
+        {
+          "ordinal": 13,
+          "start16": 274,
+          "end16": 288,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分主张事实子句"
+        },
+        {
+          "ordinal": 14,
+          "start16": 288,
+          "end16": 304,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按指南 §7.1 拆分举证不足子句"
+        },
+        {
+          "ordinal": 15,
+          "start16": 304,
+          "end16": 331,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "合并请求对象与裁判结论子句"
+        }
+      ]
+    }
+  ],
+  "expectedConsistency": {
+    "toleranceChars": 2,
+    "diffThreshold": 0.1,
+    "matchedCuts": 14,
+    "unmatchedCuts": 1,
+    "medianDenominator": 14.5,
+    "srsDiffRate": 0.068966,
+    "guideConsistencyRate": 0.965517,
+    "outcome": "PASS"
+  },
+  "unifiedCut": {
+    "cRev": "cRev-demo01-unified",
+    "workId": "w_demo_01",
+    "dRev": "dRev-demo-01",
+    "gRev": "gRev-v1.2",
+    "ownerId": "u_prop_adj_01",
+    "purpose": "UNIFIED",
+    "rowVersion": 1,
+    "submittedAt": "2026-12-22T02:15:00Z",
+    "sourceCRevs": [
+      "cRev-demo01-ann1",
+      "cRev-demo01-ann2"
+    ],
+    "principlesApplied": [
+      "一致遵循：前 14 处切点两人完全一致，直接沿用",
+      "不一致择一：末句按指南 §7.2 表 9 将请求对象与裁判结论拆分为两要素（保留 TOO_SHORT 理由）"
+    ],
+    "unitCount": 16,
+    "avgLength": 20.69,
+    "units": [
+      {
+        "ordinal": 1,
+        "start16": 0,
+        "end16": 34,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 2,
+        "start16": 34,
+        "end16": 49,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 3,
+        "start16": 49,
+        "end16": 68,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 4,
+        "start16": 68,
+        "end16": 111,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 5,
+        "start16": 111,
+        "end16": 154,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按句内逗号拆分合同约定子句（指南 §4.2.2，合同内容强制 SM-C）"
+      },
+      {
+        "ordinal": 6,
+        "start16": 154,
+        "end16": 178,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按句内逗号拆分效力判断子句"
+      },
+      {
+        "ordinal": 7,
+        "start16": 178,
+        "end16": 196,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分法律关系判断子句"
+      },
+      {
+        "ordinal": 8,
+        "start16": 196,
+        "end16": 206,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分履约事实子句"
+      },
+      {
+        "ordinal": 9,
+        "start16": 206,
+        "end16": 222,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分给付义务子句"
+      },
+      {
+        "ordinal": 10,
+        "start16": 222,
+        "end16": 241,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分证据认定子句"
+      },
+      {
+        "ordinal": 11,
+        "start16": 241,
+        "end16": 258,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分欠款金额事实子句"
+      },
+      {
+        "ordinal": 12,
+        "start16": 258,
+        "end16": 274,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分支付义务结论子句"
+      },
+      {
+        "ordinal": 13,
+        "start16": 274,
+        "end16": 288,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分主张事实子句"
+      },
+      {
+        "ordinal": 14,
+        "start16": 288,
+        "end16": 304,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分举证不足子句"
+      },
+      {
+        "ordinal": 15,
+        "start16": 304,
+        "end16": 324,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按指南 §7.1 拆分请求对象子句"
+      },
+      {
+        "ordinal": 16,
+        "start16": 324,
+        "end16": 331,
+        "crossParagraph": false,
+        "reasonCode": "TOO_SHORT",
+        "reason": "裁判结论句短于8字但表达独立规范判断（指南 §7.2 表9 P13），予以保留"
+      }
+    ]
+  }
+}

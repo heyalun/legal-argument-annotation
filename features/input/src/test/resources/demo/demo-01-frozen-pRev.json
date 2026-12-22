@@ -1,0 +1,293 @@
+{
+  "pRev": "P-01",
+  "workId": "w_demo_01",
+  "taskId": "t_demo_01",
+  "dRev": "dRev-demo-01",
+  "gRev": "gRev-v1.2",
+  "cRev": "cRev-demo01-unified",
+  "sequence": 1,
+  "status": "ACTIVE",
+  "frozenAt": "2026-12-22T03:00:00Z",
+  "adjudicatorId": "u_prop_adj_01",
+  "participantIds": [
+    "u_prop_ann_01",
+    "u_prop_ann_02"
+  ],
+  "sourceSubmissionIds": [
+    "sub_demo01_ann1",
+    "sub_demo01_ann2"
+  ],
+  "decisionId": "dec_demo01_prop_01",
+  "reason": "两位命题标注员按统一切割版 cRev-demo01-unified 独立标注；含唯一争议焦点 IS 与合同约定 SM-C（非 GM-C），标签与边界经核对一致，确认冻结。",
+  "guideClauses": [
+    "指南 §4.1 表 2（IS）",
+    "指南 §4.2.2 表 4（SM-C）",
+    "指南 §4.2.3 表 5（GM-L）",
+    "指南 §7.1–§7.2"
+  ],
+  "elements": [
+    {
+      "elementId": "p_demo01_0001",
+      "displayNo": 1,
+      "start16": 0,
+      "end16": 34,
+      "typeCode": "IS",
+      "quoteHash": "d938095e96401158117faa0a2a0445c2673f41813d8c8a946de04eab57b1a673",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo01_0002",
+      "displayNo": 2,
+      "start16": 34,
+      "end16": 49,
+      "typeCode": "GM-L",
+      "quoteHash": "6db7cb43ebc8918272b2b31b70ed7e9da4279f3f1a6f014a35a2afdd06f37486",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo01_0003",
+      "displayNo": 3,
+      "start16": 49,
+      "end16": 68,
+      "typeCode": "GM-L",
+      "quoteHash": "0ac6648013b54a3bc174516a4c4a12216053afd666168e6e207f6b3182c26b1b",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo01_0004",
+      "displayNo": 4,
+      "start16": 68,
+      "end16": 111,
+      "typeCode": "GM-L",
+      "quoteHash": "0c730d3f4512655a299752d4c444efa53f0b7a55573b44e6c9fde013d7358ce8",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo01_0005",
+      "displayNo": 5,
+      "start16": 111,
+      "end16": 154,
+      "typeCode": "SM-C",
+      "quoteHash": "2796423926a239a9c3e879b67e467d84361a6625a2ee4308a06f4e3fbc8ae9c7",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按句内逗号拆分合同约定子句（指南 §4.2.2，合同内容强制 SM-C）"
+    },
+    {
+      "elementId": "p_demo01_0006",
+      "displayNo": 6,
+      "start16": 154,
+      "end16": 178,
+      "typeCode": "SM",
+      "quoteHash": "b3ce724249ad66d56d09d695cc08a2b383b685d99d4bab5ffc7833e673ffa179",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按句内逗号拆分效力判断子句"
+    },
+    {
+      "elementId": "p_demo01_0007",
+      "displayNo": 7,
+      "start16": 178,
+      "end16": 196,
+      "typeCode": "SM",
+      "quoteHash": "e990c8732edee240d2cf1a294c205ac94b7ca753651a0c7e3ed07c95ebf42ba3",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分法律关系判断子句"
+    },
+    {
+      "elementId": "p_demo01_0008",
+      "displayNo": 8,
+      "start16": 196,
+      "end16": 206,
+      "typeCode": "SF",
+      "quoteHash": "90881c24d5f84167829335cf9a2c32d84e0a43f4128f0ec8d2630b5d7ad08a29",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分履约事实子句"
+    },
+    {
+      "elementId": "p_demo01_0009",
+      "displayNo": 9,
+      "start16": 206,
+      "end16": 222,
+      "typeCode": "SM",
+      "quoteHash": "445c93f1ec4ee1cbd68a8ca616afdb8e00c151d814dd07a4f56e986a89945280",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分给付义务子句"
+    },
+    {
+      "elementId": "p_demo01_0010",
+      "displayNo": 10,
+      "start16": 222,
+      "end16": 241,
+      "typeCode": "SF",
+      "quoteHash": "fc7beb6d1ea506ce8454630897ddde08ce7478c9f8f498da9ff10d404539c7b3",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分证据认定子句"
+    },
+    {
+      "elementId": "p_demo01_0011",
+      "displayNo": 11,
+      "start16": 241,
+      "end16": 258,
+      "typeCode": "SF",
+      "quoteHash": "ffc928e1263d428e1ae2b3694241baf428f0f973790d6804ff3fe9a49ec55365",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分欠款金额事实子句"
+    },
+    {
+      "elementId": "p_demo01_0012",
+      "displayNo": 12,
+      "start16": 258,
+      "end16": 274,
+      "typeCode": "SM",
+      "quoteHash": "8ab7b143a4f807a571d7af0a5023e7e6ee2fc64fee48412b400bac4ccac2e541",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分支付义务结论子句"
+    },
+    {
+      "elementId": "p_demo01_0013",
+      "displayNo": 13,
+      "start16": 274,
+      "end16": 288,
+      "typeCode": "SF",
+      "quoteHash": "b2bf33ef6905347598cbfcb8245b96303b56bfa1bba3f831c75ec9f620eeb7bd",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分主张事实子句"
+    },
+    {
+      "elementId": "p_demo01_0014",
+      "displayNo": 14,
+      "start16": 288,
+      "end16": 304,
+      "typeCode": "SF",
+      "quoteHash": "c27a2d1d7939167590e859df0900b3fad85ffdfa4e43ce6c9348ef4b9a48310a",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分举证不足子句"
+    },
+    {
+      "elementId": "p_demo01_0015",
+      "displayNo": 15,
+      "start16": 304,
+      "end16": 324,
+      "typeCode": "SM",
+      "quoteHash": "8b0786213099ac9d540429cbe5a6237ed9441b7727f0da385570dd15d5283cd5",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "按指南 §7.1 拆分请求对象子句"
+    },
+    {
+      "elementId": "p_demo01_0016",
+      "displayNo": 16,
+      "start16": 324,
+      "end16": 331,
+      "typeCode": "SM",
+      "quoteHash": "cfaa5cb25b9efb2f9cec73e12cc12f19514883dc6f047a7747b6b0dad0fa42d7",
+      "flags": [
+        "BOUNDARY_TOO_SHORT"
+      ],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo01_ann1",
+          "sub_demo01_ann2"
+        ]
+      },
+      "reason": "裁判结论句短于8字但表达独立规范判断（指南 §7.2 表9 P13），予以保留"
+    }
+  ],
+  "labelCounts": {
+    "IS": 1,
+    "GM-L": 3,
+    "SM-C": 1,
+    "SM": 6,
+    "SF": 5
+  },
+  "unmatchedRate": 0.0,
+  "schemaVersion": "1.0"
+}
