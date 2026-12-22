@@ -50,6 +50,8 @@ public final class ExportBridge {
       "PNG", Set.of("DIAGRAM"),
       "PDF", Set.of("SUMMARY_REPORT"));
   private static final String CYCLE_MESSAGE = "结构存在循环，请检查关系方向";
+  /** 分卷容量默认 200 MiB（EX-A4 / 设计 §8.2、§8.6.2）；可用 la.export.volume-max-bytes 覆盖。 */
+  public static final long DEFAULT_VOLUME_MAX_BYTES = 200L * 1024 * 1024;
 
   private ExportBridge() {}
 
@@ -66,12 +68,39 @@ public final class ExportBridge {
       int elements,
       int relations) {}
 
+  private record TaskExportMeta(
+      String taskId,
+      String taskName,
+      String range,
+      String format,
+      String contentItem,
+      String gRev,
+      String pRev,
+      String rRev,
+      String finalId,
+      String exportedAt,
+      Set<String> skipped,
+      String message) {}
+
+  public record ResumeResult(int reusedParts, List<String> rebuiltParts) {}
+
   public static ExportJob create(
       PlatformKernel kernel,
       PlatformStore store,
       Actor actor,
       WorkItem work,
       JsonNode payload) {
+    return create(kernel, store, actor, work, payload, DEFAULT_VOLUME_MAX_BYTES);
+  }
+
+  public static ExportJob create(
+      PlatformKernel kernel,
+      PlatformStore store,
+      Actor actor,
+      WorkItem work,
+      JsonNode payload,
+      long volumeMaxBytes) {
+    long budget = volumeMaxBytes <= 0 ? DEFAULT_VOLUME_MAX_BYTES : volumeMaxBytes;
     if (payload != null && !payload.isObject()) {
       throw new ApiException(
           "INVALID_OPERAND",
@@ -180,7 +209,8 @@ public final class ExportBridge {
           finalId,
           targets,
           skipped,
-          message);
+          message,
+          budget);
     }
 
     requireVersions(work, gRev, pRev, rRev, finalId);
@@ -222,73 +252,39 @@ public final class ExportBridge {
       String finalId,
       List<WorkItem> targets,
       Set<String> skipped,
-      String message) {
+      String message,
+      long volumeMaxBytes) {
     String exportedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
     List<Rendered> rendered = new ArrayList<>();
     for (WorkItem target : targets) {
       rendered.add(renderOne(kernel, store, target, format, contentItem, exportedAt, range));
     }
     Set<String> usedNames = new LinkedHashSet<>();
-    Map<String, Object> manifest = new LinkedHashMap<>();
-    manifest.put("schemaVersion", "1.0");
-    manifest.put("taskId", current.taskId);
-    manifest.put("taskName", taskName == null ? "" : taskName);
-    manifest.put("range", range);
-    manifest.put("format", format);
-    manifest.put("contentItem", contentItem);
-    manifest.put("gRev", gRev);
-    manifest.put("pRev", pRev);
-    manifest.put("rRev", rRev);
-    manifest.put("finalId", finalId);
-    manifest.put("exportedAt", exportedAt);
-    manifest.put("partial", !skipped.isEmpty());
-    if (message != null) {
-      manifest.put("message", message);
-    }
-    manifest.put("skipped", new ArrayList<>(skipped));
-    manifest.put("skippedCount", skipped.size());
-    List<Map<String, Object>> fileEntries = new ArrayList<>();
-    Map<String, byte[]> zipEntries = new LinkedHashMap<>();
+    List<Rendered> named = new ArrayList<>();
     for (Rendered r : rendered) {
-      String filename = uniqueName(usedNames, r.filename());
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put("filename", filename);
-      entry.put("workId", r.work().id);
-      entry.put("caseNo", r.caseNo());
-      entry.put("gRev", r.gRev());
-      entry.put("pRev", r.pRev());
-      entry.put("rRev", r.rRev());
-      entry.put("finalId", r.finalId());
-      entry.put("sizeBytes", r.content().length);
-      entry.put("sha256", sha256(r.content()));
-      fileEntries.add(entry);
-      zipEntries.put(filename, r.content());
+      named.add(withFilename(r, uniqueName(usedNames, r.filename())));
     }
-    manifest.put("files", fileEntries);
-    byte[] manifestBytes = kernel.toJson(manifest).getBytes(StandardCharsets.UTF_8);
-    byte[] zipBytes;
-    try {
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
-        for (Map.Entry<String, byte[]> e : zipEntries.entrySet()) {
-          ZipEntry ze = new ZipEntry(e.getKey());
-          ze.setTime(0L);
-          zip.putNextEntry(ze);
-          zip.write(e.getValue());
-          zip.closeEntry();
-        }
-        ZipEntry me = new ZipEntry("manifest.json");
-        me.setTime(0L);
-        zip.putNextEntry(me);
-        zip.write(manifestBytes);
-        zip.closeEntry();
-      }
-      zipBytes = out.toByteArray();
-    } catch (IOException e) {
-      throw new IllegalStateException("导出 ZIP 生成失败", e);
-    }
-    String zipName = sanitizeFilename((taskName == null || taskName.isBlank() ? "任务" : taskName)
-        + "_" + rRev + "_TASK.zip");
+    TaskExportMeta meta =
+        new TaskExportMeta(
+            current.taskId,
+            taskName,
+            range,
+            format,
+            contentItem,
+            gRev,
+            pRev,
+            rRev,
+            finalId,
+            exportedAt,
+            skipped,
+            message);
+    List<List<Rendered>> groups = groupVolumes(kernel, meta, named, volumeMaxBytes);
+    String base =
+        sanitizeFilename(
+            (taskName == null || taskName.isBlank() ? "任务" : taskName)
+                + "_"
+                + rRev
+                + "_TASK");
     ExportJob job =
         new ExportJob(
             kernel.nextId("exp"),
@@ -304,12 +300,260 @@ public final class ExportBridge {
             finalId,
             exportedAt,
             !skipped.isEmpty(),
-            message);
+            message,
+            taskName == null ? "" : taskName,
+            volumeMaxBytes);
     job.skipped.addAll(skipped);
-    job.files.add(
-        new ExportJob.FilePart(
-            "1", zipName, "application/zip", zipBytes, sha256(zipBytes)));
+    for (int i = 0; i < groups.size(); i++) {
+      List<Rendered> group = groups.get(i);
+      String part = String.valueOf(i + 1);
+      String filename =
+          groups.size() == 1 ? base + ".zip" : base + "_vol-" + (i + 1) + ".zip";
+      byte[] content = buildVolumeZip(kernel, meta, group, i + 1, groups.size());
+      String partSha = sha256(content);
+      job.files.add(
+          new ExportJob.FilePart(part, filename, "application/zip", content, partSha));
+      List<String> workIds = new ArrayList<>();
+      List<String> fileNames = new ArrayList<>();
+      for (Rendered r : group) {
+        workIds.add(r.work().id);
+        fileNames.add(r.filename());
+      }
+      job.volumeSpecs.add(
+          new ExportJob.VolumeSpec(part, filename, workIds, fileNames, partSha));
+    }
     return job;
+  }
+
+  private static Rendered withFilename(Rendered r, String filename) {
+    return new Rendered(
+        r.work(),
+        filename,
+        r.contentType(),
+        r.content(),
+        r.caseNo(),
+        r.gRev(),
+        r.pRev(),
+        r.rRev(),
+        r.finalId(),
+        r.elements(),
+        r.relations());
+  }
+
+  private static List<List<Rendered>> groupVolumes(
+      PlatformKernel kernel,
+      TaskExportMeta meta,
+      List<Rendered> named,
+      long volumeMaxBytes) {
+    List<List<Rendered>> groups = new ArrayList<>();
+    for (Rendered r : named) {
+      if (groups.isEmpty()) {
+        List<Rendered> first = new ArrayList<>();
+        first.add(r);
+        groups.add(first);
+        continue;
+      }
+      List<Rendered> candidate = new ArrayList<>(groups.get(groups.size() - 1));
+      candidate.add(r);
+      int index = groups.size();
+      byte[] built = buildVolumeZip(kernel, meta, candidate, index, index);
+      if (built.length <= volumeMaxBytes) {
+        groups.set(groups.size() - 1, candidate);
+      } else {
+        List<Rendered> next = new ArrayList<>();
+        next.add(r);
+        groups.add(next);
+      }
+    }
+    boolean changed = true;
+    while (changed) {
+      changed = false;
+      int total = groups.size();
+      for (int i = 0; i < total; i++) {
+        List<Rendered> group = groups.get(i);
+        byte[] built = buildVolumeZip(kernel, meta, group, i + 1, total);
+        if (built.length > volumeMaxBytes && group.size() > 1) {
+          Rendered last = group.remove(group.size() - 1);
+          List<Rendered> next = new ArrayList<>();
+          next.add(last);
+          groups.add(i + 1, next);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return groups;
+  }
+
+  private static byte[] buildVolumeZip(
+      PlatformKernel kernel,
+      TaskExportMeta meta,
+      List<Rendered> group,
+      int volumeIndex,
+      int volumeCount) {
+    Map<String, Object> manifest = new LinkedHashMap<>();
+    manifest.put("schemaVersion", "1.0");
+    manifest.put("taskId", meta.taskId());
+    manifest.put("taskName", meta.taskName() == null ? "" : meta.taskName());
+    manifest.put("range", meta.range());
+    manifest.put("format", meta.format());
+    manifest.put("contentItem", meta.contentItem());
+    manifest.put("gRev", meta.gRev());
+    manifest.put("pRev", meta.pRev());
+    manifest.put("rRev", meta.rRev());
+    manifest.put("finalId", meta.finalId());
+    manifest.put("exportedAt", meta.exportedAt());
+    manifest.put("partial", !meta.skipped().isEmpty());
+    if (meta.message() != null) {
+      manifest.put("message", meta.message());
+    }
+    manifest.put("skipped", new ArrayList<>(meta.skipped()));
+    manifest.put("skippedCount", meta.skipped().size());
+    manifest.put("volume", volumeIndex);
+    manifest.put("volumeCount", volumeCount);
+    List<Map<String, Object>> fileEntries = new ArrayList<>();
+    for (Rendered r : group) {
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("filename", r.filename());
+      entry.put("workId", r.work().id);
+      entry.put("caseNo", r.caseNo());
+      entry.put("gRev", r.gRev());
+      entry.put("pRev", r.pRev());
+      entry.put("rRev", r.rRev());
+      entry.put("finalId", r.finalId());
+      entry.put("sizeBytes", r.content().length);
+      entry.put("sha256", sha256(r.content()));
+      fileEntries.add(entry);
+    }
+    manifest.put("files", fileEntries);
+    byte[] manifestBytes = kernel.toJson(manifest).getBytes(StandardCharsets.UTF_8);
+    try {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+        for (Rendered r : group) {
+          ZipEntry ze = new ZipEntry(r.filename());
+          ze.setTime(0L);
+          zip.putNextEntry(ze);
+          zip.write(r.content());
+          zip.closeEntry();
+        }
+        ZipEntry me = new ZipEntry("manifest.json");
+        me.setTime(0L);
+        zip.putNextEntry(me);
+        zip.write(manifestBytes);
+        zip.closeEntry();
+      }
+      return out.toByteArray();
+    } catch (IOException e) {
+      throw new IllegalStateException("导出 ZIP 生成失败", e);
+    }
+  }
+
+  /**
+   * 中断恢复（EX-A4 / 设计 §2.8.1、§8.5.2、§8.6.2、IF-CM-03）：按作业固定分卷清单逐卷校验哈希，
+   * 已完成卷原样复用不重新生成；缺失或损坏卷仅重建该卷，且重建结果须与原卷哈希一致（快照未变）。
+   */
+  public static ResumeResult resume(PlatformKernel kernel, PlatformStore store, ExportJob job) {
+    if (job.volumeSpecs.isEmpty()) {
+      ExportJob.FilePart existing = job.file("1");
+      if (existing != null && existing.sha256().equals(sha256(existing.content()))) {
+        return new ResumeResult(1, List.of());
+      }
+      WorkItem w = store.work(job.workId);
+      if (w == null || !"FINALIZED".equals(w.state)) {
+        throw new ApiException(
+            "BASE_CHANGED",
+            List.of(
+                new ErrorResponse.Detail(
+                    "workId", job.workId, "导出快照中的文书已不可用", job.workId)),
+            "导出快照已过期，请重新发起导出");
+      }
+      Rendered r =
+          renderOne(kernel, store, w, job.format, job.contentItem, job.exportedAt, job.range);
+      ExportJob.FilePart rebuilt = toPart("1", r);
+      if (existing != null && !existing.sha256().equals(rebuilt.sha256())) {
+        throw new ApiException(
+            "BASE_CHANGED",
+            List.of(
+                new ErrorResponse.Detail(
+                    "sha256", job.workId, "重建分卷哈希与原始作业不一致", existing.sha256())),
+            "导出快照已过期，请重新发起导出");
+      }
+      job.files.clear();
+      job.files.add(rebuilt);
+      return new ResumeResult(0, List.of("1"));
+    }
+    Map<String, ExportJob.FilePart> existing = new LinkedHashMap<>();
+    for (ExportJob.FilePart f : job.files) {
+      existing.put(f.part(), f);
+    }
+    TaskExportMeta meta =
+        new TaskExportMeta(
+            job.taskId,
+            job.taskName,
+            job.range,
+            job.format,
+            job.contentItem,
+            job.gRev,
+            job.pRev,
+            job.rRev,
+            job.finalId,
+            job.exportedAt,
+            new LinkedHashSet<>(job.skipped),
+            job.message);
+    List<ExportJob.FilePart> repaired = new ArrayList<>();
+    int reused = 0;
+    List<String> rebuiltParts = new ArrayList<>();
+    int total = job.volumeSpecs.size();
+    for (int i = 0; i < total; i++) {
+      ExportJob.VolumeSpec spec = job.volumeSpecs.get(i);
+      ExportJob.FilePart old = existing.get(spec.part());
+      if (old != null
+          && spec.sha256().equals(old.sha256())
+          && spec.filename().equals(old.filename())
+          && old.sha256().equals(sha256(old.content()))) {
+        repaired.add(old);
+        reused++;
+        continue;
+      }
+      List<Rendered> rendered = new ArrayList<>();
+      for (int j = 0; j < spec.workIds().size(); j++) {
+        WorkItem w = store.work(spec.workIds().get(j));
+        if (w == null || !"FINALIZED".equals(w.state)) {
+          throw new ApiException(
+              "BASE_CHANGED",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "workId",
+                      job.workId,
+                      "导出快照中的文书已不可用",
+                      spec.workIds().get(j))),
+              "导出快照已过期，请重新发起导出");
+        }
+        Rendered r =
+            renderOne(kernel, store, w, job.format, job.contentItem, job.exportedAt, job.range);
+        rendered.add(withFilename(r, spec.fileNames().get(j)));
+      }
+      byte[] content = buildVolumeZip(kernel, meta, rendered, i + 1, total);
+      String builtSha = sha256(content);
+      if (!spec.sha256().equals(builtSha)) {
+        throw new ApiException(
+            "BASE_CHANGED",
+            List.of(
+                new ErrorResponse.Detail(
+                    "sha256",
+                    job.workId,
+                    "重建分卷哈希与原始作业不一致，导出快照可能已过期",
+                    spec.sha256())),
+            "导出快照已过期，请重新发起导出");
+      }
+      repaired.add(
+          new ExportJob.FilePart(spec.part(), spec.filename(), "application/zip", content, builtSha));
+      rebuiltParts.add(spec.part());
+    }
+    job.files.clear();
+    job.files.addAll(repaired);
+    return new ResumeResult(reused, rebuiltParts);
   }
 
   private static String uniqueName(Set<String> usedNames, String filename) {
@@ -1381,6 +1625,10 @@ public final class ExportBridge {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&apos;");
+  }
+
+  public static String sha256Hex(byte[] data) {
+    return sha256(data);
   }
 
   private static String sha256(byte[] bytes) {

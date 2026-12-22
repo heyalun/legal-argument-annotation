@@ -6,6 +6,7 @@ import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
 import cn.edu.nju.legalargument.platform.kernel.ExportJob;
 import cn.edu.nju.legalargument.platform.kernel.GraphBridge;
 import cn.edu.nju.legalargument.platform.kernel.Notification;
@@ -17,6 +18,7 @@ import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,14 +121,16 @@ public class PlatformReadController {
   }
 
   /**
-   * 下载导出分卷（FR-F8-12、UC11）：按作业归属工作项重新复验可见性与 EXPORT 资格；
-   * 分卷内容与文件名来自导出作业固定快照，下载事件写 EXPORT 审计。
+   * 下载导出分卷（FR-F8-12、UC11、EX-A4、设计 §8.5.2 / §8.6.2）：按作业归属工作项重新复验可见性与
+   * EXPORT 资格；分卷内容先按清单 sha256 核验再交付，支持 HTTP Range 续传（同一作业/分卷 ID，
+   * 权限有效且哈希一致），下载事件写 EXPORT 审计。
    */
   @GetMapping("/api/v1/annotation/exports/{jobId}/files/{part}")
   public ResponseEntity<?> downloadExport(
       @PathVariable String jobId,
       @PathVariable String part,
-      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Range", required = false) String rangeHeader) {
     Actor actor = kernel.authenticate(actorHeader);
     ExportJob job = store.exportJob(jobId);
     if (job == null) {
@@ -138,11 +142,51 @@ public class PlatformReadController {
     if (file == null) {
       throw new ApiException("NOT_VISIBLE");
     }
-    Map<String, Object> after = new LinkedHashMap<>();
-    after.put("jobId", job.jobId);
-    after.put("part", file.part());
-    after.put("filename", file.filename());
-    after.put("sha256", file.sha256());
+    byte[] content = file.content();
+    String actualSha = ExportBridge.sha256Hex(content);
+    if (!file.sha256().equals(actualSha)) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "sha256", job.jobId, "导出分卷内容哈希与清单不一致", file.sha256())),
+          "导出分卷完整性校验失败");
+    }
+    ContentDisposition disposition =
+        ContentDisposition.attachment()
+            .filename(file.filename(), StandardCharsets.UTF_8)
+            .build();
+    if (rangeHeader != null && !rangeHeader.isBlank()) {
+      long[] span = parseRange(rangeHeader, content.length);
+      if (span == null) {
+        return ResponseEntity.status(416)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", "bytes */" + content.length)
+            .header("X-Export-File-Sha256", file.sha256())
+            .build();
+      }
+      int start = (int) span[0];
+      int end = (int) span[1];
+      byte[] slice = Arrays.copyOfRange(content, start, end + 1);
+      Map<String, Object> after = exportDownloadAudit(job, file);
+      after.put("range", rangeHeader);
+      kernel.recordAudit(
+          actor,
+          "EXPORT",
+          work.id,
+          "续传下载导出分卷（作业 " + job.jobId + "）",
+          "EXPORT",
+          null,
+          after);
+      return ResponseEntity.status(206)
+          .contentType(MediaType.parseMediaType(file.contentType()))
+          .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+          .header("Accept-Ranges", "bytes")
+          .header("Content-Range", "bytes " + start + "-" + end + "/" + content.length)
+          .header("X-Export-File-Sha256", file.sha256())
+          .contentLength(slice.length)
+          .body(slice);
+    }
     kernel.recordAudit(
         actor,
         "EXPORT",
@@ -150,16 +194,71 @@ public class PlatformReadController {
         "下载导出分卷（作业 " + job.jobId + "）",
         "EXPORT",
         null,
-        after);
-    ContentDisposition disposition =
-        ContentDisposition.attachment()
-            .filename(file.filename(), StandardCharsets.UTF_8)
-            .build();
+        exportDownloadAudit(job, file));
     return ResponseEntity.ok()
         .contentType(MediaType.parseMediaType(file.contentType()))
         .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+        .header("Accept-Ranges", "bytes")
         .header("X-Export-File-Sha256", file.sha256())
-        .body(file.content());
+        .body(content);
+  }
+
+  private Map<String, Object> exportDownloadAudit(ExportJob job, ExportJob.FilePart file) {
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("jobId", job.jobId);
+    after.put("part", file.part());
+    after.put("filename", file.filename());
+    after.put("sha256", file.sha256());
+    return after;
+  }
+
+  private static long[] parseRange(String header, long total) {
+    if (header == null || total <= 0) {
+      return null;
+    }
+    String value = header.trim();
+    if (!value.startsWith("bytes=") || value.indexOf(',') >= 0) {
+      return null;
+    }
+    String spec = value.substring(6).trim();
+    int dash = spec.indexOf('-');
+    if (dash < 0) {
+      return null;
+    }
+    String left = spec.substring(0, dash).trim();
+    String right = spec.substring(dash + 1).trim();
+    try {
+      long start;
+      long end;
+      if (left.isEmpty()) {
+        if (right.isEmpty()) {
+          return null;
+        }
+        long suffix = Long.parseLong(right);
+        if (suffix <= 0) {
+          return null;
+        }
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = Long.parseLong(left);
+        if (start < 0 || start >= total) {
+          return null;
+        }
+        if (right.isEmpty()) {
+          end = total - 1;
+        } else {
+          end = Long.parseLong(right);
+          if (end < start) {
+            return null;
+          }
+          end = Math.min(end, total - 1);
+        }
+      }
+      return new long[] {start, end};
+    } catch (NumberFormatException e) {
+      return null;
+    }
   }
 
   @GetMapping("/api/v1/annotation/works/{workId}/drafts/{draftId}")

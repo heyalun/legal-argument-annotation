@@ -7,3 +7,8 @@ spring:
 
 server:
   port: 8080
+
+# 整任务导出分卷容量预算（EX-A4 / 设计 §8.2、§8.6.2）：默认 200 MiB，压缩后分卷大小（含清单）
+la:
+  export:
+    volume-max-bytes: 209715200

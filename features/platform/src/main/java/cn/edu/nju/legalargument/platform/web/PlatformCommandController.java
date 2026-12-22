@@ -27,6 +27,7 @@ import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import cn.edu.nju.legalargument.relationrender.RelationFinalizeCheck;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.core.env.Environment;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,10 +59,15 @@ public class PlatformCommandController {
 
   private final PlatformKernel kernel;
   private final PlatformStore store;
+  private final ObjectMapper mapper;
+  private final Environment environment;
 
-  public PlatformCommandController(PlatformKernel kernel, PlatformStore store) {
+  public PlatformCommandController(
+      PlatformKernel kernel, PlatformStore store, ObjectMapper mapper, Environment environment) {
     this.kernel = kernel;
     this.store = store;
+    this.mapper = mapper;
+    this.environment = environment;
   }
 
   /** 保存个人草稿（命题轮或关系轮）：步骤 4 写权限 → 步骤 5 门禁/只读锁 → 步骤 6 If-Match → 步骤 7 载荷。 */
@@ -1287,14 +1294,107 @@ public class PlatformCommandController {
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
     if (prior != null) {
-      return kernel.replay(prior);
+      return replayOrResumeExport(actor, action, work, workId, idemKey, requestHash, prior);
     }
     kernel.requireWriteScope(actor, work, "EXPORT");
     kernel.requireNotArchived(work);
 
-    ExportJob job = ExportBridge.create(kernel, store, actor, work, payload);
+    long volumeMaxBytes =
+        environment.getProperty(
+            "la.export.volume-max-bytes",
+            Long.class,
+            ExportBridge.DEFAULT_VOLUME_MAX_BYTES);
+    ExportJob job =
+        ExportBridge.create(kernel, store, actor, work, payload, volumeMaxBytes);
     store.putExportJob(job);
 
+    Map<String, Object> resp = exportResponse(job);
+    Map<String, Object> auditAfter = exportAuditAfter(job);
+    kernel.recordAudit(
+        actor,
+        action,
+        workId,
+        "发起导出（三版本号齐全，范围=" + job.range + "，格式=" + job.format + "）",
+        "EXPORT",
+        null,
+        auditAfter);
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 幂等回执命中：先按当前授权复验资格与归档门禁；既有产物全部通过哈希核验时原样重放（不重复写审计），
+   * 仅当缺失/损坏分卷被定点重建时记录恢复审计并回写同一幂等键与新响应（EX-A4 / 设计 §8.5.2）。
+   */
+  private ResponseEntity<?> replayOrResumeExport(
+      Actor actor,
+      String action,
+      WorkItem work,
+      String workId,
+      String idemKey,
+      String requestHash,
+      Receipt prior) {
+    kernel.requireWriteScope(actor, work, "EXPORT");
+    kernel.requireNotArchived(work);
+    ExportJob job = null;
+    try {
+      JsonNode priorResp = mapper.readTree(prior.responseJson());
+      String jobId = priorResp.path("jobId").asText(null);
+      if (jobId != null && !jobId.isBlank()) {
+        job = store.exportJob(jobId);
+      }
+    } catch (Exception ignored) {
+      job = null;
+    }
+    if (job == null || !Objects.equals(job.workId, work.id)) {
+      return kernel.replay(prior);
+    }
+    if (!"FINALIZED".equals(work.state)) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail("state", work.id, "工作项尚未定稿，不能导出", "FINALIZED")),
+          "关系轮尚未定稿，暂不可导出");
+    }
+    if (!Objects.equals(job.gRev, work.gRev)
+        || !Objects.equals(job.pRev, work.activePRev)
+        || !Objects.equals(job.rRev, work.rRev)
+        || !Objects.equals(job.finalId, work.finalId)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "versions", work.id, "导出作业版本与当前定稿快照不一致", "重新导出")),
+          "导出快照已过期，请重新发起导出");
+    }
+    ExportBridge.ResumeResult result = ExportBridge.resume(kernel, store, job);
+    if (result.rebuiltParts().isEmpty()) {
+      return kernel.replay(prior);
+    }
+    Map<String, Object> resp = exportResponse(job);
+    resp.put("resumed", true);
+    resp.put("reusedParts", result.reusedParts());
+    resp.put("rebuiltParts", new ArrayList<>(result.rebuiltParts()));
+    Map<String, Object> auditAfter = exportAuditAfter(job);
+    auditAfter.put("reusedParts", result.reusedParts());
+    auditAfter.put("rebuiltParts", new ArrayList<>(result.rebuiltParts()));
+    kernel.recordAudit(
+        actor,
+        action,
+        workId,
+        "恢复导出分卷（复用 "
+            + result.reusedParts()
+            + " 卷，重建 "
+            + result.rebuiltParts().size()
+            + " 卷）",
+        "EXPORT",
+        null,
+        auditAfter);
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  private List<Map<String, Object>> exportFiles(ExportJob job) {
     List<Map<String, Object>> files = new ArrayList<>();
     for (ExportJob.FilePart part : job.files) {
       Map<String, Object> f = new LinkedHashMap<>();
@@ -1302,8 +1402,18 @@ public class PlatformCommandController {
       f.put("filename", part.filename());
       f.put("sizeBytes", part.content().length);
       f.put("sha256", part.sha256());
+      for (ExportJob.VolumeSpec spec : job.volumeSpecs) {
+        if (spec.part().equals(part.part())) {
+          f.put("workIds", new ArrayList<>(spec.workIds()));
+          break;
+        }
+      }
       files.add(f);
     }
+    return files;
+  }
+
+  private Map<String, Object> exportResponse(ExportJob job) {
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("jobId", job.jobId);
     resp.put("status", "COMPLETED");
@@ -1323,25 +1433,20 @@ public class PlatformCommandController {
     }
     resp.put("skippedCount", job.skipped.size());
     resp.put("skipped", new ArrayList<>(job.skipped));
-    resp.put("files", files);
+    resp.put("volumeCount", job.files.size());
+    resp.put("files", exportFiles(job));
+    return resp;
+  }
 
+  private Map<String, Object> exportAuditAfter(ExportJob job) {
     Map<String, Object> auditAfter = new LinkedHashMap<>();
     auditAfter.put("jobId", job.jobId);
     auditAfter.put("range", job.range);
     auditAfter.put("format", job.format);
     auditAfter.put("contentItem", job.contentItem);
-    auditAfter.put("files", files);
+    auditAfter.put("files", exportFiles(job));
     auditAfter.put("skipped", new ArrayList<>(job.skipped));
-    kernel.recordAudit(
-        actor,
-        action,
-        workId,
-        "发起导出（三版本号齐全，范围=" + job.range + "，格式=" + job.format + "）",
-        "EXPORT",
-        null,
-        auditAfter);
-    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
-    return kernel.jsonOk(resp);
+    return auditAfter;
   }
 
   /**
