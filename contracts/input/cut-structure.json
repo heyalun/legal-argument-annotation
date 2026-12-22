@@ -1,9 +1,9 @@
 {
   "contract": "input",
-  "contractVersion": "v1.3",
+  "contractVersion": "v1.4",
   "owner": "乙（徐凡）",
   "status": "signed-off-owner-maintained",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-21",
   "sources": [
     "指南 v1.2 修订版 §2.3、§3 总体标注进路（步骤一）、§7.1",
     "SRS v4.0 FR-F3-01~FR-F3-06、FR-F4-08",

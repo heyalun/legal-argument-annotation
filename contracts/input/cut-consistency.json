@@ -1,9 +1,9 @@
 {
   "contract": "input",
-  "contractVersion": "v1.3",
+  "contractVersion": "v1.4",
   "owner": "乙（徐凡）",
   "status": "signed-off-owner-maintained",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-21",
   "sources": [
     "设计 V5.0 §7.1 切割匹配及差异统计、§7.2.2 计数样例、§7.4.1",
     "指南 v1.2 修订版 §3 步骤一（双人 80% 与四项原则）",

@@ -1,6 +1,6 @@
-# contracts/input/ — 输入域契约 v1.3（owner：乙 / 徐凡）
+# contracts/input/ — 输入域契约 v1.4（owner：乙 / 徐凡）
 
-**状态：v1.3 已由丁复核确认并随 PR #4 合并生效（2026-12-19，merge commit `0819b48`），本域归乙（owner）独占，甲不再改本目录。**本目录对所有人与所有 AI 只读；只有 owner（乙）能改，改动走 PR + 契约测试。
+**状态：v1.3 已由丁确认并随 PR #4 合并生效；当前版本 v1.4（乙 2026-12-21 确认并同步 platform v1.15 P-07 的可选 `deadlineAt` 字段与 R-TASK-14，待丁复核 PR）。**本目录对所有人与所有 AI 只读；只有 owner（乙）能改，改动走 PR + 契约测试。
 
 本域把「原始材料 → 可标注输入」这一段落成机读文件：指南三章节结构、版本记录与校验报告、唯一标签字典、裁判理由抽取范围与元数据、初切与切分输出结构、切割一致性口径、任务配置与分配规则。
 
@@ -18,8 +18,8 @@
 | `extraction-range.json` | 三类文书的裁判理由范围与锚点（普通判决书「本院认为」后至「判决如下」句前；指导性/参考案例「裁判理由」章节）；边界规则 BR-EX-01~05；格式与上限；UTF-16 索引与 dRev 生效版本；元数据表 1–3 按类型定必填、统一 `caseNo` 业务主键（`caseNoPolicy`）；初始 U 单元 | 指南 §2.2.1–2.2.2；SRS FR-F1-09~12、CR-10、IF-SW-02、PR-07；设计 §3.1.1；UC02 |
 | `cut-structure.json` | U 初始单元与 CutRevision（cRev）结构（`PERSONAL` / `UNIFIED`）；R-CUT-01~11 切分规则（句号+分号初切、句内逗号分子句、双引号整体、过渡语词、非论证成分、合并/拆分/跨段/长度提示、序号重排、不改写原文、四项原则）；reasonCodes | 指南 §2.3、§3；SRS FR-F3-01~06、FR-F4-08、GR-8、CR-10；设计 表 6-2；UC05 |
 | `cut-consistency.json` | 切割一致性口径：容差 ±2、阈值默认 0.10（5%~30%）；有序一对一匹配（最大匹配数→最小总偏移→按位置）；差异边界数 d / 中位分母 m / 差异率；指南双人一致率 2×匹配/(a+b) 与 80%（仅人工核对证据，不单独放行）；`gateAuthority` 放行两类合法依据（常规差异率 / FR-F3-10 颗粒度争议出口）；四类出口（`UNIFIED_BY_ADJUDICATOR` 非放行出口、多份 `m=0` 独立失败出口）；`proportionDisputeRule`（两次独立有效报告、幂等重放不累计、`m=0` 不计入）；单份规则；样例（设计 §7.2.2） | 设计 §7.1、§7.2.2、§7.4.1、表 3-1、表 3-5；指南 §3 步骤一；SRS FR-F2-05、FR-F3-07~12、Q7/Q8；platform `states.json` T03/T04、NC-17/18/19 |
-| `task-config.schema.json` | 任务配置 JSON Schema：名称/课程、指南版本、文书清单（≤50）、启用标签子类、阈值、容差、推进方式、两轮分配（标注员/裁定员/兼任标记）、状态与发布时间 | SRS FR-F2-01~10；设计 §3.1.1、表 6-2；UC03 |
-| `task-config.rules.json` | 任务配置默认值、权限、R-TASK-01~13（发布条件、关系轮冻结前补齐、兼任标记、发布后只增不减、幂等）、错误映射 | 同上 + 平台 `states.json` T01 |
+| `task-config.schema.json` | 任务配置 JSON Schema：名称/课程、指南版本、文书清单（≤50）、启用标签子类、阈值、容差、推进方式、两轮分配（标注员/裁定员/兼任标记）、状态、发布时间与可选截止时间 `deadlineAt`（UTC ISO-8601，P-07） | SRS FR-F2-01~10、FR-F16-05；设计 §3.1.1、表 6-2；UC03；platform v1.15 P-07 |
+| `task-config.rules.json` | 任务配置默认值、权限、R-TASK-01~14（发布条件、关系轮冻结前补齐、兼任标记、发布后只增不减、幂等、可选 `deadlineAt` 格式与发布时刻校验）、错误映射 | 同上 + 平台 `states.json` T01、v1.15 P-07 |
 | `negative-cases.json` | 18 条输入域负向/护栏用例（格式、超限、旧码 GM-C、编码冲突待确认不阻断、缺章节、缺版本号、重名版本未选择、文书解析、超 50 份、空范围、已开始换版、发布缺项、兼任未记录、合同标 GM、非命题作端点、阈值越界、越权建任务、已绑定指南同号覆盖） | 见各条 `sources` |
 | `samples/*.json` | `initial-units.sample.json`（初始 U 单元）、`cut-version.sample.json`（个人切割版）、`task-config.sample.json` | 指南文书一前两句；UC03/UC05 |
 
@@ -30,14 +30,14 @@
 3. **索引坐标**：UTF-16 代码单元、0 起始、左闭右开 `[start16, end16)`，不截断代理对；原文不改写（标点/引号/全半角原样）；合并只占一个序号；显示序号按原文顺序重排，稳定 ID 不变。
 4. **切割一致性双指标并行、放行两类合法依据**：SRS 差异率（d/m，容差 ±2，默认阈值 0.10，可配 5%~30%）与指南双人一致率（2×匹配/(a+b)，>80% 触发裁定者按四项原则定统一版，仅作人工核对证据，设计 §10.4.2）并行留存。放行至要素标注只有两类依据：① 常规路径——SRS 差异率 ≤ 阈值且统一切割版已确定，或单份合法切割直接通过并标「单份，无一致性数据」（FR-F3-11）；多份有效切割而中位分母 `m=0` 时 `d/m` 不可定义，走 platform `states.json` T04 独立失败出口进入 `CUT_ALIGNING`（不给数值差异率、不放行，platform NC-18）；② 争议路径（FR-F3-10）——差异率超标、多轮重切仍未收敛（校验轮次 ≥2，以两次独立、有效的已完成校验报告为准，至少一次实际重切且各轮报告均超阈值；同一报告的重复请求或幂等重放不累计轮次；`m=0` 报告不计入升级轮次）并正式升级「颗粒度争议」，由命题裁定者确定基准切割并留痕，基准切割即统一切割版，按设计表 3-5「确认争议」放行（platform `states.json` T03 `routes.PASS_PROPORTION_DISPUTE`，配对正向验收 platform NC-19），不再重复要求差异率 ≤ 阈值。未升级争议时，裁定者按四项原则确定的统一版仅作对齐/重切基准，差异率超阈值不得放行（主状态保持 `CUT_ALIGNING`，platform NC-17）。
 5. **裁判理由范围**：普通判决书 = 「本院认为」之后至「判决如下」所在句子之前；指导性/参考案例 = 「裁判理由」章节正文。定位失败/多候选 → 人工框选，不把自动抽取当已正确。
-6. **任务配置**：阈值 5%~30% 默认 10%，容差 2，推进方式默认 MANUAL；发布只校验公共配置与命题轮（≥2 标注员 + 1 裁定员）；关系轮人员允许未定（为空或不足）先发布命题轮，命题冻结前必须补齐（≥2 + 1），否则阻断冻结（R-TASK-08/13）；同轮兼任须记录标记；发布后阶段一配置锁定、人员只增不减；发布幂等。
+6. **任务配置**：阈值 5%~30% 默认 10%，容差 2，推进方式默认 MANUAL；发布只校验公共配置与命题轮（≥2 标注员 + 1 裁定员）；关系轮人员允许未定（为空或不足）先发布命题轮，命题冻结前必须补齐（≥2 + 1），否则阻断冻结（R-TASK-08/13）；同轮兼任须记录标记；可选截止时间 `deadlineAt`（UTC ISO-8601 `Z` 结尾，字段出现即校验格式，发布时须晚于发布时刻，R-TASK-14 / P-07）；发布后阶段一配置锁定、人员只增不减；发布幂等。
 7. **文书业务主键 `caseNo`**（三类文书均必填、非空、≤100 字符、全局唯一）：普通判决书 = 首部案号（如 `(2023)苏0106民初18909号`）；指导性案例 = 指导案例编号（如 `指导案例1号`，原文未载明须补录）；参考案例 = 人民法院案例库入库编号（如 `2025-07-2-111-002`，v1 的 `databaseNo` 并入 `caseNo`）。下游 `relation-render` 渲染输入与导出元信息头/文件名直接使用同一字段。
 
 ## 契约约定（基线未写死，由本契约补，签收确认）
 
 | 项 | 内容 |
 |---|---|
-| 字段名 | `gRev` / `dRev` / `cRev` 取自设计；`uNo`、`start16`、`end16`、`crossParagraph`、`purpose`、`enabledLabelCodes`、`coAssignmentAcknowledged`、`cutToleranceChars`、`advanceMode` 等 JSON 字段名为本契约新定，四域统一引用 |
+| 字段名 | `gRev` / `dRev` / `cRev` 取自设计；`uNo`、`start16`、`end16`、`crossParagraph`、`purpose`、`enabledLabelCodes`、`coAssignmentAcknowledged`、`cutToleranceChars`、`advanceMode`、`deadlineAt`（P-07，UTC ISO-8601 `Z` 结尾）等 JSON 字段名为本契约新定，四域统一引用 |
 | 初始 U 单元的生成规则 | 系统在确认固定原文时按「句号+分号初切、双引号内不切、过渡语词不单切」生成无标签 U 单元，标注员在个人切割版上按指南校正（见 I-03） |
 | 默认另存 | 文书重复 `caseNo`、指南版本重名且指纹不同时，默认「另存为新版本」（指南 SR-F1-03 明示默认另存；文书侧 FR-F1-11 未写默认，本契约对齐）；未选择前不写入、原记录保留、保持待确认绑定。已绑定的指南版本不得同号覆盖（409 `STAGE_CLOSED`，NC-IN-18） |
 | 文书主键 `caseNo` | 三类文书统一必填 `caseNo` 业务主键（≤100 字符、全局唯一）：普通判决书=首部案号；指导性案例=指导案例编号（指南表 2 无案号字段，未载明由操作者补录）；参考案例=入库编号（指南表 3，`databaseNo` 并入）。来源与去重见 `extraction-range.json` 的 `caseNoPolicy`，与下游 `relation-render/render-input.schema.json`、`export-spec.json` 字段一致 |
@@ -75,3 +75,4 @@
 | v1.1 | 2026-12-19 | 甲（何亚伦） | 按丁 2026-12-19 核对意见修订：① `task-config.rules.json` R-TASK-08/13 消除发布条件冲突（发布只校验命题轮，关系轮允许暂缺并在命题冻结前补齐，未补齐阻断冻结）；② `cut-consistency.json` 明确放行只看 SRS 差异率，指南 80% 仅人工核对证据（设计 §10.4.2），差异率超标时即使一致率 >80% 也不得放行，`UNIFIED_BY_ADJUDICATOR` 改为非放行出口并补 `unifiedCutVersionRule`；③ `negative-cases.json` NC-IN-04 改按 SR-F1-04 编码冲突（报告推荐 SM-C、待创建者确认、不阻断绑定、不自动改写）；④ NC-IN-07 统一为未选择时 422 `VALIDATION_FAILED`（提示覆盖/另存默认另存、原版本保留、待确认绑定），新增 NC-IN-18 已绑定版本同号覆盖 409 `STAGE_CLOSED`；`guide-structure.json` 增 GV-07 并修订 GV-02/03；⑤ `extraction-range.json` 三类文书统一必填 `caseNo`（指导性案例=指导案例编号、参考案例=入库编号、`databaseNo` 并入），新增 `caseNoPolicy` 与按类型必填字段（I-04）；登记 I-06（UC03 与 FR-F2-07）与 I-07（同号覆盖口径）；全部 input JSON 升 v1.1 | F1、F2-06/07、F3-07~12、F8-12/15；UC01、UC02、UC03、UC05 |
 | v1.2 | 2026-12-19 | 甲（何亚伦，代起草；input 尚未签收，owner 为乙） | 按丙 2026-12-19 复核 01e91a0 提出的 T03 跨域冲突（platform P-06）对齐放行口径：① `cut-consistency.json` 的 `gateAuthority` 由「只由 SRS 差异率判定」改为两类合法依据——常规路径（差异率 ≤ 阈值或单份合法切割，且统一切割版已确定）与争议路径（FR-F3-10：多轮重切未收敛、正式升级「颗粒度争议」后由命题裁定者确定基准切割并留痕，以基准切割为统一切割版按设计表 3-5「确认争议」放行，不再重复要求差异率 ≤ 阈值）；② `outcomes.PROPORTION_DISPUTE` 明确升级条件（校验轮次 ≥2 且各轮报告均超阈值、已尝试重切）与放行效果；`outcomes.UNIFIED_BY_ADJUDICATOR` 补「未升级争议不得据此从待对齐放行（platform NC-17）」；③ 新增 `proportionDisputeRule`（升级条件、裁定者、留痕项、放行效果、禁止项）；`workedExample.conclusion` 与 `unifiedCutVersionRule` 同步；全部 input JSON 升 v1.2。跨域守卫用例记在 `contracts/platform/negative-cases.json` NC-17（input 侧用例数仍 18 条） | FR-F3-09/10/11；设计表 3-1/3-5、§3.2、§7.1、§10.4.2 |
 | v1.3 | 2026-12-19 | 乙（徐凡） | 同步 `platform v1.3`（提交 `69b67ab` / `def58ed`）切割争议轮次与 `m=0` 零分母口径：① `cut-consistency.json` 的 `proportionDisputeRule` / `outcomes.PROPORTION_DISPUTE` / `gateAuthority` 细化校验轮次 ≥2 为「两次独立、有效的已完成校验报告（至少一次实际重切且各轮均超阈值），同一报告的重复请求或幂等重放不累计轮次，分母无效 `m=0` 的报告不计入升级轮次」，并关联正向配对验收 `platform NC-19`；② `outcomes.FAIL_ALIGNING` 与 `singleResultRule` 同步多份 `m=0` 走 T04 独立失败出口（不给数值差异率、不放行、对应 `platform NC-18`）；③ 其余 6 个带 `contractVersion` 的 input JSON 同步升 `v1.3`（18 条负向用例保持不变）；同步在 `features/input/` 落实 18 条契约测试与核心实现（26 条测试全绿）。**2026-12-19 经丁确认并随 PR #4（`0819b48`）合并生效**；2026-12-20 补登本 README 签收确认记录 | FR-F3-09/10/11；P-06；platform T03/T04、NC-17/18/19 |
+| v1.4 | 2026-12-21 | 乙（徐凡） | 确认并同步 `platform v1.15`（`d52e496`）`P-07` 可选任务截止时间 `deadlineAt`：① `task-config.schema.json` 增可选属性 `deadlineAt`（`string | null`，UTC ISO-8601 `Z` 结尾正则对齐 `publishedAt`）；② `task-config.rules.json` 增 `R-TASK-14` 并同步 `R-TASK-13` 与 `errorMapping`（格式非法 422 `INVALID_OPERAND`、发布时为过去时间 422 `VALIDATION_FAILED`）；③ 其余 6 个带 `contractVersion` 的 input JSON 同步升 `v1.4`（18 条负向用例口径不变） | FR-F2-01/09、FR-F16-05；platform v1.15 P-07 |
