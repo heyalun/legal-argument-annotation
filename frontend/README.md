@@ -32,7 +32,7 @@
 - `src/features/platform/`：平台布局、共享 UI 与平台页面；各域页面建议新建 `src/features/<域>/` 并复用 `src/api/client.ts`、`src/router.tsx`。
 - 任务列表由平台契约 v1.20 `GET /api/v1/annotation/tasks` 提供（仅返回当前操作人可见任务），页面同时保留按 ID 打开与本机近期记录作为补充。
 - 主体隔离：本机近期记录按操作人分隔（`localStorage` 键 `la.recentTasks:<actorId>`，旧全局键只清除不读取），且仅展示当前服务端可见任务；任务列表/详情/工作项/通知/审计按 `actorId` 绑定已加载数据，切换或清除操作人时立即隐藏旧数据并忽略旧主体在途响应。
-- 回归测试：`node --test src/features/platform/__tests__/actorIsolation.test.mjs`（Node 24 直接运行 TS 源码，模拟 `localStorage` 验证同浏览器切主体不泄漏私有任务名/ID）。
+- 回归测试：`node --test src/features/platform/__tests__/actorIsolation.test.mjs`（Node 24 直接运行 TS 源码，模拟 `localStorage` 验证同浏览器切主体不泄漏私有任务名/ID；含创建任务在途切主体时旧成功/失败回包不导航、不记入新主体历史、不展示旧错误，同主体正常创建路径保留）。
 
 ## 命令
 

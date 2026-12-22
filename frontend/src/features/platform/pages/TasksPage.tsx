@@ -1,16 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { apiRequest } from '../../../api/client'
+import { apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link, useRouter } from '../../../router'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
-import { listRecentTasks, rememberTask } from '../recentTasks'
+import { listRecentTasks } from '../recentTasks'
+import { submitCreateTask } from '../taskCreation'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
-
-type CreateTaskResponse = {
-  taskId: string
-  taskStatus: string
-  missingForPublish?: string[]
-}
 
 type TaskSummary = {
   taskId: string
@@ -99,6 +94,26 @@ export function TasksPage() {
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+
+  useEffect(() => {
+    setName('')
+    setDescription('')
+    setCourse('')
+    setGuideRevisionId('')
+    setDocumentsText('')
+    setDiffThreshold('0.10')
+    setCutToleranceChars('2')
+    setAdvanceMode('MANUAL')
+    setDeadlineAt('')
+    setPropAnnotators('')
+    setPropAdjudicator('')
+    setRelAnnotators('')
+    setRelAdjudicator('')
+    setPropCoAck(false)
+    setRelCoAck(false)
+    setBusy(false)
+    setError(null)
+  }, [actorId])
 
   useEffect(() => {
     if (!actorId) {
@@ -211,19 +226,22 @@ export function TasksPage() {
     if (relRound) rounds.relation = relRound
     if (Object.keys(rounds).length > 0) payload.rounds = rounds
 
+    const requestActor = actorId
     setBusy(true)
     try {
-      const response = await apiRequest<CreateTaskResponse>('annotation/tasks', {
-        method: 'POST',
-        body: payload,
-        autoIdempotency: true,
+      const result = await submitCreateTask({
+        requestActor,
+        payload,
+        taskName: name.trim(),
+        navigate,
       })
-      rememberTask(response.taskId, name.trim() || response.taskId)
-      navigate(`/platform/tasks/${encodeURIComponent(response.taskId)}`)
-    } catch (err) {
-      setError(err)
+      if (result.kind === 'error') {
+        setError(result.error)
+      }
     } finally {
-      setBusy(false)
+      if (requestActor === getActorId()) {
+        setBusy(false)
+      }
     }
   }
 

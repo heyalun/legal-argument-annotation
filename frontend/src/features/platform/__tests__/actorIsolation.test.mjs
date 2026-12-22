@@ -25,6 +25,7 @@ globalThis.window = { localStorage: storage }
 const { getActorId, setActorId } = await import('../../../api/client.ts')
 const { listRecentTasks, rememberTask } = await import('../recentTasks.ts')
 const { actorScopedView } = await import('../actorScoped.ts')
+const { submitCreateTask } = await import('../taskCreation.ts')
 
 test('同浏览器切主体：私有任务名/ID 不在最近记录中跨主体泄漏', () => {
   setActorId('u_creator')
@@ -152,4 +153,138 @@ test('切换 actor 时立即隐藏上一主体的任务列表/详情/通知数�
   assert.equal(clearedDetail.data, null)
   assert.equal(clearedDetail.loading, true)
   assert.equal(clearedDetail.error, null)
+})
+
+
+function jsonResponse(status, payload) {
+  const text = JSON.stringify(payload)
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        return String(name).toLowerCase() === 'content-type' ? 'application/json' : null
+      },
+    },
+    async text() {
+      return text
+    },
+  }
+}
+
+test('创建任务在途切主体：旧成功回包不导航、不写入新主体最近记录', async () => {
+  const originalFetch = globalThis.fetch
+  storage.clear()
+  setActorId('u_creator')
+  const calls = []
+  let resolveFetch
+  globalThis.fetch = (url, init) => {
+    calls.push({ url, init })
+    return new Promise((resolve) => {
+      resolveFetch = resolve
+    })
+  }
+  try {
+    const navigations = []
+    const pending = submitCreateTask({
+      requestActor: 'u_creator',
+      payload: { name: 'Creator private task' },
+      taskName: 'Creator private task',
+      navigate: (path) => navigations.push(path),
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].init.headers['X-Actor-Id'], 'u_creator')
+    assert.ok(calls[0].init.headers['Idempotency-Key'])
+
+    setActorId('u_stranger')
+    resolveFetch(jsonResponse(200, { taskId: 't_private_new', taskStatus: 'DRAFT' }))
+    const result = await pending
+    assert.deepEqual(result, { kind: 'stale' })
+    assert.deepEqual(navigations, [])
+    assert.deepEqual(listRecentTasks(), [])
+    assert.equal(storage.getItem('la.recentTasks:u_stranger'), null)
+
+    setActorId('u_creator')
+    assert.deepEqual(listRecentTasks(), [])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('创建任务在途切主体：旧失败回包不展示错误、不污染历史', async () => {
+  const originalFetch = globalThis.fetch
+  storage.clear()
+  setActorId('u_creator')
+  let resolveFetch
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      resolveFetch = resolve
+    })
+  try {
+    const navigations = []
+    const pending = submitCreateTask({
+      requestActor: 'u_creator',
+      payload: { name: 'Creator failing task' },
+      taskName: 'Creator failing task',
+      navigate: (path) => navigations.push(path),
+    })
+    setActorId('u_stranger')
+    resolveFetch(jsonResponse(500, { error: { code: 'INTERNAL_ERROR', message: 'boom' } }))
+    const result = await pending
+    assert.deepEqual(result, { kind: 'stale' })
+    assert.deepEqual(navigations, [])
+    assert.deepEqual(listRecentTasks(), [])
+    assert.equal(storage.getItem('la.recentTasks:u_stranger'), null)
+
+    setActorId('u_creator')
+    assert.deepEqual(listRecentTasks(), [])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('同主体创建任务保留正常导航、最近记录与错误返回', async () => {
+  const originalFetch = globalThis.fetch
+  storage.clear()
+  setActorId('u_creator')
+  let callCount = 0
+  globalThis.fetch = async () => {
+    callCount += 1
+    if (callCount === 1) {
+      return jsonResponse(200, { taskId: 't_own_1', taskStatus: 'DRAFT' })
+    }
+    return jsonResponse(500, { error: { code: 'INTERNAL_ERROR', message: 'boom' } })
+  }
+  try {
+    const navigations = []
+    const created = await submitCreateTask({
+      requestActor: 'u_creator',
+      payload: { name: 'Own task' },
+      taskName: 'Own task',
+      navigate: (path) => navigations.push(path),
+    })
+    assert.deepEqual(created, { kind: 'created', taskId: 't_own_1' })
+    assert.deepEqual(navigations, ['/platform/tasks/t_own_1'])
+    assert.deepEqual(
+      listRecentTasks().map((item) => item.taskId),
+      ['t_own_1'],
+    )
+
+    const failed = await submitCreateTask({
+      requestActor: 'u_creator',
+      payload: { name: 'Own failing task' },
+      taskName: 'Own failing task',
+      navigate: (path) => navigations.push(path),
+    })
+    assert.equal(failed.kind, 'error')
+    assert.equal(failed.error.status, 500)
+    assert.equal(failed.error.message, 'boom')
+    assert.deepEqual(navigations, ['/platform/tasks/t_own_1'])
+    assert.deepEqual(
+      listRecentTasks().map((item) => item.taskId),
+      ['t_own_1'],
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
