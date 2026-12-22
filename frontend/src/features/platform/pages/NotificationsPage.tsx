@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
+import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
 
 type NotificationView = {
@@ -30,41 +31,52 @@ const KINDS = [
 export function NotificationsPage() {
   const actorId = useActorId()
   const [kind, setKind] = useState('')
-  const [items, setItems] = useState<NotificationView[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const [state, setState] = useState<ActorScopedLoad<{ items: NotificationView[]; total: number }>>({
+    actorId: null,
+    data: { items: [], total: 0 },
+    loading: false,
+    error: null,
+  })
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
+    const requestActor = actorId
+    setState({ actorId: requestActor, data: { items: [], total: 0 }, loading: true, error: null })
     const query = kind ? `?kind=${encodeURIComponent(kind)}` : ''
     apiRequest<NotificationListResponse>(`annotation/notifications${query}`)
       .then((data) => {
         if (!active) {
           return
         }
-        setItems(data.notifications ?? [])
-        setTotal(data.total ?? data.notifications?.length ?? 0)
+        const items = data.notifications ?? []
+        setState({
+          actorId: requestActor,
+          data: { items, total: data.total ?? items.length ?? 0 },
+          loading: false,
+          error: null,
+        })
       })
       .catch((err: unknown) => {
         if (active) {
-          setItems([])
-          setTotal(0)
-          setError(err)
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
+          setState({
+            actorId: requestActor,
+            data: { items: [], total: 0 },
+            loading: false,
+            error: err,
+          })
         }
       })
     return () => {
       active = false
     }
   }, [kind, actorId, reloadToken])
+
+  const view = actorScopedView(actorId, state, { items: [], total: 0 })
+  const items = view.data.items
+  const total = view.data.total
+  const loading = view.loading
+  const error = view.error
 
   return (
     <div className="page">

@@ -153,7 +153,8 @@ export function DashboardPage() {
               <code>If-Match</code>。
             </li>
             <li>
-              任务列表当前由“按任务 ID 打开 + 本机最近记录”组成；契约尚未定义任务集合查询路由。
+              任务列表由服务端 <code>GET /api/v1/annotation/tasks</code> 返回当前操作人可见任务（v1.20）；页面另保留按任务 ID
+              开放入口与本机最近记录（按操作人隔离，仅展示当前操作人经服务端授权可见的任务）。
             </li>
           </ul>
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
+import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 
 type WorkDetail = {
@@ -38,36 +39,38 @@ const WORK_SECTIONS = [
 
 export function WorkDetailPage({ workId }: { workId: string }) {
   const actorId = useActorId()
-  const [work, setWork] = useState<WorkDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const [workState, setWorkState] = useState<ActorScopedLoad<WorkDetail | null>>({
+    actorId: null,
+    data: null,
+    loading: false,
+    error: null,
+  })
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
+    const requestActor = actorId
+    setWorkState({ actorId: requestActor, data: null, loading: true, error: null })
     apiRequest<WorkDetail>(`annotation/works/${encodeURIComponent(workId)}`)
       .then((data) => {
         if (active) {
-          setWork(data)
+          setWorkState({ actorId: requestActor, data, loading: false, error: null })
         }
       })
       .catch((err: unknown) => {
         if (active) {
-          setWork(null)
-          setError(err)
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
+          setWorkState({ actorId: requestActor, data: null, loading: false, error: err })
         }
       })
     return () => {
       active = false
     }
   }, [workId, actorId, reloadToken])
+
+  const view = actorScopedView(actorId, workState, null)
+  const work = view.data
+  const loading = view.loading
+  const error = view.error
 
   const base = `/platform/works/${encodeURIComponent(workId)}`
 

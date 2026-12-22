@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { apiRequest } from '../../../api/client'
+import { apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
+import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { rememberTask } from '../recentTasks'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 
@@ -43,33 +44,30 @@ const ACTION_LABEL: Record<TaskAction, string> = {
 
 export function TaskDetailPage({ taskId }: { taskId: string }) {
   const actorId = useActorId()
-  const [task, setTask] = useState<TaskDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const [taskState, setTaskState] = useState<ActorScopedLoad<TaskDetail | null>>({
+    actorId: null,
+    data: null,
+    loading: false,
+    error: null,
+  })
   const [busyAction, setBusyAction] = useState<TaskAction | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
+    const requestActor = actorId
+    setTaskState({ actorId: requestActor, data: null, loading: true, error: null })
     apiRequest<TaskDetail>(`annotation/tasks/${encodeURIComponent(taskId)}`)
       .then((data) => {
         if (!active) {
           return
         }
-        setTask(data)
+        setTaskState({ actorId: requestActor, data, loading: false, error: null })
         rememberTask(data.taskId, data.name)
       })
       .catch((err: unknown) => {
         if (active) {
-          setTask(null)
-          setError(err)
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
+          setTaskState({ actorId: requestActor, data: null, loading: false, error: err })
         }
       })
     return () => {
@@ -77,21 +75,30 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
     }
   }, [taskId, actorId, reloadToken])
 
+  const view = actorScopedView(actorId, taskState, null)
+  const task = view.data
+  const loading = view.loading
+  const error = view.error
+
   const runAction = async (action: TaskAction) => {
     if (!task?.etag) {
       return
     }
+    const requestActor = actorId
     setBusyAction(action)
-    setError(null)
     try {
       await apiRequest(`annotation/tasks/${encodeURIComponent(taskId)}/${action}`, {
         method: 'POST',
         ifMatch: task.etag,
         autoIdempotency: true,
       })
-      setReloadToken((value) => value + 1)
+      if (requestActor === getActorId()) {
+        setReloadToken((value) => value + 1)
+      }
     } catch (err) {
-      setError(err)
+      if (requestActor === getActorId()) {
+        setTaskState({ actorId: requestActor, data: task, loading: false, error: err })
+      }
     } finally {
       setBusyAction(null)
     }

@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link, useRouter } from '../../../router'
-import { listRecentTasks, rememberTask, type RecentTask } from '../recentTasks'
+import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { listRecentTasks, rememberTask } from '../recentTasks'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
 
 type CreateTaskResponse = {
@@ -72,10 +73,12 @@ export function TasksPage() {
   const { navigate } = useRouter()
   const actorId = useActorId()
   const [lookupId, setLookupId] = useState('')
-  const [recent, setRecent] = useState<RecentTask[]>(() => listRecentTasks())
-  const [serverTasks, setServerTasks] = useState<TaskSummary[]>([])
-  const [listLoading, setListLoading] = useState(false)
-  const [listError, setListError] = useState<unknown>(null)
+  const [listState, setListState] = useState<ActorScopedLoad<{ tasks: TaskSummary[] }>>({
+    actorId: null,
+    data: { tasks: [] },
+    loading: false,
+    error: null,
+  })
   const [listReloadToken, setListReloadToken] = useState(0)
 
   const [name, setName] = useState('')
@@ -99,29 +102,35 @@ export function TasksPage() {
 
   useEffect(() => {
     if (!actorId) {
-      setServerTasks([])
-      setListError(null)
-      setListLoading(false)
+      setListState({ actorId: '', data: { tasks: [] }, loading: false, error: null })
       return
     }
     let active = true
-    setListLoading(true)
-    setListError(null)
+    const requestActor = actorId
+    setListState((prev) =>
+      prev.actorId === requestActor
+        ? { ...prev, loading: true, error: null }
+        : { actorId: requestActor, data: { tasks: [] }, loading: true, error: null },
+    )
     apiRequest<TaskListResponse>('annotation/tasks')
       .then((data) => {
         if (active) {
-          setServerTasks(Array.isArray(data.tasks) ? data.tasks : [])
+          setListState({
+            actorId: requestActor,
+            data: { tasks: Array.isArray(data.tasks) ? data.tasks : [] },
+            loading: false,
+            error: null,
+          })
         }
       })
       .catch((err: unknown) => {
         if (active) {
-          setServerTasks([])
-          setListError(err)
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setListLoading(false)
+          setListState({
+            actorId: requestActor,
+            data: { tasks: [] },
+            loading: false,
+            error: err,
+          })
         }
       })
     return () => {
@@ -210,7 +219,6 @@ export function TasksPage() {
         autoIdempotency: true,
       })
       rememberTask(response.taskId, name.trim() || response.taskId)
-      setRecent(listRecentTasks())
       navigate(`/platform/tasks/${encodeURIComponent(response.taskId)}`)
     } catch (err) {
       setError(err)
@@ -218,6 +226,15 @@ export function TasksPage() {
       setBusy(false)
     }
   }
+
+  const listView = actorScopedView(actorId, listState, { tasks: [] })
+  const serverTasks = listView.data.tasks
+  const listLoading = listView.loading
+  const listError = listView.error
+  const listLoaded =
+    !!actorId && listView.actorId === actorId && !listLoading && !listError
+  const visibleTaskIds = new Set(serverTasks.map((task) => task.taskId))
+  const recent = listLoaded ? listRecentTasks(visibleTaskIds) : []
 
   return (
     <div className="page">
@@ -335,8 +352,12 @@ export function TasksPage() {
           </p>
 
           <h3 className="sub-heading">最近打开（本机记录）</h3>
-          {recent.length === 0 ? (
-            <p className="muted">暂无记录：创建或打开任务后会出现在这里。</p>
+          {!actorId ? (
+            <p className="muted">设置操作人后仅显示该操作人经服务端授权可见的最近记录。</p>
+          ) : !listLoaded ? (
+            <p className="muted">任务列表加载完成后显示当前操作人可见的最近记录。</p>
+          ) : recent.length === 0 ? (
+            <p className="muted">暂无记录：打开当前操作人可见的任务后会出现在这里。</p>
           ) : (
             <ul className="recent-list">
               {recent.map((item) => (

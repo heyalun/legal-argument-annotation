@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
+import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 
 type AuditEventView = {
@@ -38,16 +39,18 @@ export function AuditPage() {
     category: '',
   })
   const [applied, setApplied] = useState<AuditFilters>(filters)
-  const [events, setEvents] = useState<AuditEventView[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const [state, setState] = useState<ActorScopedLoad<{ events: AuditEventView[]; total: number }>>({
+    actorId: null,
+    data: { events: [], total: 0 },
+    loading: false,
+    error: null,
+  })
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
+    const requestActor = actorId
+    setState({ actorId: requestActor, data: { events: [], total: 0 }, loading: true, error: null })
     const params = new URLSearchParams()
     if (applied.actor.trim()) params.set('actor', applied.actor.trim())
     if (applied.objectId.trim()) params.set('objectId', applied.objectId.trim())
@@ -61,25 +64,34 @@ export function AuditPage() {
         if (!active) {
           return
         }
-        setEvents(data.events ?? [])
-        setTotal(data.total ?? data.events?.length ?? 0)
+        const events = data.events ?? []
+        setState({
+          actorId: requestActor,
+          data: { events, total: data.total ?? events.length ?? 0 },
+          loading: false,
+          error: null,
+        })
       })
       .catch((err: unknown) => {
         if (active) {
-          setEvents([])
-          setTotal(0)
-          setError(err)
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
+          setState({
+            actorId: requestActor,
+            data: { events: [], total: 0 },
+            loading: false,
+            error: err,
+          })
         }
       })
     return () => {
       active = false
     }
   }, [applied, actorId, reloadToken])
+
+  const view = actorScopedView(actorId, state, { events: [], total: 0 })
+  const events = view.data.events
+  const total = view.data.total
+  const loading = view.loading
+  const error = view.error
 
   const applyFilters = (event: FormEvent) => {
     event.preventDefault()
