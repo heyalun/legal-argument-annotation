@@ -74,7 +74,11 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   useEffect(() => {
     let active = true
     const requestActor = actorId
-    setTaskState({ actorId: requestActor, data: null, loading: true, error: null })
+    setTaskState((prev) =>
+      prev.actorId === requestActor && prev.data?.taskId === taskId
+        ? { ...prev, loading: true, error: null }
+        : { actorId: requestActor, data: null, loading: true, error: null },
+    )
     apiRequest<TaskDetail>(`annotation/tasks/${encodeURIComponent(taskId)}`)
       .then((data) => {
         if (!active) {
