@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.20",
+  "contractVersion": "v1.19",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-22",
@@ -89,12 +89,6 @@
     "错误响应体见 errors.json 的 envelope；一个响应只有一个唯一错误码。"
   ],
   "pathsInScope": [
-    {
-      "domain": "annotation",
-      "method": "GET",
-      "path": "/tasks",
-      "note": "当前主体可见任务摘要列表（v1.20；FR-F2-10、FR-F14-05）：只读，认证 401 UNAUTHENTICATED；不要求 Idempotency-Key / If-Match，不写审计、不改任何状态。仅返回当前主体可见任务，可见性口径与 GET /tasks/{id} 一致：任务创建者；DRAFT 任务按草稿配置人员且当前仍持对应角色；PUBLISHED 任务按当前有效工作项分配（已分配 ∩ 仍持对应角色）派生；不可见任务不出现、不泄露存在性。返回 {tasks:[{taskId,name,description,course,guideRevisionId,taskStatus,publishedAt,configLocked,archived,archivedAt,archivedBy,deadlineAt,createdBy,documentCount,workCount,missingForPublish,revision,etag}], total}；documentCount / workCount 对创建者统计任务全量，对非创建者仅统计其当前可见工作项及对应文书；missingForPublish 仅 DRAFT 按发布前缺项计算，PUBLISHED 为空数组；按任务 ID 数字后缀降序（新→旧），无数字后缀排在数字后缀之后按 taskId 降序；无可见任务返回空数组与 total=0。"
-    },
     {
       "domain": "annotation",
       "method": "POST",

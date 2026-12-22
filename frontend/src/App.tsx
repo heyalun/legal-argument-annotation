@@ -1,62 +1,51 @@
-import type { ReactNode } from 'react'
-import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
-import { PlatformLayout } from './features/platform/PlatformLayout'
-import { AuditPage } from './features/platform/pages/AuditPage'
-import { DashboardPage } from './features/platform/pages/DashboardPage'
-import { InputPlaceholderPage } from './features/platform/pages/InputPlaceholderPage'
-import { NotFoundPage } from './features/platform/pages/NotFoundPage'
-import { NotificationsPage } from './features/platform/pages/NotificationsPage'
-import { TaskDetailPage } from './features/platform/pages/TaskDetailPage'
-import { TasksPage } from './features/platform/pages/TasksPage'
-import { TeachingPage } from './features/platform/pages/TeachingPage'
-import { WorkDetailPage } from './features/platform/pages/WorkDetailPage'
-import { WorkSectionPage } from './features/platform/pages/WorkSectionPage'
+import { useEffect, useState } from 'react'
 
-type RouteDef = {
-  pattern: string
-  render: (params: Record<string, string>) => ReactNode
-}
+type Health = { status: string; components: Record<string, string> }
 
-const ROUTES: RouteDef[] = [
-  { pattern: '/', render: () => <Redirect to="/platform" /> },
-  { pattern: '/platform', render: () => <DashboardPage /> },
-  { pattern: '/platform/tasks', render: () => <TasksPage /> },
-  {
-    pattern: '/platform/tasks/:taskId',
-    render: (params) => <TaskDetailPage taskId={params.taskId} />,
-  },
-  {
-    pattern: '/platform/works/:workId',
-    render: (params) => <WorkDetailPage workId={params.workId} />,
-  },
-  {
-    pattern: '/platform/works/:workId/:section',
-    render: (params) => <WorkSectionPage workId={params.workId} section={params.section} />,
-  },
-  { pattern: '/platform/notifications', render: () => <NotificationsPage /> },
-  { pattern: '/platform/audit', render: () => <AuditPage /> },
-  { pattern: '/platform/input', render: () => <InputPlaceholderPage /> },
-  { pattern: '/teaching', render: () => <TeachingPage /> },
-  { pattern: '/teaching/*', render: () => <TeachingPage /> },
-]
-
-function AppRoutes() {
-  const { location } = useRouter()
-  for (const route of ROUTES) {
-    const params = matchRoute(route.pattern, location.path)
-    if (params) {
-      return <>{route.render(params)}</>
-    }
-  }
-  return <NotFoundPage />
-}
-
+// 骨架占位页：只做两域入口与后端连通性探测；正式页面由各域 owner 在 frontend/src/features/<域>/ 下填充
 export default function App() {
+  const [health, setHealth] = useState<Health | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    fetch('/api/v1/health')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((data: Health) => setHealth(data))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+
   return (
-    <RouterProvider>
-      <PlatformLayout>
-        <AppRoutes />
-      </PlatformLayout>
-    </RouterProvider>
+    <main className="shell">
+      <header>
+        <h1>法律论证标注与教学支持系统</h1>
+        <p className="hint">骨架占位页 · 正式页面与交互由各域 owner 按契约填充</p>
+      </header>
+
+      <section className="cards">
+        <article>
+          <h2>标注模式</h2>
+          <p className="path">/api/v1/annotation</p>
+          <p>文书导入 → 切分 → 命题标注 → 比对裁定 → 冻结 → 关系标注 → 定稿 → 导出图示</p>
+        </article>
+        <article>
+          <h2>教学支持</h2>
+          <p className="path">/api/v1/teaching</p>
+          <p>练习配置 → 领取作答 → 提交与标准比对 → 差异讲解与学情（独立教学库）</p>
+        </article>
+      </section>
+
+      <footer className="health">
+        {error && <span className="bad">后端未连通：{error}（先启动后端 8080）</span>}
+        {!error && !health && <span>正在探测后端健康检查…</span>}
+        {health && (
+          <span>
+            后端 {health.status}：
+            {Object.entries(health.components)
+              .map(([name, value]) => `${name}=${value}`)
+              .join(' · ')}
+          </span>
+        )}
+      </footer>
+    </main>
   )
 }
