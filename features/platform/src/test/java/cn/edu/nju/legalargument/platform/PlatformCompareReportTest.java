@@ -2,8 +2,10 @@ package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
+import cn.edu.nju.legalargument.platform.kernel.CompareReport;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -11,8 +13,18 @@ import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -270,6 +283,66 @@ class PlatformCompareReportTest {
     assertEquals(200, second.getResponse().getStatus(), raw(second));
     assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
     return workId;
+  }
+
+  /** 关系轮待裁定工作项：冻结后 r1/r2 提交相同合法关系，供并发/基准异常回归复用。 */
+  private String prepareRelationWork(String keyPrefix) throws Exception {
+    String workId = publishWork(keyPrefix);
+    toElementAnnotation(workId, keyPrefix);
+    String body =
+        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SF", null));
+    propositionDraft("d_prop_" + workId + "_p1", workId, "p1", body);
+    propositionDraft("d_prop_" + workId + "_p2", workId, "p2", body);
+    assertEquals(
+        200,
+        submit(workId, "p1", keyPrefix + "-sp1", "d_prop_" + workId + "_p1").getResponse().getStatus());
+    assertEquals(
+        200,
+        submit(workId, "p2", keyPrefix + "-sp2", "d_prop_" + workId + "_p2").getResponse().getStatus());
+    MvcResult frozen = freeze(workId, "pa", keyPrefix + "-freeze");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    String pRev = store.work(workId).activePRev;
+    assertNotNull(pRev);
+    relationDraft(
+        "d_rel_" + workId + "_r1", workId, "r1", pRev, List.of(s("R-01", pRev, 1, "p1", "p2")));
+    relationDraft(
+        "d_rel_" + workId + "_r2", workId, "r2", pRev, List.of(s("R-01", pRev, 1, "p1", "p2")));
+    assertEquals(
+        200,
+        submit(workId, "r1", keyPrefix + "-sr1", "d_rel_" + workId + "_r1").getResponse().getStatus());
+    MvcResult second = submit(workId, "r2", keyPrefix + "-sr2", "d_rel_" + workId + "_r2");
+    assertEquals(200, second.getResponse().getStatus(), raw(second));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+    return workId;
+  }
+
+  /** 复制命题绑定并按需替换 workId/taskId/docId/dRev/gRev/cRev 或冻结历史，模拟持久化绑定异常。 */
+  private PropositionBinding copyBinding(
+      PropositionBinding base,
+      String docId,
+      String dRev,
+      String gRev,
+      String cRev,
+      List<PropositionWorkspace.FrozenVersion> versions) {
+    PropositionBinding copy =
+        new PropositionBinding(
+            base.workId,
+            base.taskId,
+            docId,
+            dRev,
+            gRev,
+            cRev,
+            base.text,
+            base.cutUnits,
+            base.enabledLabelCodes);
+    copy.draft.addAll(base.draft);
+    copy.decisionDraft = base.decisionDraft;
+    if (versions != null) {
+      copy.versions.addAll(versions);
+    }
+    copy.receipts.addAll(base.receipts);
+    copy.revision = base.revision;
+    return copy;
   }
 
   private static StoredRelation s(
@@ -770,5 +843,360 @@ class PlatformCompareReportTest {
     assertEquals(409, wrongState.getResponse().getStatus(), raw(wrongState));
     assertEquals("STAGE_CLOSED", json(wrongState).path("error").path("code").asText());
     assertEquals(beforeEarly, store.snapshot());
+  }
+
+  /** 8）保存与 current 复用完整绑定 + ACTIVE 冻结快照校验（issue #49 场景 2）。 */
+  @Test
+  void reportCurrentAndSaveShareFullBindingAndFrozenSnapshotValidation() throws Exception {
+    // 命题轮：绑定 docId 异常
+    String propWorkId = preparePropositionAdjudication("k-guard-prop");
+    String propUrl =
+        "/api/v1/annotation/works/" + propWorkId + "/proposition-compare-reports";
+    MvcResult propSaved = postJson(propUrl, "pa", "k-guard-prop-r1", null, "{}");
+    assertEquals(200, propSaved.getResponse().getStatus(), raw(propSaved));
+    JsonNode propReport = json(propSaved);
+    String propReportId = propReport.path("reportId").asText();
+    String propDigest = propReport.path("submissionSetDigest").asText();
+    PropositionBinding propBinding = store.propositionBinding(propWorkId);
+    store.putPropositionBinding(
+        copyBinding(
+            propBinding,
+            "wrong-doc",
+            propBinding.dRev,
+            propBinding.gRev,
+            propBinding.cRev,
+            null));
+
+    JsonNode propListed = getJson(propUrl, "pa");
+    assertEquals(1, propListed.path("total").asInt());
+    JsonNode oldProp = propListed.path("reports").get(0);
+    assertEquals(propReportId, oldProp.path("reportId").asText());
+    assertEquals(propDigest, oldProp.path("submissionSetDigest").asText());
+    assertEquals(
+        "d_prop_" + propWorkId + "_p1",
+        oldProp.path("versions").get(0).path("draftId").asText());
+    assertFalse(
+        oldProp.path("current").asBoolean(true),
+        "绑定 docId 异常时历史命题报告应非现行：" + propListed);
+
+    MvcResult propCompare =
+        postJson(
+            "/api/v1/annotation/works/" + propWorkId + "/proposition-compare",
+            "pa",
+            null,
+            null,
+            null);
+    assertEquals(409, propCompare.getResponse().getStatus(), raw(propCompare));
+    assertEquals("BASE_CHANGED", json(propCompare).path("error").path("code").asText());
+
+    var beforePropReject = store.snapshot();
+    MvcResult propRejected = postJson(propUrl, "pa", "k-guard-prop-r2", null, "{}");
+    assertEquals(409, propRejected.getResponse().getStatus(), raw(propRejected));
+    assertEquals("BASE_CHANGED", json(propRejected).path("error").path("code").asText());
+    assertEquals(beforePropReject, store.snapshot(), "绑定异常时新保存不得产生副作用");
+    assertEquals(1, auditCount("PROPOSITION_COMPARE_REPORT"));
+    assertEquals(1, getJson(propUrl, "pa").path("total").asInt());
+
+    // 关系轮：dRev/gRev 异常、ACTIVE 冻结快照缺失、绑定 cRev 与冻结快照不一致
+    String relWorkId = prepareRelationWork("k-guard-rel");
+    String relUrl = "/api/v1/annotation/works/" + relWorkId + "/relation-compare-reports";
+    MvcResult relSaved = postJson(relUrl, "ra", "k-guard-rel-r1", null, "{}");
+    assertEquals(200, relSaved.getResponse().getStatus(), raw(relSaved));
+    JsonNode relReport = json(relSaved);
+    String relReportId = relReport.path("reportId").asText();
+    String relDigest = relReport.path("submissionSetDigest").asText();
+    PropositionBinding relBinding = store.propositionBinding(relWorkId);
+
+    // 场景 A：绑定 dRev/gRev 错误
+    store.putPropositionBinding(
+        copyBinding(
+            relBinding,
+            relBinding.docId,
+            "wrong-dRev",
+            "wrong-gRev",
+            relBinding.cRev,
+            null));
+    assertRelationHistoryNotCurrentAndSaveRejected(
+        relWorkId, relUrl, relReportId, relDigest, "k-guard-rel-a");
+
+    // 场景 B：ACTIVE 冻结快照缺失（work.activePRev 仍存在）
+    store.putPropositionBinding(
+        copyBinding(
+            relBinding,
+            relBinding.docId,
+            relBinding.dRev,
+            relBinding.gRev,
+            relBinding.cRev,
+            List.of()));
+    assertNotNull(store.work(relWorkId).activePRev);
+    assertRelationHistoryNotCurrentAndSaveRejected(
+        relWorkId, relUrl, relReportId, relDigest, "k-guard-rel-b");
+
+    // 场景 C：绑定 cRev 与活跃冻结快照 cRev 不一致 → 409 BASE_CHANGED，绝不写入 another cRev
+    store.putPropositionBinding(
+        copyBinding(
+            relBinding,
+            relBinding.docId,
+            relBinding.dRev,
+            relBinding.gRev,
+            "different-cut",
+            relBinding.versions));
+    MvcResult badCut =
+        assertRelationHistoryNotCurrentAndSaveRejected(
+            relWorkId, relUrl, relReportId, relDigest, "k-guard-rel-c");
+    assertEquals(
+        "cRev",
+        json(badCut).path("error").path("details").get(0).path("field").asText(),
+        raw(badCut));
+    JsonNode relAfter = getJson(relUrl, "ra");
+    assertEquals(1, relAfter.path("total").asInt());
+    assertEquals(relReportId, relAfter.path("reports").get(0).path("reportId").asText());
+    assertEquals("cRev_unified_auto", relAfter.path("reports").get(0).path("cRev").asText());
+    assertEquals(3, relAfter.path("reports").get(0).path("alignment").path("mapping").size());
+    assertEquals(1, auditCount("RELATION_COMPARE_REPORT"));
+
+    // 恢复绑定后历史报告重新成为现行：current 完全按当前基准与提交集合实时计算
+    store.putPropositionBinding(relBinding);
+    JsonNode restored = getJson(relUrl, "ra");
+    assertTrue(
+        restored.path("reports").get(0).path("current").asBoolean(false),
+        "恢复绑定后历史关系报告应重新成为现行：" + restored);
+  }
+
+  private MvcResult assertRelationHistoryNotCurrentAndSaveRejected(
+      String workId, String url, String reportId, String digest, String keyPrefix)
+      throws Exception {
+    JsonNode listed = getJson(url, "ra");
+    assertEquals(1, listed.path("total").asInt());
+    JsonNode old = listed.path("reports").get(0);
+    assertEquals(reportId, old.path("reportId").asText());
+    assertEquals(digest, old.path("submissionSetDigest").asText());
+    assertEquals("cRev_unified_auto", old.path("cRev").asText());
+    assertEquals(3, old.path("alignment").path("mapping").size());
+    assertFalse(
+        old.path("current").asBoolean(true), "基准异常时历史关系报告应非现行：" + listed);
+
+    MvcResult compare =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/relation-compare",
+            "ra",
+            null,
+            null,
+            null);
+    assertEquals(409, compare.getResponse().getStatus(), raw(compare));
+    assertEquals("BASE_CHANGED", json(compare).path("error").path("code").asText());
+
+    var before = store.snapshot();
+    MvcResult rejected = postJson(url, "ra", keyPrefix + "-report", null, "{}");
+    assertEquals(409, rejected.getResponse().getStatus(), raw(rejected));
+    assertEquals("BASE_CHANGED", json(rejected).path("error").path("code").asText());
+    assertEquals(before, store.snapshot(), "基准异常时新保存不得产生副作用");
+    return rejected;
+  }
+
+  /** 9）报告深度不可变：嵌套版本/要素写入不影响回读，同一 reportId 不可覆盖（issue #49 场景 3）。 */
+  @Test
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  void storedCompareReportIsDeeplyImmutableAndRejectsOverwrite() throws Exception {
+    // 构造入参中的嵌套结构后续被外部修改，不得影响报告快照
+    Map<String, Object> nested = new LinkedHashMap<>();
+    nested.put("userId", "p1");
+    Map<String, Object> listItem = new LinkedHashMap<>();
+    listItem.put("title", "orig");
+    List<Object> list = new ArrayList<>();
+    list.add(listItem);
+    Map<String, Object> source = new LinkedHashMap<>();
+    source.put("nested", nested);
+    source.put("items", list);
+    source.put("nullable", null);
+    CompareReport direct =
+        new CompareReport(
+            "cr_probe",
+            "w",
+            "t",
+            "doc",
+            "PROPOSITION",
+            "D-01",
+            "G-01",
+            "c",
+            "p",
+            "alg",
+            "dig",
+            "at",
+            "by",
+            source);
+    nested.put("userId", "mutated");
+    listItem.put("title", "mutated");
+    list.add("extra");
+    source.put("newKey", "x");
+    assertEquals("p1", ((Map<?, ?>) direct.body.get("nested")).get("userId"));
+    assertEquals("orig", ((Map<?, ?>) ((List<?>) direct.body.get("items")).get(0)).get("title"));
+    assertEquals(1, ((List<?>) direct.body.get("items")).size());
+    assertTrue(direct.body.containsKey("nullable"));
+    assertNull(direct.body.get("nullable"));
+    assertFalse(direct.body.containsKey("newKey"));
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> ((Map) direct.body.get("nested")).put("userId", "changed"));
+    assertThrows(
+        UnsupportedOperationException.class, () -> ((List) direct.body.get("items")).add("x"));
+
+    // 经存储对象改写嵌套 versions[0]/elements[0] 必须失败，回读保持原样
+    String workId = preparePropositionAdjudication("k-immut");
+    String url = "/api/v1/annotation/works/" + workId + "/proposition-compare-reports";
+    MvcResult saved = postJson(url, "pa", "k-immut-r1", null, "{}");
+    assertEquals(200, saved.getResponse().getStatus(), raw(saved));
+    String reportId = json(saved).path("reportId").asText();
+    CompareReport stored = store.compareReport(reportId);
+    assertNotNull(stored);
+    assertThrows(
+        UnsupportedOperationException.class, () -> ((Map) stored.body).put("reportId", "changed"));
+    List<?> versions = (List<?>) stored.body.get("versions");
+    Map<?, ?> firstVersion = (Map<?, ?>) versions.get(0);
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> ((Map) firstVersion).put("userId", "changed"));
+    assertThrows(UnsupportedOperationException.class, () -> ((List) versions).clear());
+    Map<?, ?> firstElement = (Map<?, ?>) ((List<?>) firstVersion.get("elements")).get(0);
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> ((Map) firstElement).put("elementId", "changed"));
+
+    // 同 reportId 再写必须被拒绝且不覆盖原报告
+    CompareReport duplicate =
+        new CompareReport(
+            reportId,
+            "other-work",
+            "other-task",
+            "other-doc",
+            "PROPOSITION",
+            "D-01",
+            "G-01",
+            "C",
+            "P",
+            "alg",
+            "dig",
+            "at",
+            "by",
+            new LinkedHashMap<>());
+    assertThrows(IllegalStateException.class, () -> store.putCompareReport(duplicate));
+    assertEquals(stored, store.compareReport(reportId));
+
+    JsonNode listed = getJson(url, "pa");
+    assertEquals(1, listed.path("total").asInt());
+    JsonNode read = listed.path("reports").get(0);
+    assertEquals(reportId, read.path("reportId").asText());
+    assertEquals("p1", read.path("versions").get(0).path("userId").asText());
+    assertEquals("p1", read.path("versions").get(0).path("elements").get(0).path("elementId").asText());
+    assertEquals(1, auditCount("PROPOSITION_COMPARE_REPORT"));
+  }
+
+  /** 10）并发同键保存原子性：同摘要同 reportId 唯一报告/审计/回执；异摘要仅 1 成功其余 409（issue #49 场景 1）。 */
+  @Test
+  void concurrentSameKeyCompareReportSavesAreAtomic() throws Exception {
+    String propWorkId = preparePropositionAdjudication("k-race-prop");
+    String propUrl =
+        "/api/v1/annotation/works/" + propWorkId + "/proposition-compare-reports";
+    List<String> sameBodies = new ArrayList<>();
+    for (int i = 0; i < 12; i++) {
+      sameBodies.add("{}");
+    }
+    List<MvcResult> sameKey =
+        postConcurrently(propUrl, "pa", "race-same-key", sameBodies);
+    Set<String> reportIds = new HashSet<>();
+    for (MvcResult r : sameKey) {
+      assertEquals(200, r.getResponse().getStatus(), raw(r));
+      reportIds.add(json(r).path("reportId").asText());
+    }
+    assertEquals(1, reportIds.size(), "同键并发应全部返回同一 reportId：" + reportIds);
+    assertEquals(1, store.compareReports(propWorkId, "PROPOSITION").size());
+    int propAudits = 1;
+    assertEquals(propAudits, auditCount("PROPOSITION_COMPARE_REPORT"));
+    long auditsAfterSame = auditCount("PROPOSITION_COMPARE_REPORT");
+
+    // 同键异摘要并发：仅 1 个成功，其余 409 KEY_REUSED，零多余报告/审计/回执
+    String diffWorkId = preparePropositionAdjudication("k-race-prop-diff");
+    String diffUrl =
+        "/api/v1/annotation/works/" + diffWorkId + "/proposition-compare-reports";
+    int receiptsBeforeDiff = store.receiptCount();
+    List<String> diffBodies = new ArrayList<>();
+    for (int i = 0; i < 12; i++) {
+      diffBodies.add(i % 2 == 0 ? "{}" : "{\"variant\":1}");
+    }
+    List<MvcResult> diffKey =
+        postConcurrently(diffUrl, "pa", "race-diff-key", diffBodies);
+    int ok = 0;
+    int reused = 0;
+    Set<String> diffReportIds = new HashSet<>();
+    for (MvcResult r : diffKey) {
+      int status = r.getResponse().getStatus();
+      if (status == 200) {
+        ok++;
+        diffReportIds.add(json(r).path("reportId").asText());
+      } else {
+        assertEquals(409, status, raw(r));
+        assertEquals("KEY_REUSED", json(r).path("error").path("code").asText(), raw(r));
+        reused++;
+      }
+    }
+    // 胜出载荷的 6 个请求（首个写入 + 5 次同摘要重放）均 200 且同一 reportId，另一载荷 6 个均 409
+    assertEquals(6, ok, "同键异摘要并发：胜出载荷请求应全部成功/重放");
+    assertEquals(6, reused, "同键异摘要并发：另一载荷请求应全部 409 KEY_REUSED");
+    assertEquals(1, diffReportIds.size(), "同键异摘要并发只允许一份报告：" + diffReportIds);
+    assertEquals(1, store.compareReports(diffWorkId, "PROPOSITION").size());
+    assertEquals(auditsAfterSame + 1, auditCount("PROPOSITION_COMPARE_REPORT"));
+    assertEquals(receiptsBeforeDiff + 1, store.receiptCount());
+
+    // 关系轮同键并发同样只在同一原子区写入 1 份报告/审计/回执
+    String relWorkId = prepareRelationWork("k-race-rel");
+    String relUrl = "/api/v1/annotation/works/" + relWorkId + "/relation-compare-reports";
+    long relAuditsBefore = auditCount("RELATION_COMPARE_REPORT");
+    int relReceiptsBefore = store.receiptCount();
+    List<MvcResult> relResults =
+        postConcurrently(relUrl, "ra", "race-rel-key", sameBodies);
+    Set<String> relReportIds = new HashSet<>();
+    for (MvcResult r : relResults) {
+      assertEquals(200, r.getResponse().getStatus(), raw(r));
+      relReportIds.add(json(r).path("reportId").asText());
+    }
+    assertEquals(1, relReportIds.size(), "关系轮同键并发应返回同一 reportId：" + relReportIds);
+    assertEquals(1, store.compareReports(relWorkId, "RELATION").size());
+    assertEquals(relAuditsBefore + 1, auditCount("RELATION_COMPARE_REPORT"));
+    assertEquals(relReceiptsBefore + 1, store.receiptCount());
+  }
+
+  private List<MvcResult> postConcurrently(
+      String url, String actor, String key, List<String> bodies) throws Exception {
+    int threads = bodies.size();
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch ready = new CountDownLatch(threads);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      List<Future<MvcResult>> futures = new ArrayList<>();
+      for (String body : bodies) {
+        futures.add(
+            pool.submit(
+                () -> {
+                  ready.countDown();
+                  start.await();
+                  return mvc.perform(
+                          post(url)
+                              .header("X-Actor-Id", actor)
+                              .header("Idempotency-Key", key)
+                              .contentType(MediaType.APPLICATION_JSON)
+                              .content(body))
+                      .andReturn();
+                }));
+      }
+      assertTrue(ready.await(10, TimeUnit.SECONDS), "并发线程未就绪");
+      start.countDown();
+      List<MvcResult> results = new ArrayList<>();
+      for (Future<MvcResult> future : futures) {
+        results.add(future.get(60, TimeUnit.SECONDS));
+      }
+      return results;
+    } finally {
+      pool.shutdownNow();
+    }
   }
 }

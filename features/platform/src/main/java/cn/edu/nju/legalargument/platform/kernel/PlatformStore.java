@@ -34,8 +34,10 @@ public class PlatformStore {
   private final Map<String, ExportJob> exportJobs = new ConcurrentHashMap<>();
   /** 定稿快照（T08）：finalId → 不可变快照（两轮版本与关系裁定链）；仅定稿成功写入。 */
   private final Map<String, FinalSnapshot> finalSnapshots = new ConcurrentHashMap<>();
-  /** 正式比对报告（v1.19）：reportId → 不可变报告；仅报告保存成功写入。 */
+  /** 正式比对报告（v1.19）：reportId → 不可变报告；仅报告保存成功写入，只追加不覆盖。 */
   private final Map<String, CompareReport> compareReports = new ConcurrentHashMap<>();
+  /** 比对报告保存原子区锁：同键幂等判断与报告/审计/回执写入须在同一临界区内完成。 */
+  private final Object compareReportLock = new Object();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
@@ -163,8 +165,14 @@ public class PlatformStore {
     return finalId == null ? null : finalSnapshots.get(finalId);
   }
 
+  public Object compareReportLock() {
+    return compareReportLock;
+  }
+
   public void putCompareReport(CompareReport report) {
-    compareReports.put(report.reportId, report);
+    if (compareReports.putIfAbsent(report.reportId, report) != null) {
+      throw new IllegalStateException("比对报告不可覆盖：" + report.reportId);
+    }
   }
 
   public CompareReport compareReport(String reportId) {

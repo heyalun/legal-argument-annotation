@@ -323,6 +323,7 @@ public final class CompareBridge {
             reportId,
             work.id,
             work.taskId,
+            work.docId,
             "PROPOSITION",
             work.dRev,
             work.gRev,
@@ -372,6 +373,7 @@ public final class CompareBridge {
             reportId,
             work.id,
             work.taskId,
+            work.docId,
             "RELATION",
             work.dRev,
             work.gRev,
@@ -458,19 +460,18 @@ public final class CompareBridge {
     if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
       return false;
     }
-    PropositionBinding binding = kernel.propositionBinding(work.id);
-    if (binding == null
-        || !Objects.equals(binding.dRev, report.dRev)
-        || !Objects.equals(binding.gRev, report.gRev)
-        || !Objects.equals(binding.cRev, report.cRev)
-        || !Objects.equals(work.dRev, report.dRev)
-        || !Objects.equals(work.gRev, report.gRev)
-        || !Objects.equals(work.activePRev, report.pRev)) {
-      return false;
-    }
     try {
-      return report.submissionSetDigest.equals(
-          propositionSubmissionDigest(kernel, store, work, binding));
+      PropositionBinding binding = requireBinding(kernel, work);
+      if (!Objects.equals(binding.cRev, report.cRev)
+          || !Objects.equals(work.taskId, report.taskId)
+          || !Objects.equals(work.docId, report.docId)
+          || !Objects.equals(work.dRev, report.dRev)
+          || !Objects.equals(work.gRev, report.gRev)
+          || !Objects.equals(work.activePRev, report.pRev)) {
+        return false;
+      }
+      return Objects.equals(
+          report.submissionSetDigest, propositionSubmissionDigest(kernel, store, work, binding));
     } catch (RuntimeException ex) {
       return false;
     }
@@ -481,17 +482,19 @@ public final class CompareBridge {
     if (!"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
       return false;
     }
-    PropositionBinding binding = kernel.propositionBinding(work.id);
-    if (binding == null
-        || work.activePRev == null
-        || !Objects.equals(work.activePRev, report.pRev)
-        || !Objects.equals(work.dRev, report.dRev)
-        || !Objects.equals(work.gRev, report.gRev)
-        || !Objects.equals(binding.cRev, report.cRev)) {
-      return false;
-    }
     try {
-      return report.submissionSetDigest.equals(relationSubmissionDigest(kernel, store, work));
+      PropositionBinding binding = requireBinding(kernel, work);
+      requireActiveFrozenVersion(work, binding);
+      if (!Objects.equals(work.taskId, report.taskId)
+          || !Objects.equals(work.docId, report.docId)
+          || !Objects.equals(work.activePRev, report.pRev)
+          || !Objects.equals(work.dRev, report.dRev)
+          || !Objects.equals(work.gRev, report.gRev)
+          || !Objects.equals(binding.cRev, report.cRev)) {
+        return false;
+      }
+      return Objects.equals(
+          report.submissionSetDigest, relationSubmissionDigest(kernel, store, work));
     } catch (RuntimeException ex) {
       return false;
     }
@@ -1147,6 +1150,16 @@ public final class CompareBridge {
                   work.id,
                   "当前活跃 pRev 无对应 ACTIVE 冻结命题快照（或文书/指南版本不一致）",
                   work.activePRev)));
+    }
+    if (!Objects.equals(binding.cRev, frozen.cRev())) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "cRev",
+                  work.id,
+                  "命题绑定的统一切割版 cRev 与活跃冻结命题快照不一致",
+                  frozen.cRev())));
     }
     return frozen;
   }
