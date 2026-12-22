@@ -1,0 +1,372 @@
+{
+  "demoId": "demo-02",
+  "sourceFile": "demo-02-reference-case.txt",
+  "docId": "doc_demo_02",
+  "dRev": "dRev-demo-02",
+  "gRev": "gRev-v1.2",
+  "workId": "w_demo_02",
+  "documentType": "REFERENCE_CASE",
+  "caseNo": "2026-07-2-109-001",
+  "metadata": {
+    "caseType": "参考案例",
+    "caseName": "甲某诉某商贸服务部房屋租赁合同纠纷案"
+  },
+  "documentContentHash": "34483044fc34e9c47a56955a5c47e6031ea550f643b4f96f547e81b9d267560a",
+  "documentReasoningRange": {
+    "start16": 194,
+    "end16": 437
+  },
+  "coordinateBasis": "reasoningText-local UTF-16 [0, length16)",
+  "reasoningLength16": 243,
+  "personalCuts": [
+    {
+      "cRev": "cRev-demo02-ann1",
+      "workId": "w_demo_02",
+      "dRev": "dRev-demo-02",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_01",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-22T02:20:00Z",
+      "unitCount": 10,
+      "avgLength": 24.3,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 54,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 54,
+          "end16": 99,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 3,
+          "start16": 99,
+          "end16": 112,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分租期事实子句"
+        },
+        {
+          "ordinal": 4,
+          "start16": 112,
+          "end16": 126,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按分号保留前项效力结论"
+        },
+        {
+          "ordinal": 5,
+          "start16": 126,
+          "end16": 141,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 6,
+          "start16": 141,
+          "end16": 184,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分期满后继续履约事实"
+        },
+        {
+          "ordinal": 7,
+          "start16": 184,
+          "end16": 194,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分合同效力子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 194,
+          "end16": 205,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分期限转化子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 205,
+          "end16": 228,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分不定期租赁解除权规范"
+        },
+        {
+          "ordinal": 10,
+          "start16": 228,
+          "end16": 243,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分合理期限通知义务规范"
+        }
+      ]
+    },
+    {
+      "cRev": "cRev-demo02-ann2",
+      "workId": "w_demo_02",
+      "dRev": "dRev-demo-02",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_02",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-22T02:25:00Z",
+      "unitCount": 10,
+      "avgLength": 24.3,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 54,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 54,
+          "end16": 99,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 3,
+          "start16": 99,
+          "end16": 112,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分租期事实子句"
+        },
+        {
+          "ordinal": 4,
+          "start16": 112,
+          "end16": 126,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按分号保留前项效力结论"
+        },
+        {
+          "ordinal": 5,
+          "start16": 126,
+          "end16": 141,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 6,
+          "start16": 141,
+          "end16": 184,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分期满后继续履约事实"
+        },
+        {
+          "ordinal": 7,
+          "start16": 184,
+          "end16": 194,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分合同效力子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 194,
+          "end16": 205,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分期限转化子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 205,
+          "end16": 228,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分不定期租赁解除权规范"
+        },
+        {
+          "ordinal": 10,
+          "start16": 228,
+          "end16": 243,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分合理期限通知义务规范"
+        }
+      ]
+    },
+    {
+      "cRev": "cRev-demo02-ann3-divergent",
+      "workId": "w_demo_02",
+      "dRev": "dRev-demo-02",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_03",
+      "purpose": "PERSONAL",
+      "rowVersion": 1,
+      "submittedAt": "2026-12-22T02:26:00Z",
+      "unitCount": 6,
+      "avgLength": 40.5,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 54,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 54,
+          "end16": 99,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 3,
+          "start16": 99,
+          "end16": 126,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 4,
+          "start16": 126,
+          "end16": 141,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 5,
+          "start16": 141,
+          "end16": 205,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 6,
+          "start16": 205,
+          "end16": 243,
+          "crossParagraph": false
+        }
+      ]
+    }
+  ],
+  "expectedConsistencyPass": {
+    "pair": [
+      "cRev-demo02-ann1",
+      "cRev-demo02-ann2"
+    ],
+    "toleranceChars": 2,
+    "diffThreshold": 0.1,
+    "matchedCuts": 9,
+    "unmatchedCuts": 0,
+    "medianDenominator": 9,
+    "srsDiffRate": 0.0,
+    "guideConsistencyRate": 1.0,
+    "outcome": "PASS"
+  },
+  "expectedConsistencyFailAligning": {
+    "pair": [
+      "cRev-demo02-ann1",
+      "cRev-demo02-ann3-divergent"
+    ],
+    "toleranceChars": 2,
+    "diffThreshold": 0.1,
+    "matchedCuts": 5,
+    "unmatchedCuts": 4,
+    "medianDenominator": 7,
+    "srsDiffRate": 0.571429,
+    "guideConsistencyRate": 0.714286,
+    "outcome": "FAIL_ALIGNING"
+  },
+  "unifiedCut": {
+    "cRev": "cRev-demo02-unified",
+    "workId": "w_demo_02",
+    "dRev": "dRev-demo-02",
+    "gRev": "gRev-v1.2",
+    "ownerId": "u_prop_adj_01",
+    "purpose": "UNIFIED",
+    "rowVersion": 1,
+    "submittedAt": "2026-12-22T02:30:00Z",
+    "sourceCRevs": [
+      "cRev-demo02-ann1",
+      "cRev-demo02-ann2"
+    ],
+    "principlesApplied": [
+      "一致遵循：双引号内法条不切（R-CUT-02）、分号切分（R-CUT-01）与句内逗号拆分子句一致，直接采纳"
+    ],
+    "unitCount": 10,
+    "avgLength": 24.3,
+    "units": [
+      {
+        "ordinal": 1,
+        "start16": 0,
+        "end16": 54,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 2,
+        "start16": 54,
+        "end16": 99,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 3,
+        "start16": 99,
+        "end16": 112,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按句内逗号拆分租期事实子句"
+      },
+      {
+        "ordinal": 4,
+        "start16": 112,
+        "end16": 126,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按分号保留前项效力结论"
+      },
+      {
+        "ordinal": 5,
+        "start16": 126,
+        "end16": 141,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 6,
+        "start16": 141,
+        "end16": 184,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按句内逗号拆分期满后继续履约事实"
+      },
+      {
+        "ordinal": 7,
+        "start16": 184,
+        "end16": 194,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分合同效力子句"
+      },
+      {
+        "ordinal": 8,
+        "start16": 194,
+        "end16": 205,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分期限转化子句"
+      },
+      {
+        "ordinal": 9,
+        "start16": 205,
+        "end16": 228,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分不定期租赁解除权规范"
+      },
+      {
+        "ordinal": 10,
+        "start16": 228,
+        "end16": 243,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分合理期限通知义务规范"
+      }
+    ]
+  }
+}
