@@ -609,6 +609,11 @@ class PlatformExportVolumeResumeTest {
     assertEquals(416, invalid.getResponse().getStatus(), raw(invalid));
     assertEquals("bytes */" + total, invalid.getResponse().getHeader("Content-Range"));
 
+    MvcResult multiRange = getReq(url, "creator", "bytes=0-9,20-29");
+    assertEquals(416, multiRange.getResponse().getStatus(), raw(multiRange));
+    assertEquals("bytes */" + total, multiRange.getResponse().getHeader("Content-Range"));
+    assertEquals("bytes", multiRange.getResponse().getHeader("Accept-Ranges"));
+
     // 权限复验：非导出角色 Range 下载 403 SCOPE_DENIED；撤销导出角色后不再可见
     MvcResult scoped = getReq(url, "p1", "bytes=0-9");
     assertEquals(403, scoped.getResponse().getStatus(), raw(scoped));
