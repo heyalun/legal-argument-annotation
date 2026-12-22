@@ -5,6 +5,7 @@ import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.relationrender.ArgumentGraphLayout;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -308,7 +309,7 @@ class PlatformGraphViewTest {
     assertEquals(2, targetEdge.path("ordinal").asInt());
 
     JsonNode layout = graph.path("layout");
-    assertEquals("1.0", layout.path("algorithmVersion").asText());
+    assertEquals(ArgumentGraphLayout.ALGORITHM_VERSION, layout.path("algorithmVersion").asText());
     assertEquals("p2", layout.path("rootId").asText(), "S(p1,p2)：p2 为无外向支持结论：" + raw(formal));
     assertFalse(layout.path("preview").asBoolean());
     assertTrue(layout.path("exportReady").asBoolean());
