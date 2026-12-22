@@ -1,5 +1,7 @@
 import { Link } from '../../../router'
 import { PageHeader } from '../ui'
+import { CompareSectionPage } from './CompareSectionPage'
+import { ExportSectionPage } from './ExportSectionPage'
 
 type SectionInfo = {
   title: string
@@ -78,6 +80,12 @@ const SECTION_INFO: Record<string, SectionInfo> = {
 }
 
 export function WorkSectionPage({ workId, section }: { workId: string; section: string }) {
+  if (section === 'compare') {
+    return <CompareSectionPage workId={workId} />
+  }
+  if (section === 'export') {
+    return <ExportSectionPage workId={workId} />
+  }
   const info = SECTION_INFO[section]
   const workBase = `/platform/works/${encodeURIComponent(workId)}`
 
