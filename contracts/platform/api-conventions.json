@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.20",
+  "contractVersion": "v1.21",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-22",
@@ -207,13 +207,13 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/exports",
-      "note": "按快照发起导出作业（受定稿门禁 G2；须三版本号）"
+      "note": "按快照发起导出作业（受定稿门禁 G2；须三版本号）（v1.21 细化，issue #43/#45）。判定顺序：认证 401 `UNAUTHENTICATED` → 载荷 JSON 语法校验（非法 422 `INVALID_OPERAND`）→ 可见性 404 `NOT_VISIBLE` → 幂等（缺 `Idempotency-Key` 400 `IDEMPOTENCY_KEY_REQUIRED`；同键同摘要重放原回执/恢复；同键异摘要 409 `KEY_REUSED`）→ `EXPORT` 写权限 403 `SCOPE_DENIED` → 归档门禁 409 `STAGE_CLOSED` → 工作项定稿状态 409 `STAGE_CLOSED`（G2）→ 版本与完整性。版本：请求体可省略 `versions`（取工作项当前 gRev/activePRev/rRev/finalId），提供时须为含 `gRev/pRev/rRev/finalId` 的对象；缺失 422 `VALIDATION_FAILED`（EX-03），与当前定稿快照不一致 409 `BASE_CHANGED`。完整性顺序：整份命题工作区绑定（`PropositionBinding`）或当前活跃 `pRev` 的 ACTIVE 冻结命题快照缺失/版本不一致 → 409 `BASE_CHANGED`（不回退其他版本）；绑定与冻结快照有效后再执行 EX-A5 原文/切片校验——绑定 `workId/taskId/docId/dRev/gRev` 须与工作项一致、`cRev` 须与冻结快照一致，每个要素区间 `[start16,end16)` 须非空、不越界、不截断 UTF-16 代理对且切片 SHA-256 等于 `quoteHash`；任一异常 → 422 `VALIDATION_FAILED`（`error.message`=「导出完整性校验未通过（EX-A5）」，`details` 逐项定位：来源版本不一致 `field=source`、`objectId=workId`；要素区间/代理对/哈希异常 `field=quote`、`objectId=elementId`；`reason` 以 `EX-A5` 开头），被拒请求零副作用。载荷：`format` ∈ JSON|CSV|SVG|PNG|PDF（默认 JSON；JPG/XLSX 为待确认项 422 `FORMAT_UNSUPPORTED`；未知 422 `INVALID_OPERAND`）；`contentItem` 限 JSON：PROPOSITION_DATA|RELATION_DATA|MERGED_RESULT|DIAGRAM（默认 RELATION_DATA）、CSV：PROPOSITION_DATA、SVG/PNG：DIAGRAM、PDF：SUMMARY_REPORT（不匹配/未知 422 `INVALID_OPERAND`）；`range` ∈ SINGLE_DOCUMENT|WHOLE_TASK（默认 SINGLE_DOCUMENT）。分卷与清单（EX-A4、设计 §8.2）：整任务预算默认 B=209715200 字节（200×1024×1024，`la.export.volume-max-bytes` 可配），按最终分卷 ZIP 实际字节（含卷内 `manifest.json` 与 ZIP 目录开销）计量，恰好 B 不分卷；超 B 按文书完整归卷（不拆分单份文书），单份文书独立封装仍超限时保留完整独立卷并支持 HTTP Range 续传；单卷命名 `{sanitized任务名}_{rRev}_TASK.zip`，多卷 `{sanitized任务名}_{rRev}_TASK_vol-{n}.zip`（`part` 自 1 递增）；每卷含归属文书产物（`{caseNo}_{短标题}_{版本}_{contentItem}.{ext}`，版本：PROPOSITION_DATA 取 activePRev，其余取 rRev）与 `manifest.json`（字段：`schemaVersion:\"1.0\"、taskId、taskName、range、format、contentItem、gRev、pRev、rRev、finalId、exportedAt、partial、message?、skipped[]、skippedCount、volume（1 起）、volumeCount、files[{filename,workId,caseNo,gRev,pRev,rRev,finalId,sizeBytes,sha256}]`；顶层四个版本字段取发起工作项的定稿版本标识，`files[]` 各条取对应文书自身版本标识与产物 SHA-256；WHOLE_TASK 中未定稿工作项列入 `skipped` 并置 `partial=true`、`message` 提示）。分卷哈希与 `workIds` 属作业级元数据，保存在外部作业记录（`ExportJob.volumeSpecs`、响应 `files[]`、EXPORT 审计），`manifest.json` 不自引用卷哈希。恢复（issue #45）：以原 `Idempotency-Key` 重试时先复验可见性/`EXPORT` 权限/归档/定稿状态及 gRev/pRev/rRev/finalId；既有卷按固定文件名、清单哈希与内容哈希核验后复用，仅按固定 `VolumeSpec` 重建缺失/损坏卷且重建哈希须一致（不一致 409 `BASE_CHANGED`）；全部有效时原回执重放且不重复审计，有重建才写 1 条 EXPORT 审计并回写同键回执（响应附 `resumed/reusedParts/rebuiltParts`）。成功写 1 条 EXPORT 审计与幂等回执，不改工作项状态与版本。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/exports/{job}/files/{part}",
-      "note": "下载导出分卷（复验范围与资格）"
+      "note": "下载导出分卷（复验范围与资格）（v1.21 细化，issue #45）：认证 401 `UNAUTHENTICATED` → 作业不存在 404 `NOT_VISIBLE` → 按作业归属工作项复验当前可见性（不可见 404 `NOT_VISIBLE`，不泄露存在性）→ `EXPORT` 写权限（无权限 403 `SCOPE_DENIED`）→ `part` 不存在 404 `NOT_VISIBLE` → 交付前按清单 sha256 复算分卷内容哈希（不一致 422 `VALIDATION_FAILED`，不交付）→ 200 返回整卷：整任务分卷 `Content-Type: application/zip`，单文书导出使用对应文件格式 MIME（JSON `application/json; charset=UTF-8`、CSV `text/csv; charset=UTF-8`、SVG `image/svg+xml; charset=UTF-8`、PNG `image/png`、PDF `application/pdf`，保持现有行为），均附 `Content-Disposition: attachment`、`Accept-Ranges: bytes`、`X-Export-File-Sha256: <分卷 sha256>`。HTTP Range 续传：每次调用均复验上述作业/可见性/权限/part/哈希顺序；仅接受单段 `Range`（`bytes=a-b`、`bytes=a-`、`bytes=-suffix`），返回 206 Partial Content，使用与对应整卷 200 相同的 `Content-Type`，并附 `Content-Range: bytes a-b/total`、`Accept-Ranges: bytes`、`X-Export-File-Sha256` 与截取字节；语法非法、多段 `Range`（含逗号，如 `bytes=0-1,3-4`）、起点越界、`end<start`、后缀 <= 0 等一律 416 Range Not Satisfiable，附 `Accept-Ranges: bytes` 与 `Content-Range: bytes */total`（无响应体）。每次整卷下载与 Range 下载均写 1 条 EXPORT 审计（`action=EXPORT`、`category=EXPORT`、`objectId=作业归属 workId`，`after` 含 `jobId/part/filename/sha256`，Range 另含 `range` 原文），审计只追加、不改业务与版本；同作业同分卷在权限有效且哈希一致时可继续续传（含单件超预算独立卷）。"
     },
     {
       "domain": "annotation",

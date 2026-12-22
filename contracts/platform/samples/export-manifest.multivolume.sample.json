@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0",
+  "taskId": "t_2026_001",
+  "taskName": "合同纠纷标注任务",
+  "range": "WHOLE_TASK",
+  "format": "JSON",
+  "contentItem": "RELATION_DATA",
+  "gRev": "gRev-v1.2",
+  "pRev": "P-03",
+  "rRev": "R-01",
+  "finalId": "final_2",
+  "exportedAt": "2026-12-22T12:00:00Z",
+  "partial": false,
+  "skipped": [],
+  "skippedCount": 0,
+  "volume": 1,
+  "volumeCount": 2,
+  "files": [
+    {
+      "filename": "(2026)苏01民终101号_张三诉李四合同纠纷案_R-01_RELATION_DATA.json",
+      "workId": "w_2026_001",
+      "caseNo": "(2026)苏01民终101号",
+      "gRev": "gRev-v1.2",
+      "pRev": "P-03",
+      "rRev": "R-01",
+      "finalId": "final_2",
+      "sizeBytes": 18432,
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    },
+    {
+      "filename": "(2026)苏01民终102号_王五诉赵六买卖合同纠纷案_R-02_RELATION_DATA.json",
+      "workId": "w_2026_002",
+      "caseNo": "(2026)苏01民终102号",
+      "gRev": "gRev-v1.2",
+      "pRev": "P-04",
+      "rRev": "R-02",
+      "finalId": "final_3",
+      "sizeBytes": 20117,
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    }
+  ]
+}
