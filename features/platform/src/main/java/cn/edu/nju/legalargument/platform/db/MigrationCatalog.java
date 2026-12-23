@@ -26,12 +26,16 @@ public final class MigrationCatalog {
   private static final List<Definition> FORMAL_SCRIPTS =
       List.of(
           new Definition(
-              1, "formal_core", "db/migration/formal/V1__formal_core.sql"));
+              1, "formal_core", "db/migration/formal/V1__formal_core.sql"),
+          new Definition(
+              2, "platform_store_state", "db/migration/formal/V2__platform_store_state.sql"));
 
   private static final List<Definition> TEACHING_SCRIPTS =
       List.of(
           new Definition(
-              1, "teaching_core", "db/migration/teaching/V1__teaching_core.sql"));
+              1, "teaching_core", "db/migration/teaching/V1__teaching_core.sql"),
+          new Definition(
+              2, "platform_store_state", "db/migration/teaching/V2__platform_store_state.sql"));
 
   private MigrationCatalog() {}
 

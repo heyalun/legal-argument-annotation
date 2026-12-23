@@ -328,6 +328,110 @@ public class PlatformStore {
     return prefix + "_" + seq.incrementAndGet();
   }
 
+  /** 运行态持久化导出（字段与内存容器一一对应，仅用于 PostgreSQL 恢复与审计后落库）。 */
+  public State exportState() {
+    return new State(
+        new LinkedHashMap<>(actors),
+        new LinkedHashMap<>(tasks),
+        new LinkedHashMap<>(works),
+        new LinkedHashMap<>(drafts),
+        new LinkedHashMap<>(propositionBindings),
+        new LinkedHashMap<>(releases),
+        new java.util.ArrayList<>(receipts.values()),
+        new LinkedHashMap<>(reopenRequests),
+        new LinkedHashMap<>(exportJobs),
+        new LinkedHashMap<>(finalSnapshots),
+        new LinkedHashMap<>(compareReports),
+        adjudicationRecords.values().stream()
+            .sorted(
+                java.util.Comparator
+                    .comparing((AdjudicationRecord r) -> r.workId)
+                    .thenComparing(r -> r.round)
+                    .thenComparing(r -> r.adjudicatorId))
+            .toList(),
+        List.copyOf(auditEvents),
+        List.copyOf(transitions),
+        List.copyOf(notifications),
+        seq.get());
+  }
+
+  /** 从持久化状态整体恢复；仅供 db 层启动加载调用。 */
+  public void restoreState(State state) {
+    reset();
+    if (state == null) {
+      return;
+    }
+    if (state.actors() != null) {
+      actors.putAll(state.actors());
+    }
+    if (state.tasks() != null) {
+      tasks.putAll(state.tasks());
+    }
+    if (state.works() != null) {
+      works.putAll(state.works());
+    }
+    if (state.drafts() != null) {
+      drafts.putAll(state.drafts());
+    }
+    if (state.propositionBindings() != null) {
+      propositionBindings.putAll(state.propositionBindings());
+    }
+    if (state.releases() != null) {
+      releases.putAll(state.releases());
+    }
+    if (state.receipts() != null) {
+      for (Receipt receipt : state.receipts()) {
+        putReceipt(receipt);
+      }
+    }
+    if (state.reopenRequests() != null) {
+      reopenRequests.putAll(state.reopenRequests());
+    }
+    if (state.exportJobs() != null) {
+      exportJobs.putAll(state.exportJobs());
+    }
+    if (state.finalSnapshots() != null) {
+      finalSnapshots.putAll(state.finalSnapshots());
+    }
+    if (state.compareReports() != null) {
+      compareReports.putAll(state.compareReports());
+    }
+    if (state.adjudicationRecords() != null) {
+      for (AdjudicationRecord record : state.adjudicationRecords()) {
+        putAdjudicationRecord(record);
+      }
+    }
+    if (state.auditEvents() != null) {
+      auditEvents.addAll(state.auditEvents());
+    }
+    if (state.transitions() != null) {
+      transitions.addAll(state.transitions());
+    }
+    if (state.notifications() != null) {
+      notifications.addAll(state.notifications());
+    }
+    seq.set(state.sequence());
+  }
+
+  /** 可持久化的全量运行态（JSON 编解码见 db.PlatformStateCodec）。 */
+  public record State(
+      Map<String, Actor> actors,
+      Map<String, Task> tasks,
+      Map<String, WorkItem> works,
+      Map<String, Draft> drafts,
+      Map<String, PropositionBinding> propositionBindings,
+      Map<String, Release> releases,
+      List<Receipt> receipts,
+      Map<String, ReopenRequest> reopenRequests,
+      Map<String, ExportJob> exportJobs,
+      Map<String, FinalSnapshot> finalSnapshots,
+      Map<String, CompareReport> compareReports,
+      List<AdjudicationRecord> adjudicationRecords,
+      List<AuditEvent> auditEvents,
+      List<TransitionRecord> transitions,
+      List<Notification> notifications,
+      long sequence) {}
+
   /** 无副作用校验用的状态签名：任何业务写入都会改变它。 */
   public Snapshot snapshot() {
     Map<String, String> workSig = new TreeMap<>();

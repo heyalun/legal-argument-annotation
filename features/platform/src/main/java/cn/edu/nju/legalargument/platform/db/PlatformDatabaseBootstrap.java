@@ -23,6 +23,7 @@ public class PlatformDatabaseBootstrap {
 
   private final String side;
   private final String status;
+  private final DatabaseSettings.Settings settings;
 
   public PlatformDatabaseBootstrap(IsolationGuard isolationGuard, Environment environment) {
     this.side = isolationGuard.side();
@@ -30,9 +31,11 @@ public class PlatformDatabaseBootstrap {
         DatabaseSettings.resolve(side, environment::getProperty);
     if (settings.isEmpty()) {
       this.status = NOT_CONFIGURED;
+      this.settings = null;
       return;
     }
     DatabaseSettings.Settings s = settings.get();
+    this.settings = s;
     try (Connection connection =
         DriverManager.getConnection(s.url(), s.user(), s.password())) {
       MigrationRunner.migrate(side, connection);
@@ -56,6 +59,18 @@ public class PlatformDatabaseBootstrap {
 
   public String status() {
     return status;
+  }
+
+  public boolean connected() {
+    return CONNECTED.equals(status);
+  }
+
+  /** 打开本侧连接（仅已配置并连接成功时可用，供运行态快照读写）。 */
+  public Connection openConnection() throws SQLException {
+    if (settings == null) {
+      throw new SQLException("本侧数据库未配置");
+    }
+    return DriverManager.getConnection(settings.url(), settings.user(), settings.password());
   }
 
   /** 仅本侧数据库返回真实状态；另一侧始终为 NOT_CONFIGURED，不暴露跨侧配置。 */
