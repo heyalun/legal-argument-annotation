@@ -1,0 +1,56 @@
+.f9ex {
+  max-width: 1210px;
+  margin: auto;
+  padding: clamp(12px, 3vw, 40px);
+  color: #18324a;
+  font: 16px/1.6 "Microsoft YaHei", sans-serif;
+}
+.f9ex header, .f9ex h3 { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap }
+.f9ex header { color:#11675e; font-size:14px }
+.f9ex nav { display:flex; margin:22px 0 30px; gap:8px }
+.f9ex button {
+  font: inherit;
+  background:white;
+  color:inherit;
+  border:1px solid #dce3ea;
+  cursor:pointer;
+  border-radius:9px;
+}
+.f9ex nav button { padding:10px 20px }
+.f9ex nav small { margin-right:12px }
+.f9ex nav [aria-pressed=true] { background:#163951; color:white }
+.f9ex h2 { font-size:clamp(22px, 3vw, 30px); margin:0 }
+.f9ex p { color:#53677a; font-size:14px; margin:6px 0 22px }
+.f9ex .ex-columns { display:grid; grid-template-columns: 42fr 58fr; gap:18px }
+.f9ex section { background:white; border:1px solid #dce3ea; border-radius:14px; min-width:0; padding:16px }
+.f9ex h3 { font-size:17px; margin:0 0 14px; padding:0 4px 12px; border-bottom:1px solid #e4eaee }
+.f9ex section small { color:#4d6277; font-size:13px; font-weight:normal }
+.f9ex section button { display:block; width:100%; padding:10px 14px; text-align:left; margin-top:8px }
+.f9ex b { color:#11675e; margin-right:12px }
+.f9ex button:hover { border-color:#178271 }
+.f9ex button:focus-visible { outline:3px solid #3472be; outline-offset:2px }
+.f9ex button span { display:block; margin-top:4px }
+.f9ex section [aria-pressed=true] { background:#e5f6ef; border-color:#117969 }
+.f9ex .ex-graph { overflow:auto }
+.f9ex svg { display:block; margin:auto; max-width:none }
+.f9ex svg [role=button] { cursor:pointer }
+.f9ex svg [role=button]:hover rect { stroke:#178271 }
+.f9ex svg [aria-pressed=true] rect { fill:#ccf1e3; stroke:#117969; stroke-width:3 }
+.f9ex svg [role=button]:focus-visible { outline:3px solid #3472be; outline-offset:4px }
+@media(max-width:900px) {
+  .f9ex .ex-columns { grid-template-columns:100% }
+  .f9ex nav button { flex:1; font-size:14px; padding:8px 0 }
+  .f9ex nav small { display:block; margin:0 }
+  .f9ex section { padding:10px }
+}
+
+.f9ex [data-node], .f9ex [data-id] { scroll-margin:32px }
+@media(max-width:700px), (min-width:901px) and (max-width:1230px) {
+  .f9ex .ex-graph::before {
+    content:"横向滑动查看关系表达式 →";
+    position:sticky;
+    left:0;
+    color:#53677a;
+    font-size:13px;
+  }
+}

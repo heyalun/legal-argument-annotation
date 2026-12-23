@@ -1,0 +1,24 @@
+venue 法人住所地 假定本案适用一般地域管辖且由基层法院一审，哪个法院有管辖权？
+P-company SF 本案被告青禾公司为企业法人。
+P-home SF 青禾公司的住所地在柳湾区。
+P-rule GM-L 民事诉讼法第二十二条第二款规定：“对法人或者其他组织提起的民事诉讼，由被告住所地人民法院管辖。”
+P-court SM 因此，柳湾区人民法院对本案有管辖权。
+R1 J P-company P-home
+R2 M R1 P-rule
+R3 S R2 P-court
+
+parcel 包裹签收 哪份记录能反驳签收推论？
+P-log SF 配送系统显示“本人签收”。
+P-pattern GF 配送系统显示“本人签收”通常意味着收件人亲自收取了包裹。
+P-received SF 据此推断，林某亲自收取了该包裹。
+P-locker SF 然而，投递录像显示该包裹被直接放入无人取件柜。
+R1 M P-log P-pattern
+R2 S R1 P-received
+R3 A P-locker R2
+
+notice 通知到达 双方未另约生效时间，通知进入指定邮箱后尚未阅读，是否已到达？
+P-mail SF 解除通知已进入双方指定的电子邮箱。
+P-meaning GM-I 依民法典第一百三十七条，相对人指定邮箱接收通知时，通知进入该邮箱即可认定到达，无须等到实际阅读。
+P-result SM 因此，该解除通知已到达相对人。
+R1 M P-mail P-meaning
+R2 S R1 P-result
