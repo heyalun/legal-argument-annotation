@@ -24,7 +24,7 @@ globalThis.window = { localStorage: storage }
 
 const { getActorId, setActorId } = await import('../../../api/client.ts')
 const { listRecentTasks, rememberTask } = await import('../recentTasks.ts')
-const { actorScopedView } = await import('../actorScoped.ts')
+const { actorScopedView, beginSameEntityReload } = await import('../actorScoped.ts')
 const { submitCreateTask } = await import('../taskCreation.ts')
 const { submitUpdateTask } = await import('../taskUpdate.ts')
 const { submitWorkflowAction } = await import('../workflowActions.ts')
@@ -155,6 +155,26 @@ test('切换 actor 时立即隐藏上一主体的任务列表/详情/通知数�
   assert.equal(clearedDetail.data, null)
   assert.equal(clearedDetail.loading, true)
   assert.equal(clearedDetail.error, null)
+})
+
+
+test('同主体刷新同一工作项保留已加载数据；换主体或换工作项清空数据', () => {
+  const work = { workId: 'w_1', state: 'PENDING_CUT', etag: '"2"' }
+  const loaded = { actorId: 'u_creator', data: work, loading: false, error: null }
+
+  const reloading = beginSameEntityReload(loaded, 'u_creator', (data) => data.workId === 'w_1')
+  assert.equal(reloading.data, work)
+  assert.equal(reloading.loading, true)
+  assert.equal(reloading.error, null)
+
+  const switchedActor = beginSameEntityReload(loaded, 'u_other', (data) => data.workId === 'w_1')
+  assert.equal(switchedActor.data, null)
+  assert.equal(switchedActor.actorId, 'u_other')
+  assert.equal(switchedActor.loading, true)
+
+  const switchedWork = beginSameEntityReload(loaded, 'u_creator', (data) => data.workId === 'w_2')
+  assert.equal(switchedWork.data, null)
+  assert.equal(switchedWork.loading, true)
 })
 
 
