@@ -63,6 +63,17 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.ok(propositionHtml.includes('命题标注'))
     assert.equal(propositionHtml.includes('页面占位'), false)
 
+    globalThis.window.location.hash = '#/platform/works/w_demo_01/relation'
+    const relationHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(relationHtml.includes('请先选择主体和工作项'))
+    assert.equal(relationHtml.includes('页面占位'), false)
+
+    globalThis.window.location.hash = '#/platform/works/w_demo_01/graph'
+    const graphHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(graphHtml.includes('data-graph-page="work"'))
+    assert.ok(graphHtml.includes('data-work-id="w_demo_01"'))
+    assert.equal(graphHtml.includes('页面占位'), false)
+
     const { WORK_SECTIONS } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkDetailPage.tsx',
     )
@@ -71,8 +82,52 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.equal(sectionStatus.compare, '已接入真实页面')
     assert.equal(sectionStatus.export, '已接入真实页面')
     assert.equal(sectionStatus.proposition, '部分接入（只读查看）')
-    assert.equal(sectionStatus.relation, '占位页')
-    assert.equal(sectionStatus.graph, '占位页')
+    assert.equal(sectionStatus.relation, '部分接入（关系标注员）')
+    assert.equal(sectionStatus.graph, '已接入真实页面')
+  } finally {
+    await server.close()
+    restoreWindow(prevWindow)
+  }
+})
+
+test('关系轮旧草稿提交入口改为引导至关系标注页，命题轮保持原表单', async () => {
+  const prevWindow = installWindow('#/platform/works/w_demo_01/relation')
+  const server = await createServer({
+    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const { RouterProvider } = await server.ssrLoadModule('/src/router.tsx')
+    const { WorkflowActions } = await server.ssrLoadModule(
+      '/src/features/platform/pages/WorkflowActions.tsx',
+    )
+    const render = (state) =>
+      renderToStaticMarkup(
+        createElement(
+          RouterProvider,
+          null,
+          createElement(WorkflowActions, {
+            workId: 'w_demo_01',
+            state,
+            etag: '"work-1"',
+            onChanged: () => {},
+          }),
+        ),
+      )
+
+    for (const state of ['PENDING_RELATION_ANNOTATION', 'PENDING_RELATION_ADJUDICATION']) {
+      const html = render(state)
+      assert.ok(html.includes('前往关系标注页'))
+      assert.ok(html.includes('#/platform/works/w_demo_01/relation'))
+      assert.ok(html.includes('人工确认推进'))
+      assert.equal(html.includes('个人草稿 ID draftId'), false)
+      assert.equal(html.includes('提交草稿'), false)
+    }
+
+    const propositionHtml = render('PENDING_ELEMENT_ANNOTATION')
+    assert.ok(propositionHtml.includes('个人草稿 ID draftId'))
+    assert.ok(propositionHtml.includes('提交草稿'))
+    assert.equal(propositionHtml.includes('前往关系标注页'), false)
   } finally {
     await server.close()
     restoreWindow(prevWindow)

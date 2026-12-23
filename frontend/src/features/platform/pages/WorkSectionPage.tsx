@@ -1,6 +1,8 @@
 import { Link } from '../../../router'
 import { WorkCutPage } from '../../input'
 import { WorkPropositionPage } from '../../proposition'
+import { WorkRelationPage } from '../../relation-render/editor/WorkRelationPage'
+import { WorkGraphPage } from '../../relation-render/graph/WorkGraphPage'
 import { PageHeader } from '../ui'
 import { CompareSectionPage } from './CompareSectionPage'
 import { ExportSectionPage } from './ExportSectionPage'
@@ -78,6 +80,12 @@ export function WorkSectionPage({ workId, section }: { workId: string; section: 
   }
   if (section === 'compare') {
     return <CompareSectionPage workId={workId} />
+  }
+  if (section === 'relation') {
+    return <WorkRelationPage workId={workId} />
+  }
+  if (section === 'graph') {
+    return <WorkGraphPage workId={workId} />
   }
   if (section === 'export') {
     return <ExportSectionPage workId={workId} />

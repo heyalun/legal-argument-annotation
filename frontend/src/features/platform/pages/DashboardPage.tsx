@@ -55,16 +55,16 @@ const FLOW_STEPS: {
     title: '关系标注与定稿',
     owner: '关系域（丁）',
     to: '/platform/tasks',
-    description: '关系标注、比对裁定、定稿与只读封存（待丁实现页面）。',
-    status: 'pending',
+    description: '关系标注员编辑提交页已接入（本人草稿、预览核查、提交）；关系裁定员页面待接，定稿与回退命令见工作项流程命令。',
+    status: 'partial',
   },
   {
     step: '06',
     title: '图示与导出',
     owner: '关系域（丁）',
     to: '/platform/tasks',
-    description: '导出作业与分卷下载页面已接入；正式图示页面仍为占位，待丁实现。',
-    status: 'partial',
+    description: '导出作业、分卷下载与正式图示页面已接入（正式图仅关系轮定稿后可读）。',
+    status: 'ready',
   },
 ]
 
