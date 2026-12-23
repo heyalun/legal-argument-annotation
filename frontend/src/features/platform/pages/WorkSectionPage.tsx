@@ -6,6 +6,7 @@ import { WorkGraphPage } from '../../relation-render/graph/WorkGraphPage'
 import { PageHeader } from '../ui'
 import { CompareSectionPage } from './CompareSectionPage'
 import { ExportSectionPage } from './ExportSectionPage'
+import { RelationAdjudicationPage } from './RelationAdjudicationPage'
 
 type SectionInfo = {
   title: string
@@ -83,6 +84,9 @@ export function WorkSectionPage({ workId, section }: { workId: string; section: 
   }
   if (section === 'relation') {
     return <WorkRelationPage workId={workId} />
+  }
+  if (section === 'relation-adjudication') {
+    return <RelationAdjudicationPage workId={workId} />
   }
   if (section === 'graph') {
     return <WorkGraphPage workId={workId} />

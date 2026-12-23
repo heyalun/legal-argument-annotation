@@ -379,7 +379,7 @@ export function WorkflowActions({
           ) : relationAdjudication ? (
             <>
               <p className="hint">
-                关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请使用下方裁定、定稿与回退命令（F7 裁定页面待接入）。
+                关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请前往“关系裁定与定稿”页面完成关系比对、逐条认定与疑难承接，并使用下方定稿与回退命令。
               </p>
               <div className="form-actions field-wide">
                 <button

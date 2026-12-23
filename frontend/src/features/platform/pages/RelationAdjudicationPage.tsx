@@ -1,0 +1,598 @@
+import { useEffect, useRef, useState } from 'react'
+import { getActorId, newIdempotencyKey } from '../../../api/client'
+import { useActorId } from '../../../api/useActor'
+import { Link } from '../../../router'
+import { submitCompareAction, type CompareOutcome } from '../compareActions'
+import { ErrorNotice, LoadingLine, PageHeader } from '../ui'
+import {
+  candidatesFor,
+  loadRelationAdjudication,
+  loadRelationAdjudicationContext,
+  matchingCandidate,
+  payloadProblems,
+  saveRelationAdjudication,
+  targetOf,
+  toPayload,
+  type AdjudicationContext,
+  type Candidate,
+  type Item,
+  type Issue,
+  type RecordView,
+  type RelationSignature,
+  type RelationTarget,
+  type Report,
+} from '../relationAdjudication'
+
+const clausesText = (values: string[]) => values.join('\n')
+const clausesArray = (value: string) => value.split('\n')
+
+function signatureText(signature?: RelationSignature): string {
+  return signature ? signature.type + '(' + signature.operands.join(', ') + ')' : ''
+}
+
+function targetSummary(target: RelationTarget): string {
+  return [
+    target.relationId,
+    signatureText(target.signature),
+  ].filter(Boolean).join(' · ')
+}
+
+function relationText(value: { expression?: string; signature?: RelationSignature | null } | null | undefined) {
+  if (!value) return '—'
+  const signature = signatureText(value.signature ?? undefined)
+  return value.expression || signature || '—'
+}
+
+export function RelationAdjudicationPage({ workId }: { workId: string }) {
+  const actor = useActorId()
+  return actor && workId
+    ? <Adjudication key={JSON.stringify([actor, workId])} actorId={actor} workId={workId} />
+    : <section className="panel" data-relation-adjudication-page="work" data-work-id={workId}>
+      <p>请先选择主体和工作项</p>
+    </section>
+}
+
+function Adjudication({ actorId, workId }: { actorId: string; workId: string }) {
+  const [context, setContext] = useState<AdjudicationContext | null>(null)
+  const [record, setRecord] = useState<RecordView | null>(null)
+  const [reports, setReports] = useState<Report[]>([])
+  const [reportId, setReportId] = useState('')
+  const [items, setItems] = useState<Item[]>([])
+  const [issues, setIssues] = useState<Issue[]>([])
+  const [selected, setSelected] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [confirmedRecheck, setConfirmedRecheck] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const [generation, setGeneration] = useState(0)
+  const mounted = useRef(false)
+  const inFlight = useRef(false)
+  const retry = useRef<{ fingerprint: string; key: string } | null>(null)
+
+  useEffect(() => {
+    mounted.current = true
+    let active = true
+    function current() {
+      return active && getActorId() === actorId
+    }
+    setLoading(true)
+    setLoadFailed(false)
+    setError(null)
+    async function load() {
+      const nextContext = await loadRelationAdjudicationContext(workId, current)
+      if (!current() || !nextContext) return
+      setContext(nextContext)
+      if (!nextContext.permissions.adjudicateRelation) {
+        setRecord(null)
+        setReports([])
+        setItems([])
+        setIssues([])
+        setReportId('')
+        setLoading(false)
+        return
+      }
+      const data = await loadRelationAdjudication(nextContext, actorId, current)
+      if (!current() || !data) return
+      setRecord(data.record)
+      setItems(data.record.items)
+      setIssues(data.record.difficultIssues)
+      setReports(data.reports)
+      setReportId(data.record.reportId ?? data.reports.at(-1)?.reportId ?? '')
+      setDirty(false)
+      setConfirmedRecheck(false)
+      setSelected('')
+      setLoading(false)
+    }
+    load().catch((failure: unknown) => {
+      if (current()) {
+        setError(failure)
+        setLoadFailed(true)
+        setLoading(false)
+      }
+    })
+    return () => {
+      active = false
+      mounted.current = false
+    }
+  }, [workId, actorId, generation])
+
+  const readOnly = !!context && (context.archived || context.state !== 'PENDING_RELATION_ADJUDICATION'
+    || !context.permissions.adjudicateRelation)
+  const report = reports.find((value) => value.reportId === reportId)
+  const candidates = report ? candidatesFor(report, actorId) : []
+  const body = toPayload(reportId, items, issues)
+  const problems = report ? payloadProblems(body, candidates) : []
+  const recheckRequired = !!record?.reportId && record.reportId !== reportId && !confirmedRecheck
+  const writable = !readOnly && !!record && !!report
+  const busy = saving || !writable
+  const selectedTarget = candidates.find((candidate) => candidate.key === selected && !candidate.blocked)
+
+  function changed() {
+    setDirty(true)
+    setError(null)
+  }
+  function editItem(index: number, value: Item) {
+    setItems((previous) => previous.map((item, i) => i === index ? value : item))
+    changed()
+  }
+  function editIssue(index: number, value: Issue) {
+    setIssues((previous) => previous.map((issue, i) => i === index ? value : issue))
+    changed()
+  }
+  function addItem(candidate: Candidate) {
+    setItems((previous) => [...previous, { ...targetOf(candidate), method: 'REDRAW', guideClauses: [], reason: '' }])
+    changed()
+  }
+  function addIssue(candidate: Candidate) {
+    setIssues((previous) => [...previous, {
+      ...targetOf(candidate), title: '', description: '', status: 'OPEN', guideClauses: [],
+    }])
+    changed()
+  }
+
+  async function save() {
+    if (!record || !writable || !dirty || problems.length || recheckRequired || inFlight.current
+      || getActorId() !== actorId) return
+    inFlight.current = true
+    setSaving(true)
+    setError(null)
+    const fingerprint = JSON.stringify([record.etag, body])
+    if (retry.current?.fingerprint !== fingerprint) {
+      retry.current = { fingerprint, key: newIdempotencyKey() }
+    }
+    try {
+      const next = await saveRelationAdjudication(context!, actorId, record.etag, retry.current.key, body)
+      if (!mounted.current || getActorId() !== actorId) return
+      setRecord(next)
+      setItems(next.items)
+      setIssues(next.difficultIssues)
+      setDirty(false)
+      retry.current = null
+    } catch (failure) {
+      if (mounted.current && getActorId() === actorId) setError(failure)
+    } finally {
+      inFlight.current = false
+      if (mounted.current && getActorId() === actorId) setSaving(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!writable || !dirty || problems.length || recheckRequired || saving || error) return
+    const timer = setTimeout(() => void save(), 850)
+    return () => clearTimeout(timer)
+  })
+
+  async function generateReport() {
+    if (!context || readOnly || comparing || saving || dirty || getActorId() !== actorId) return
+    setComparing(true)
+    setError(null)
+    const outcome: CompareOutcome = await submitCompareAction({
+      workId, round: 'RELATION', action: 'save-report', requestActor: actorId,
+    })
+    if (!mounted.current || getActorId() !== actorId) return
+    if (outcome.kind === 'stale') return
+    if (outcome.kind === 'error') {
+      setError(outcome.error)
+      setComparing(false)
+      return
+    }
+    setComparing(false)
+    setGeneration((value) => value + 1)
+  }
+
+  const pendingHandover = (record?.handoverOpenIssues ?? [])
+    .filter((issue) => !issues.some((own) => own.issueId && own.issueId === issue.issueId))
+
+  return (
+    <div className="page" data-relation-adjudication-page="work" data-work-id={workId}>
+      <PageHeader
+        title={`关系裁定与定稿 · ${workId}`}
+        subtitle={
+          <Link to={`/platform/works/${encodeURIComponent(workId)}`} className="text-link">
+            ← 返回工作项概览
+          </Link>
+        }
+      />
+      <ErrorNotice error={error} />
+      {loading && <LoadingLine />}
+      {!loading && !loadFailed && context && <>
+        <section className="panel">
+          <div className="badge-row">
+            <span className="badge badge-ok">{context.state}</span>
+            {readOnly && <span className="badge badge-warn">只读回读</span>}
+          </div>
+          <p className="muted">
+            {readOnly
+              ? '当前轮次或任务状态只允许回读关系比对报告与认定记录；定稿后关系集只读（FR-F7-11）。'
+              : '关系裁定员在此完成关系轮正式比对、逐条差异认定与疑难承接；认定记录独立保存，定稿后只读回读（FR-F7-07/13、ADJ-07）。'}
+          </p>
+          {!context.permissions.adjudicateRelation && <p role="alert">
+            当前主体不是当前有效关系裁定者，不能读取或编辑关系裁定记录。
+          </p>}
+          {context.permissions.adjudicateRelation && <div className="placeholder-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={readOnly || comparing || saving || dirty || getActorId() !== actorId}
+              onClick={() => void generateReport()}
+            >{comparing ? '生成并保存中…' : '生成并保存正式关系比对报告'}</button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={loading || comparing || saving || dirty}
+              onClick={() => setGeneration((value) => value + 1)}
+            >刷新报告与认定</button>
+            {dirty && <span className="muted">有未保存修改，请先保存认定记录再生成新报告。</span>}
+          </div>}
+        </section>
+
+        {context.permissions.adjudicateRelation && record && <>
+          <section className="panel" data-relation-report-panel>
+            <h2>关系轮比对报告</h2>
+            <label>当前正式关系比对报告
+              <select
+                value={reportId}
+                disabled={saving || comparing || readOnly}
+                onChange={(event) => {
+                  setReportId(event.target.value)
+                  setSelected('')
+                  setConfirmedRecheck(false)
+                  changed()
+                }}
+              >
+                <option value="">请选择报告</option>
+                {reportId && !report && <option value={reportId}>历史报告 {reportId}（请重新核对）</option>}
+                {reports.map((value) => <option key={value.reportId} value={value.reportId}>
+                  {value.reportId} · 当前有效
+                </option>)}
+              </select>
+            </label>
+            {!report && !readOnly && <p className="muted">
+              请先在<Link to={`/platform/works/${encodeURIComponent(workId)}/compare`} className="text-link">比对裁定页面</Link>
+              保存关系轮报告，或使用上方“生成并保存正式关系比对报告”，再逐项核对已有认定。
+            </p>}
+            {!!record.reportId && report && record.reportId !== reportId && !readOnly && <label>
+              <input
+                type="checkbox"
+                checked={confirmedRecheck}
+                disabled={saving || comparing}
+                onChange={(event) => {
+                  setConfirmedRecheck(event.target.checked)
+                  changed()
+                }}
+              />已逐项核对新报告中的既有关系认定与疑难
+            </label>}
+            {report && <ReportSummary report={report} />}
+          </section>
+
+          <section className="panel" data-relation-adjudication-record>
+            <h2>逐条差异认定与疑难续办</h2>
+            {report && !readOnly && <>
+              <p>{candidates.length
+                ? '选择关系比对差异中的具体版本与关系；兼任同轮标注员的裁定者须回避本人提交涉及的差异。'
+                : '当前关系报告没有可定位的差异。'}</p>
+              <select
+                aria-label="新增关系认定目标"
+                disabled={saving || comparing}
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">选择实际关系差异及版本</option>
+                {candidates.map((candidate) => <option
+                  key={candidate.key}
+                  value={candidate.key}
+                  disabled={candidate.blocked}
+                >{candidate.label}{candidate.blocked ? '（须回避）' : ''}</option>)}
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!selectedTarget || busy || comparing}
+                onClick={() => { if (selectedTarget) addItem(selectedTarget) }}
+              >新增认定</button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!selectedTarget || busy || comparing}
+                onClick={() => { if (selectedTarget) addIssue(selectedTarget) }}
+              >登记疑难</button>
+            </>}
+
+            <h3>认定记录（{items.length}）</h3>
+            {items.map((item, index) => {
+              const matched = matchingCandidate(
+                item,
+                candidates,
+                item.method === 'ADOPT_ANNOTATOR' ? item.sourceSubmissionId : undefined,
+              )
+              return <article key={item.recordId ?? 'item-' + index} className="proposition-element">
+                <p>{matched?.label ?? item.differenceCode + ' · ' + targetSummary(item)
+                  + ' · ' + item.versionUserIds.join(' / ')}</p>
+                {!readOnly && <TargetSelect
+                  label="认定目标"
+                  candidates={candidates}
+                  chosen={matched?.key ?? ''}
+                  disabled={busy || comparing}
+                  onSelect={(candidate) => editItem(index, {
+                    ...item,
+                    ...targetOf(candidate),
+                    sourceSubmissionId: item.method === 'ADOPT_ANNOTATOR'
+                      ? candidate.submissionId
+                      : undefined,
+                  })}
+                />}
+                <label>认定方式<select
+                  disabled={busy || comparing}
+                  value={item.method}
+                  onChange={(event) => {
+                    const method = event.target.value as Item['method']
+                    editItem(index, {
+                      ...item,
+                      method,
+                      sourceSubmissionId: method === 'ADOPT_ANNOTATOR' ? matched?.submissionId : undefined,
+                    })
+                  }}
+                >
+                  <option value="REDRAW">自行重标</option>
+                  <option
+                    value="ADOPT_ANNOTATOR"
+                    disabled={!matched?.submissionId && item.method !== 'ADOPT_ANNOTATOR'}
+                  >认可所选版本标注员</option>
+                </select></label>
+                {item.method === 'ADOPT_ANNOTATOR' && <label>认可来源提交
+                  <select
+                    disabled={busy || comparing}
+                    value={item.sourceSubmissionId ?? ''}
+                    onChange={(event) => editItem(index, { ...item, sourceSubmissionId: event.target.value })}
+                  >
+                    <option value="">请选择真实来源</option>
+                    {[...new Map(candidates.filter((candidate) => candidate.submissionId
+                      && matchingCandidate(item, [candidate], candidate.submissionId))
+                      .map((candidate) => [candidate.submissionId, candidate])).values()].map((candidate) =>
+                      <option key={candidate.submissionId} value={candidate.submissionId}>
+                        {candidate.sideUser} · {candidate.submissionId}
+                      </option>)}
+                  </select>
+                </label>}
+                <label>指南条款（每行一条）<textarea
+                  disabled={busy || comparing}
+                  value={clausesText(item.guideClauses)}
+                  onChange={(event) => editItem(index, { ...item, guideClauses: clausesArray(event.target.value) })}
+                /></label>
+                <label>裁定理由<textarea
+                  disabled={busy || comparing}
+                  value={item.reason}
+                  onChange={(event) => editItem(index, { ...item, reason: event.target.value })}
+                /></label>
+                {!readOnly && <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={busy || comparing}
+                  onClick={() => {
+                    setItems((previous) => previous.filter((_, i) => i !== index))
+                    changed()
+                  }}
+                >移除此认定</button>}
+              </article>
+            })}
+
+            <h3>待承接疑难（{pendingHandover.length}）</h3>
+            {pendingHandover.length === 0 && <p className="muted">当前没有待承接的历史未决疑难。</p>}
+            {pendingHandover.map((issue) => <article className="proposition-element" key={issue.issueId}>
+              <strong>{issue.title}</strong>
+              <p>{issue.description}</p>
+              <p className="muted">
+                原裁定者 {issue.sourceAdjudicatorId ?? '—'} · 原问题 {issue.issueId ?? '—'}
+                · {issue.differenceCode} · {targetSummary(issue)}
+                {issue.sourceRevision !== undefined ? ' · 原修订 ' + issue.sourceRevision : ''}
+              </p>
+              {!readOnly && <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || comparing}
+                onClick={() => {
+                  setIssues((previous) => [...previous, { ...issue }])
+                  changed()
+                }}
+              >承接此疑难</button>}
+            </article>)}
+
+            <h3>我的疑难（{issues.length}）</h3>
+            {issues.map((issue, index) => {
+              const matched = matchingCandidate(issue, candidates)
+              return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element">
+                <p>{matched?.label ?? issue.differenceCode + ' · ' + targetSummary(issue)
+                  + ' · ' + issue.versionUserIds.join(' / ')}</p>
+                {!readOnly && <TargetSelect
+                  label="疑难定位"
+                  candidates={candidates}
+                  chosen={matched?.key ?? ''}
+                  disabled={busy || comparing}
+                  onSelect={(candidate) => editIssue(index, { ...issue, ...targetOf(candidate) })}
+                />}
+                <label>标题<input
+                  disabled={busy || comparing}
+                  value={issue.title}
+                  onChange={(event) => editIssue(index, { ...issue, title: event.target.value })}
+                /></label>
+                <label>疑难说明<textarea
+                  disabled={busy || comparing}
+                  value={issue.description}
+                  onChange={(event) => editIssue(index, { ...issue, description: event.target.value })}
+                /></label>
+                <label>状态<select
+                  disabled={busy || comparing}
+                  value={issue.status}
+                  onChange={(event) => editIssue(index, {
+                    ...issue,
+                    status: event.target.value as Issue['status'],
+                  })}
+                >
+                  <option value="OPEN">未决</option>
+                  <option value="RESOLVED">已解决</option>
+                </select></label>
+                {issue.status === 'RESOLVED' && <label>专家裁决或处理结论<textarea
+                  disabled={busy || comparing}
+                  value={issue.resolution ?? ''}
+                  onChange={(event) => editIssue(index, { ...issue, resolution: event.target.value })}
+                /></label>}
+                <label>指南条款（每行一条）<textarea
+                  disabled={busy || comparing}
+                  value={clausesText(issue.guideClauses)}
+                  onChange={(event) => editIssue(index, { ...issue, guideClauses: clausesArray(event.target.value) })}
+                /></label>
+                {!readOnly && !issue.issueId && <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy || comparing}
+                  onClick={() => {
+                    setIssues((previous) => previous.filter((_, i) => i !== index))
+                    changed()
+                  }}
+                >移除尚未保存的疑难</button>}
+                {issue.issueId && <p className="muted">{issue.issueId} · 未决项需明确解决后才能冻结。</p>}
+              </article>
+            })}
+
+            {!readOnly && <>
+              {dirty && problems.length > 0 && <ul className="notice notice-warn">
+                {problems.map((problem) => <li key={problem}>{problem}</li>)}
+              </ul>}
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || comparing || !dirty || !!problems.length || recheckRequired}
+                onClick={() => void save()}
+              >{saving ? '保存中…' : '保存关系认定和疑难'}</button>
+              <p role="status" className="muted">
+                {saving ? '保存中…' : dirty
+                  ? '待保存（完整记录将自动保存）'
+                  : record.savedAt ? '已保存 · ' + record.savedAt : '尚未保存关系认定记录'}
+              </p>
+            </>}
+          </section>
+        </>}
+      </>}
+    </div>
+  )
+}
+
+function ReportSummary({ report }: { report: Report }) {
+  const versions = report.versions ?? []
+  const comparisons = report.comparisons ?? []
+  const presence = Array.isArray(report.presence) ? report.presence : []
+  return (
+    <div data-relation-report={report.reportId}>
+      <p className="hint">
+        报告 <code>{report.reportId}</code> · 轮次 {report.round} · 提交集合摘要{' '}
+        <code>{report.submissionSetDigest || '—'}</code>
+      </p>
+      <details className="json-details" open={comparisons.length <= 2}>
+        <summary>版本快照（{versions.length}）</summary>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>标注员</th><th>草稿</th><th>修订</th><th>提交</th><th>关系</th></tr></thead>
+            <tbody>
+              {versions.map((version) => <tr key={version.userId}>
+                <td>{version.userId || '—'}</td>
+                <td><code>{version.draftId || '—'}</code></td>
+                <td>{version.revision ?? '—'}</td>
+                <td><code>{version.submissionId || '—'}</code></td>
+                <td>
+                  {(version.relations ?? []).length > 0
+                    ? <ul className="endpoint-list">{(version.relations ?? []).map((relation, index) =>
+                      <li key={relation.relationId ?? index}>
+                        <code>{relation.relationId || '—'}</code> {relationText(relation)}
+                      </li>)}</ul>
+                    : '—'}
+                </td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <h3 className="sub-heading">两两关系差异</h3>
+      {comparisons.length === 0
+        ? <p className="muted">暂无两两关系比对差异</p>
+        : <div className="workflow-stack">
+          {comparisons.map((comparison, index) => <details
+            key={`${comparison.leftUserId}-${comparison.rightUserId}-${index}`}
+            className="json-details"
+            open={comparisons.length <= 2}
+          >
+            <summary>
+              {comparison.leftUserId} ↔ {comparison.rightUserId} · 差异{' '}
+              {(comparison.differences ?? []).length} 项
+            </summary>
+            {(comparison.differences ?? []).length > 0
+              ? <div className="table-wrap">
+                <table className="data-table">
+                  <thead><tr><th>差异码</th><th>左侧</th><th>右侧</th></tr></thead>
+                  <tbody>
+                    {(comparison.differences ?? []).map((difference, diffIndex) => <tr key={diffIndex}>
+                      <td><code>{difference.code || '—'}</code></td>
+                      <td>{relationText(difference.left)}</td>
+                      <td>{relationText(difference.right)}</td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>
+              : <p className="hint">两版关系完全一致</p>}
+          </details>)}
+        </div>}
+      <details className="json-details">
+        <summary>版本存在性（presence）· {presence.length} 项</summary>
+        {presence.length === 0
+          ? <p className="muted">各版本关系签名一致，无需列出差异项</p>
+          : <pre className="code-block">{JSON.stringify(presence, null, 2)}</pre>}
+      </details>
+    </div>
+  )
+}
+
+function TargetSelect({ label, candidates, chosen, disabled, onSelect }: {
+  label: string
+  candidates: Candidate[]
+  chosen: string
+  disabled: boolean
+  onSelect: (candidate: Candidate) => void
+}) {
+  return <label>{label}<select
+    value={chosen}
+    disabled={disabled}
+    onChange={(event) => {
+      const candidate = candidates.find((entry) => entry.key === event.target.value && !entry.blocked)
+      if (candidate) onSelect(candidate)
+    }}
+  >
+    <option value="">选择或复核实际差异</option>
+    {candidates.map((candidate) => <option
+      key={candidate.key}
+      value={candidate.key}
+      disabled={candidate.blocked}
+    >{candidate.label}{candidate.blocked ? '（须回避）' : ''}</option>)}
+  </select></label>
+}
