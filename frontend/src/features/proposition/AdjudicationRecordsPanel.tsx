@@ -1,0 +1,229 @@
+import { useEffect, useRef, useState } from 'react'
+import { getActorId, newIdempotencyKey } from '../../api/client'
+import { Link } from '../../router'
+import { ErrorNotice, LoadingLine } from '../platform/ui'
+import { candidatesFor, loadAdjudication, matchingCandidate, payloadProblems,
+  saveAdjudication, targetOf, toPayload, type Candidate, type Item, type Issue, type RecordView, type Report } from './adjudication'
+import type { ReasoningContext } from './workView'
+
+const clausesText = (values: string[]) => values.join('\n')
+const clausesArray = (value: string) => value.split('\n')
+
+export function AdjudicationRecordsPanel({ source, actorId }: { source: ReasoningContext; actorId: string }) {
+  const [record, setRecord] = useState<RecordView | null>(null)
+  const [reports, setReports] = useState<Report[]>([])
+  const [reportId, setReportId] = useState('')
+  const [items, setItems] = useState<Item[]>([])
+  const [issues, setIssues] = useState<Issue[]>([])
+  const [selected, setSelected] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [confirmedRecheck, setConfirmedRecheck] = useState(false)
+  const mounted = useRef(false)
+  const inFlight = useRef(false)
+  const retry = useRef<{ fingerprint: string; key: string } | null>(null)
+  const readOnly = source.archived || source.state !== 'PENDING_PROPOSITION_ADJUDICATION'
+    || !source.permissions.adjudicateProposition
+
+  useEffect(() => {
+    mounted.current = true
+    let active = true
+    function current() { return active && getActorId() === actorId }
+    loadAdjudication(source, actorId, current).then(data => {
+      if (!current() || !data) return
+      setRecord(data.record)
+      setItems(data.record.items)
+      setIssues(data.record.difficultIssues)
+      setReports(data.reports)
+      setReportId(data.record.reportId ?? data.reports.at(-1)?.reportId ?? '')
+    }).catch((failure: unknown) => {
+      if (current()) { setError(failure); setLoadFailed(true) }
+    })
+    return () => { active = false; mounted.current = false }
+  }, [source, actorId])
+
+  const report = reports.find(value => value.reportId === reportId)
+  const candidates = report ? candidatesFor(report, actorId) : []
+  const body = toPayload(reportId, items, issues)
+  const problems = report ? payloadProblems(body, candidates) : []
+  const recheckRequired = !!record?.reportId && record.reportId !== reportId && !confirmedRecheck
+  const writable = !readOnly && !!record && !!report
+  const busy = saving || !writable
+  const selectedTarget = candidates.find(candidate => candidate.key === selected && !candidate.blocked)
+
+  function changed() { setDirty(true); setError(null) }
+  function editItem(index: number, value: Item) {
+    setItems(previous => previous.map((item, i) => i === index ? value : item))
+    changed()
+  }
+  function editIssue(index: number, value: Issue) {
+    setIssues(previous => previous.map((issue, i) => i === index ? value : issue))
+    changed()
+  }
+  function addItem(candidate: Candidate) {
+    setItems(previous => [...previous, { ...targetOf(candidate), method: 'REDRAW', guideClauses: [], reason: '' }])
+    changed()
+  }
+  function addIssue(candidate: Candidate) {
+    setIssues(previous => [...previous, { ...targetOf(candidate), title: '', description: '', status: 'OPEN', guideClauses: [] }])
+    changed()
+  }
+
+  async function save() {
+    if (!record || !writable || !dirty || problems.length || recheckRequired || inFlight.current || getActorId() !== actorId) return
+    inFlight.current = true
+    setSaving(true); setError(null)
+    const fingerprint = JSON.stringify([record.etag, body])
+    if (retry.current?.fingerprint !== fingerprint) {
+      retry.current = { fingerprint, key: newIdempotencyKey() }
+    }
+    try {
+      const next = await saveAdjudication(source, actorId, record.etag, retry.current.key, body)
+      if (!mounted.current || getActorId() !== actorId) return
+      setRecord(next); setItems(next.items); setIssues(next.difficultIssues); setDirty(false)
+      retry.current = null
+    } catch (failure) {
+      if (mounted.current && getActorId() === actorId) setError(failure)
+    } finally {
+      inFlight.current = false
+      if (mounted.current && getActorId() === actorId) setSaving(false)
+    }
+  }
+
+  // Coalesce edits. Do not automatically retry delivery failures or save incomplete rows.
+  useEffect(() => {
+    if (!writable || !dirty || problems.length || recheckRequired || saving || error) return
+    const timer = setTimeout(() => void save(), 850)
+    return () => clearTimeout(timer)
+  })
+
+  return <section className="panel" data-proposition-adjudication>
+    <h2>逐条差异认定与疑难续办</h2>
+    <ErrorNotice error={error} />
+    {!record && !loadFailed && <LoadingLine />}
+    {record && <>
+      <p className="muted">{readOnly ? '当前轮次或任务状态只允许回读认定记录。'
+        : '认定记录独立保存；统一命题草稿的正式写入待平台接口接线。'}</p>
+      <label>当前正式比对报告
+        <select value={reportId} disabled={saving || readOnly} onChange={event => {
+          setReportId(event.target.value); setSelected(''); setConfirmedRecheck(false); changed()
+        }}>
+          <option value="">请选择报告</option>
+          {reportId && !report && <option value={reportId}>历史报告 {reportId}（请重新核对）</option>}
+          {reports.map(value => <option key={value.reportId} value={value.reportId}>{value.reportId} · 当前有效</option>)}
+        </select>
+      </label>
+      {!report && !readOnly && <p className="muted">请在<Link to={'/platform/works/' + encodeURIComponent(source.workId) + '/compare'}
+        className="text-link">比对裁定页面</Link>保存当前报告，再选择报告并逐项核对已有认定。</p>}
+      {!!record.reportId && report && record.reportId !== reportId && !readOnly && <label>
+        <input type="checkbox" checked={confirmedRecheck} disabled={saving} onChange={event => {
+          setConfirmedRecheck(event.target.checked); changed()
+        }} />已逐项核对新报告中的既有认定与疑难
+      </label>}
+      {report && !readOnly && <>
+        <p>{candidates.length ? '选择比对差异中的具体版本和要素。' : '当前报告没有可定位的差异。'}</p>
+        <select aria-label="新增认定目标" disabled={saving} value={selected} onChange={event => setSelected(event.target.value)}>
+          <option value="">选择实际差异及版本</option>
+          {candidates.map(candidate => <option key={candidate.key} value={candidate.key} disabled={candidate.blocked}>
+            {candidate.label}{candidate.blocked ? '（须回避）' : ''}
+          </option>)}
+        </select>
+        <button type="button" className="btn btn-secondary" disabled={!selectedTarget || busy}
+          onClick={() => { if (selectedTarget) addItem(selectedTarget) }}>新增认定</button>
+        <button type="button" className="btn btn-secondary" disabled={!selectedTarget || busy}
+          onClick={() => { if (selectedTarget) addIssue(selectedTarget) }}>登记疑难</button>
+      </>}
+      <h3>认定记录（{items.length}）</h3>
+      {items.map((item, index) => {
+        const target = matchingCandidate(item, candidates, item.sourceSubmissionId)
+        return <article key={item.recordId ?? 'item-' + index} className="proposition-element">
+          <p>{target?.label ?? item.differenceCode + ' · ' + item.elementId + ' · ' + item.versionUserIds.join(' / ')}</p>
+          {!readOnly && <TargetSelect label="认定目标" candidates={candidates} chosen={target?.key ?? ''} disabled={busy}
+            onSelect={candidate => editItem(index, { ...item, ...targetOf(candidate),
+              sourceSubmissionId: item.method === 'ADOPT_ANNOTATOR' ? candidate.submissionId : undefined })} />}
+          <label>认定方式<select disabled={busy} value={item.method} onChange={event => {
+            const method = event.target.value as Item['method']
+            editItem(index, { ...item, method, sourceSubmissionId: method === 'ADOPT_ANNOTATOR' ? target?.submissionId : undefined })
+          }}>
+            <option value="REDRAW">自行重标</option>
+            <option value="ADOPT_ANNOTATOR" disabled={!target?.submissionId && item.method !== 'ADOPT_ANNOTATOR'}>认可所选版本标注员</option>
+          </select></label>
+          {item.method === 'ADOPT_ANNOTATOR' && <label>认可来源提交
+            <select disabled={busy} value={item.sourceSubmissionId ?? ''} onChange={event =>
+              editItem(index, { ...item, sourceSubmissionId: event.target.value })}>
+              <option value="">请选择真实来源</option>
+              {[...new Map(candidates.filter(candidate => candidate.submissionId
+                && matchingCandidate(item, [candidate], candidate.submissionId))
+                .map(candidate => [candidate.submissionId, candidate])).values()].map(candidate =>
+                <option key={candidate.submissionId} value={candidate.submissionId}>{candidate.sideUser} · {candidate.submissionId}</option>)}
+            </select>
+          </label>}
+          <label>指南条款（每行一条）<textarea disabled={busy} value={clausesText(item.guideClauses)}
+            onChange={event => editItem(index, { ...item, guideClauses: clausesArray(event.target.value) })} /></label>
+          <label>裁定理由<textarea disabled={busy} value={item.reason}
+            onChange={event => editItem(index, { ...item, reason: event.target.value })} /></label>
+          {!readOnly && <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => {
+            setItems(previous => previous.filter((_, i) => i !== index)); changed()
+          }}>移除此认定</button>}
+        </article>
+      })}
+      <h3>待承接疑难（{record.handoverOpenIssues.filter(issue => !issues.some(own => own.issueId === issue.issueId)).length}）</h3>
+      {record.handoverOpenIssues.filter(issue => !issues.some(own => own.issueId === issue.issueId)).map(issue =>
+        <article className="proposition-element" key={issue.issueId}>
+          <strong>{issue.title}</strong><p>{issue.description}</p>
+          <p className="muted">原裁定者 {issue.sourceAdjudicatorId} · 原问题 {issue.issueId} · {issue.differenceCode} / {issue.elementId}</p>
+          {!readOnly && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
+            setIssues(previous => [...previous, { ...issue }]); changed()
+          }}>承接此疑难</button>}
+        </article>)}
+      <h3>我的疑难（{issues.length}）</h3>
+      {issues.map((issue, index) => {
+        const target = matchingCandidate(issue, candidates)
+        return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element">
+          <p>{target?.label ?? issue.differenceCode + ' · ' + issue.elementId + ' · ' + issue.versionUserIds.join(' / ')}</p>
+          {!readOnly && <TargetSelect label="疑难定位" candidates={candidates} chosen={target?.key ?? ''} disabled={busy}
+            onSelect={candidate => editIssue(index, { ...issue, ...targetOf(candidate) })} />}
+          <label>标题<input disabled={busy} value={issue.title}
+            onChange={event => editIssue(index, { ...issue, title: event.target.value })} /></label>
+          <label>疑难说明<textarea disabled={busy} value={issue.description}
+            onChange={event => editIssue(index, { ...issue, description: event.target.value })} /></label>
+          <label>状态<select disabled={busy} value={issue.status} onChange={event =>
+            editIssue(index, { ...issue, status: event.target.value as Issue['status'] })}>
+            <option value="OPEN">未决</option><option value="RESOLVED">已解决</option>
+          </select></label>
+          {issue.status === 'RESOLVED' && <label>专家裁决或处理结论<textarea disabled={busy} value={issue.resolution ?? ''}
+            onChange={event => editIssue(index, { ...issue, resolution: event.target.value })} /></label>}
+          <label>指南条款（每行一条）<textarea disabled={busy} value={clausesText(issue.guideClauses)}
+            onChange={event => editIssue(index, { ...issue, guideClauses: clausesArray(event.target.value) })} /></label>
+          {!readOnly && !issue.issueId && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => {
+            setIssues(previous => previous.filter((_, i) => i !== index)); changed()
+          }}>移除尚未保存的疑难</button>}
+          {issue.issueId && <p className="muted">{issue.issueId} · 未决项需明确解决后才能冻结。</p>}
+        </article>
+      })}
+      {!readOnly && <>
+        {dirty && problems.length > 0 && <ul className="notice notice-warn">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>}
+        <button type="button" className="btn btn-primary" disabled={busy || !dirty || !!problems.length || recheckRequired}
+          onClick={() => void save()}>{saving ? '保存中…' : '保存认定和疑难'}</button>
+        <p role="status" className="muted">{saving ? '保存中…' : dirty ? '待保存（完整记录将自动保存）' :
+          record.savedAt ? '已保存 · ' + record.savedAt : '尚未保存认定记录'}</p>
+      </>}
+    </>}
+  </section>
+}
+
+function TargetSelect({ label, candidates, chosen, disabled, onSelect }: {
+  label: string; candidates: Candidate[]; chosen: string; disabled: boolean; onSelect: (candidate: Candidate) => void
+}) {
+  return <label>{label}<select value={chosen} disabled={disabled} onChange={event => {
+    const candidate = candidates.find(entry => entry.key === event.target.value && !entry.blocked)
+    if (candidate) onSelect(candidate)
+  }}>
+    <option value="">选择或复核实际差异</option>
+    {candidates.map(candidate => <option key={candidate.key} value={candidate.key} disabled={candidate.blocked}>
+      {candidate.label}{candidate.blocked ? '（须回避）' : ''}
+    </option>)}
+  </select></label>
+}
