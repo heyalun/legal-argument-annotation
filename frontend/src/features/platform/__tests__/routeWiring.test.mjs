@@ -56,6 +56,13 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.ok(cutHtml.includes('切分对齐（F3）'))
     assert.equal(cutHtml.includes('页面占位'), false)
 
+    globalThis.window.location.hash = '#/platform/works/w_demo_01/proposition'
+    const propositionHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(propositionHtml.includes('data-proposition-page="work"'))
+    assert.ok(propositionHtml.includes('data-work-id="w_demo_01"'))
+    assert.ok(propositionHtml.includes('命题标注'))
+    assert.equal(propositionHtml.includes('页面占位'), false)
+
     const { WORK_SECTIONS } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkDetailPage.tsx',
     )
@@ -63,7 +70,7 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.equal(sectionStatus.input, '已接入真实页面')
     assert.equal(sectionStatus.compare, '已接入真实页面')
     assert.equal(sectionStatus.export, '已接入真实页面')
-    assert.equal(sectionStatus.proposition, '占位页')
+    assert.equal(sectionStatus.proposition, '部分接入（只读查看）')
     assert.equal(sectionStatus.relation, '占位页')
     assert.equal(sectionStatus.graph, '占位页')
   } finally {
