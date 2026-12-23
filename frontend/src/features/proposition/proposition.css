@@ -1,0 +1,9 @@
+.proposition-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.proposition-original { width: 100%; min-height: 24rem; resize: vertical; line-height: 1.8; padding: .8rem; font: inherit; }
+.proposition-element { padding: .75rem 0; border-bottom: 1px solid #dce1e7; }
+.proposition-element:last-child { border-bottom: 0; }
+.proposition-element-header, .proposition-element-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.proposition-element label { display: grid; margin: .6rem 0; gap: .25rem; }
+.proposition-element input, .proposition-element select { min-width: 0; padding: .45rem; }
+.proposition-element-actions input { width: 10rem; }
+@media (max-width: 850px) { .proposition-editor { grid-template-columns: 1fr; } }
