@@ -47,27 +47,56 @@ test('平台只读接口：本人草稿过滤，冻结版本基准复验，切�
     const { loadWorkView } = await server.ssrLoadModule('/src/features/proposition/workView.ts')
     const { setActorId } = await server.ssrLoadModule('/src/api/client.ts')
     setActorId('alice')
-    const base = { workId: 'w', docId: 'doc', dRev: 'D', gRev: 'G', state: 'PENDING_ELEMENT_ANNOTATION' }
+    const base = { workId: 'w', taskId: 't', docId: 'doc', dRev: 'D', gRev: 'G', state: 'PENDING_ELEMENT_ANNOTATION' }
+    const source = { ...base, cRev: 'C', coordinateBasis: 'REASONING_LOCAL',
+      reasoningText: '事实𠮷成立。', cutUnits: [{ unitId: 'cu_1', start16: 0, end16: 4 },
+        { unitId: 'cu_2', start16: 4, end16: 7 }], enabledLabelCodes: ['SF'],
+      archived: false, permissions: { annotateProposition: true, adjudicateProposition: false,
+        annotateRelation: false, adjudicateRelation: false } }
     const calls = []
     let responses = []
     globalThis.fetch = async (url, init) => {
       calls.push([url, init.headers['X-Actor-Id']])
-      return new Response(JSON.stringify(responses.shift()), { headers: { 'Content-Type': 'application/json' } })
+      const response = responses.shift()
+      if (response?.error) return new Response(JSON.stringify(response), { status: 409, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify(response), { headers: { 'Content-Type': 'application/json' } })
     }
     const draft = { workId: 'w', ownerId: 'alice', kind: 'PROPOSITION', draftId: 'own' }
-    responses = [base, { workId: 'w', actorId: 'alice', drafts: [draft, { ...draft, ownerId: 'bob' },
+    responses = [base, source, { workId: 'w', actorId: 'alice', drafts: [draft, { ...draft, ownerId: 'bob' },
       { ...draft, kind: 'RELATION' }] }]
     const view = await loadWorkView('w', 'alice', () => true)
     assert.deepEqual(view.drafts, [draft])
-    assert.deepEqual(calls.map(c => c[1]), ['alice', 'alice'])
-    const frozen = { ...base, cRev: 'C', pRev: 'P', status: 'ACTIVE', coordinateBasis: 'REASONING_LOCAL', elements: [] }
-    responses = [{ ...base, activePRev: 'P' }, frozen]
+    assert.deepEqual(view.source, source)
+    assert.deepEqual(calls.map(c => c[1]), ['alice', 'alice', 'alice'])
+    const frozen = { ...base, cRev: 'C', pRev: 'P', status: 'ACTIVE', coordinateBasis: 'REASONING_LOCAL',
+      elements: [{ elementId: 'p1', displayNo: 1, typeCode: 'SF', start16: 0, end16: 4,
+        quoteHash: createHash('sha256').update('事实𠮷').digest('hex') }] }
+    responses = [{ ...base, activePRev: 'P' }, source, frozen]
     assert.deepEqual((await loadWorkView('w', 'alice', () => true)).frozen, frozen)
-    responses = [{ ...base, activePRev: 'P' }, { ...frozen, docId: 'other' }]
+    responses = [{ ...base, activePRev: 'P' }, source, { ...frozen, docId: 'other' }]
     await assert.rejects(loadWorkView('w', 'alice', () => true), /基准不一致/)
+    responses = [{ ...base, activePRev: 'P' }, { ...source, cRev: 'OTHER' }, frozen]
+    await assert.rejects(loadWorkView('w', 'alice', () => true), /基准不一致/)
+    responses = [{ ...base, activePRev: 'P' }, source, { ...frozen,
+      elements: [{ ...frozen.elements[0], quoteHash: 'wrong' }] }]
+    await assert.rejects(loadWorkView('w', 'alice', () => true), /哈希不一致/)
+    responses = [base, { ...source, cutUnits: [...source.cutUnits].reverse() }]
+    await assert.rejects(loadWorkView('w', 'alice', () => true), /顺序或原文区间/)
+    responses = [base, { ...source, taskId: 'other' }]
+    await assert.rejects(loadWorkView('w', 'alice', () => true), /基准不一致/)
+    responses = [base, { error: { code: 'STAGE_CLOSED', message: '未绑定' } },
+      { workId: 'w', actorId: 'alice', drafts: [draft] }]
+    assert.equal((await loadWorkView('w', 'alice', () => true)).source, null)
+    responses = [base, { error: { code: 'BASE_CHANGED', message: '版本不符' } }]
+    await assert.rejects(loadWorkView('w', 'alice', () => true), /版本不符/)
     calls.length = 0
     responses = [base]
     assert.equal(await loadWorkView('w', 'alice', () => false), null)
     assert.equal(calls.length, 1)
+    calls.length = 0
+    responses = [base, source]
+    let check = 0
+    assert.equal(await loadWorkView('w', 'alice', () => ++check < 2), null)
+    assert.equal(calls.length, 2)
   } finally { globalThis.fetch = originalFetch; await server.close() }
 })

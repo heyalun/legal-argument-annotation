@@ -111,12 +111,32 @@ export function submissionProblems(source: AnnotationSource, elements: Element[]
   return problems
 }
 
+async function quoteHash(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+export async function verifyFrozenQuotes(source: AnnotationSource, elements: Element[]): Promise<void> {
+  const labels = new Set(availableLabels(source).map((label) => label.code))
+  const ids = new Set<string>()
+  for (const [index, element] of elements.entries()) {
+    if (!element.elementId || ids.has(element.elementId) || !labels.has(element.typeCode)
+      || element.displayNo !== index + 1 || !validInterval(source.reasoningText, element)
+      || (index > 0 && element.start16 < elements[index - 1].start16)) {
+      throw new Error('冻结要素 ' + (index + 1) + ' 的标识、标签或原文区间无效')
+    }
+    ids.add(element.elementId)
+    const hash = await quoteHash(source.reasoningText.slice(element.start16, element.end16))
+    if (hash !== element.quoteHash) {
+      throw new Error('冻结要素 ' + element.elementId + ' 的原文引文哈希不一致')
+    }
+  }
+}
+
 export async function serializeDraft(source: AnnotationSource, elements: Element[]) {
   return { elements: await Promise.all(renumber(elements).map(async (element) => {
     if (!validInterval(source.reasoningText, element)) throw new Error('原文区间无效')
-    const bytes = new TextEncoder().encode(source.reasoningText.slice(element.start16, element.end16))
-    const hash = await crypto.subtle.digest('SHA-256', bytes)
-    const quoteHash = Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('')
-    return { ...element, quoteHash }
+    return { ...element, quoteHash: await quoteHash(source.reasoningText.slice(element.start16, element.end16)) }
   })) }
 }
