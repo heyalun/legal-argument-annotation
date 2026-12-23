@@ -198,6 +198,73 @@ class PlatformReasoningContextTest {
   }
 
   @Test
+  void sortsReversedCutUnitsAndKeepsFrozenConsistencyGuard() throws Exception {
+    work("w_order", "PENDING_ELEMENT_ANNOTATION");
+    bind(
+        "w_order",
+        "C-10",
+        "D-01",
+        "甲乙。丙丁。",
+        List.of(new TextInterval(4, 6), new TextInterval(0, 4)),
+        Set.of("SF"));
+    var before = store.snapshot();
+
+    MvcResult ordered = getReq(BASE + "w_order/reasoning-context", "pa1");
+    assertEquals(200, ordered.getResponse().getStatus(), raw(ordered));
+    JsonNode b = json(ordered);
+    assertEquals("cu_1", b.path("cutUnits").get(0).path("unitId").asText());
+    assertEquals(0, b.path("cutUnits").get(0).path("start16").asInt());
+    assertEquals(4, b.path("cutUnits").get(0).path("end16").asInt());
+    assertEquals("cu_2", b.path("cutUnits").get(1).path("unitId").asText());
+    assertEquals(4, b.path("cutUnits").get(1).path("start16").asInt());
+    assertEquals(6, b.path("cutUnits").get(1).path("end16").asInt());
+    assertEquals(before, store.snapshot(), "排序投影不得改写绑定且零副作用");
+
+    WorkItem frozenWork = work("w_frozen", "PENDING_RELATION_ANNOTATION");
+    frozenWork.activePRev = "P-03";
+    PropositionTestSupport.attach(store, frozenWork);
+    var beforeFrozen = store.snapshot();
+
+    MvcResult frozenOk = getReq(BASE + "w_frozen/reasoning-context", "ra");
+    assertEquals(200, frozenOk.getResponse().getStatus(), raw(frozenOk));
+    assertEquals("cRev_unified_auto", json(frozenOk).path("cRev").asText());
+    assertEquals(beforeFrozen, store.snapshot(), "冻结后读取理由上下文须零副作用");
+
+    PropositionBinding seeded = store.propositionBinding("w_frozen");
+    store.putPropositionBinding(
+        new PropositionBinding(
+            "w_frozen",
+            seeded.taskId,
+            seeded.docId,
+            seeded.dRev,
+            seeded.gRev,
+            "C-WRONG",
+            seeded.text,
+            seeded.cutUnits,
+            seeded.enabledLabelCodes));
+    var beforeWrong = store.snapshot();
+    MvcResult wrong = getReq(BASE + "w_frozen/reasoning-context", "ra");
+    assertEquals(409, wrong.getResponse().getStatus(), raw(wrong));
+    assertEquals("BASE_CHANGED", errorCode(wrong));
+    assertEquals(beforeWrong, store.snapshot(), "绑定 cRev 与 ACTIVE 冻结快照不一致被拒零副作用");
+
+    WorkItem missingWork = work("w_missing_frozen", "PENDING_RELATION_ANNOTATION");
+    missingWork.activePRev = "P-03";
+    bind(
+        "w_missing_frozen",
+        "C-11",
+        "D-01",
+        "原文",
+        List.of(new TextInterval(0, 2)),
+        Set.of("SF"));
+    var beforeMissing = store.snapshot();
+    MvcResult missing = getReq(BASE + "w_missing_frozen/reasoning-context", "ra");
+    assertEquals(409, missing.getResponse().getStatus(), raw(missing));
+    assertEquals("BASE_CHANGED", errorCode(missing));
+    assertEquals(beforeMissing, store.snapshot(), "缺 ACTIVE 冻结快照被拒零副作用");
+  }
+
+  @Test
   void reportsArchivedTaskAndRevokedRoleLosesReadAccess() throws Exception {
     work("w_arch", "PENDING_PROPOSITION_ADJUDICATION");
     store.task("t_ctx").archived = true;

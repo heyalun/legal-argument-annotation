@@ -393,10 +393,18 @@ public class PlatformReadController {
     PropositionBinding binding =
         PropositionSnapshotGuard.requireBinding(
             kernel, work, "读取理由绑定上下文", "完成统一切割版与命题工作区绑定后再读取");
+    if (work.activePRev != null) {
+      PropositionSnapshotGuard.requireActiveFrozen(work, binding);
+    }
     Task task = store.task(work.taskId);
     List<Map<String, Object>> cutUnits = new ArrayList<>();
     int ordinal = 1;
-    for (TextInterval interval : binding.cutUnits) {
+    for (TextInterval interval :
+        binding.cutUnits.stream()
+            .sorted(
+                java.util.Comparator.comparingInt(TextInterval::start16)
+                    .thenComparingInt(TextInterval::end16))
+            .toList()) {
       Map<String, Object> unit = new LinkedHashMap<>();
       unit.put("unitId", "cu_" + ordinal++);
       unit.put("start16", interval.start16());
