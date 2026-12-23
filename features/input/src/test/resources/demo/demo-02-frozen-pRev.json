@@ -60,7 +60,7 @@
       "displayNo": 3,
       "start16": 99,
       "end16": 112,
-      "typeCode": "SF",
+      "typeCode": "SM-C",
       "quoteHash": "9a5d7fd8f10b059f23134623a2077924a2eebb7768fa1156d3307097c7bea648",
       "flags": [],
       "sourceRefs": {
@@ -186,8 +186,9 @@
   "labelCounts": {
     "IS": 1,
     "GM-L": 3,
-    "SF": 2,
-    "SM": 4
+    "SF": 1,
+    "SM": 4,
+    "SM-C": 1
   },
   "unmatchedRate": 0.0,
   "schemaVersion": "1.0"
