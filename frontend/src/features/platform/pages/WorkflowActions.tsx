@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
+import { Link } from '../../../router'
 import { submitDraftAction, submitWorkflowAction } from '../workflowActions'
 import { ErrorNotice, JsonDetails } from '../ui'
 
@@ -260,6 +261,9 @@ export function WorkflowActions({
   }
 
   const disabled = busy !== null || !etag
+  const relationSubmitRedirect =
+    state === 'PENDING_RELATION_ANNOTATION' || state === 'PENDING_RELATION_ADJUDICATION'
+  const relationPagePath = `/platform/works/${encodeURIComponent(workId)}/relation`
 
   return (
     <section className="panel">
@@ -349,41 +353,66 @@ export function WorkflowActions({
 
         <details className="json-details">
           <summary>草稿提交与人工确认推进（submissions / advance-confirm）</summary>
-          <form className="form-grid" onSubmit={submitDraft}>
-            <label className="field field-wide">
-              <span>个人草稿 ID draftId</span>
-              <input
-                value={draftId}
-                onChange={(event) => setDraftId(event.target.value)}
-                placeholder="d_prop_1 / d_rel_1"
-                autoComplete="off"
-              />
-            </label>
-            <label className="checkbox field-wide">
-              <input
-                type="checkbox"
-                checked={noRelationConfirmed}
-                onChange={(event) => setNoRelationConfirmed(event.target.checked)}
-              />
-              <span>关系集为空时确认确实无关系（noRelationConfirmed，空关系草稿提交必填）</span>
-            </label>
-            <div className="form-actions field-wide">
-              <button type="submit" className="btn btn-primary" disabled={disabled}>
-                提交草稿
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={disabled}
-                onClick={confirmAdvance}
-              >
-                人工确认推进（T05 / T07）
-              </button>
-              <span className="hint">
-                推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
-              </span>
-            </div>
-          </form>
+          {relationSubmitRedirect ? (
+            <>
+              <p className="hint">
+                关系轮草稿提交已统一收口到关系标注页：关系标注员请在页内完成预览刷新、人工核查与提交；
+                旧表单不再提供绕开 graphRevision 核查的提交路径。关系裁定员保留下方裁定与定稿命令。
+              </p>
+              <div className="form-actions field-wide">
+                <Link to={relationPagePath} className="btn btn-primary">
+                  前往关系标注页
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={disabled}
+                  onClick={confirmAdvance}
+                >
+                  人工确认推进（T05 / T07）
+                </button>
+                <span className="hint">
+                  推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
+                </span>
+              </div>
+            </>
+          ) : (
+            <form className="form-grid" onSubmit={submitDraft}>
+              <label className="field field-wide">
+                <span>个人草稿 ID draftId</span>
+                <input
+                  value={draftId}
+                  onChange={(event) => setDraftId(event.target.value)}
+                  placeholder="d_prop_1 / d_rel_1"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="checkbox field-wide">
+                <input
+                  type="checkbox"
+                  checked={noRelationConfirmed}
+                  onChange={(event) => setNoRelationConfirmed(event.target.checked)}
+                />
+                <span>关系集为空时确认确实无关系（noRelationConfirmed，空关系草稿提交必填）</span>
+              </label>
+              <div className="form-actions field-wide">
+                <button type="submit" className="btn btn-primary" disabled={disabled}>
+                  提交草稿
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={disabled}
+                  onClick={confirmAdvance}
+                >
+                  人工确认推进（T05 / T07）
+                </button>
+                <span className="hint">
+                  推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
+                </span>
+              </div>
+            </form>
+          )}
         </details>
 
         <details className="json-details">
