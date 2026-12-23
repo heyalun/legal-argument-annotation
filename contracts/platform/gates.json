@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.21",
+  "contractVersion": "v1.22",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "sources": [
     "SRS v4.0 FR-F14-05",
     "SRS v4.0 FR-F14-06",
@@ -77,7 +77,7 @@
       "errorCode": "INVALID_OPERAND | VALIDATION_FAILED | FORMAT_UNSUPPORTED | FILE_TOO_LARGE"
     }
   ],
-  "decisionOrderNote": "任一步失败即拒绝，不继续后续步骤（fail closed）；唯一例外是步骤 3 命中同键同摘要的成功回执时直接返回原回执，不再执行后续校验。顺序依据设计 §6.7.2：先确认读取目标回执的资格（步骤 2）→ 查既有成功回执（步骤 3）→ 没有回执的命令才校验当前写权限（步骤 4）、门禁（步骤 5）、版本（步骤 6）与合法性（步骤 7）。FR-F14-10 规定门禁优先于角色权限：即使角色具备写权限，状态不满足时功能仍不可用；本顺序的 4→5 表示先鉴权、再门禁，但两者任一不满足都拒绝。本顺序为契约约定，四域签收。v1.1（2026-12-19）按丙签收意见调整：IDEMPOTENCY 由步骤 6 前移至步骤 3（可见性之后、写权限与门禁之前），原步骤 2 拆为 VISIBILITY 与 WRITE_SCOPE。",
+  "decisionOrderNote": "任一步失败即拒绝，不继续后续步骤（fail closed）；唯一例外是步骤 3 命中同键同摘要的成功回执时直接返回原回执，不再执行后续校验。顺序依据设计 §6.7.2：先确认读取目标回执的资格（步骤 2）→ 查既有成功回执（步骤 3）→ 没有回执的命令才校验当前写权限（步骤 4）、门禁（步骤 5）、版本（步骤 6）与合法性（步骤 7）。FR-F14-10 规定门禁优先于角色权限：即使角色具备写权限，状态不满足时功能仍不可用；本顺序的 4→5 表示先鉴权、再门禁，但两者任一不满足都拒绝。本顺序为契约约定，四域签收。v1.1（2026-12-19）按丙签收意见调整：IDEMPOTENCY 由步骤 6 前移至步骤 3（可见性之后、写权限与门禁之前），原步骤 2 拆为 VISIBILITY 与 WRITE_SCOPE。 v1.22：新增关系草稿命令（POST /works/{w}/drafts、GET /works/{w}/drafts、GET /works/{w}/frozen-propositions、POST .../graph-refresh、POST .../graph-review、DELETE .../relations/{rel}）与提交前置复验同样遵循本 7 步顺序；其中 graphDirty/未核查等前置条件在门禁/版本步骤之后以 409 STAGE_CLOSED 拒绝且零写入，陈旧 graphRevision 按版本冲突 412 REV_CONFLICT。",
   "gates": [
     {
       "id": "G1",

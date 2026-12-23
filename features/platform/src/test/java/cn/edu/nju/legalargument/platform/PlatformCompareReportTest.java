@@ -212,7 +212,21 @@ class PlatformCompareReportTest {
     d.content = "seed";
     d.boundPRev = pRev;
     d.relations.addAll(relations);
+    PropositionTestSupport.markGraphReviewed(d);
     store.putDraft(d);
+  }
+
+  private void sealRelationSubmissions(String workId, String... draftIds) {
+    WorkItem work = store.work(workId);
+    for (String draftId : draftIds) {
+      Draft draft = store.draft(draftId);
+      draft.submitted = true;
+      work.relationSubmissionDrafts.add(draftId);
+      work.relationSubmissionHistory.add(draftId);
+      work.relationSubmitters.add(draft.ownerId);
+    }
+    work.state = "PENDING_RELATION_ADJUDICATION";
+    work.submittedRelation = work.relationSubmitters.size();
   }
 
   private MvcResult submit(String workId, String actor, String key, String draftId) throws Exception {
@@ -221,7 +235,7 @@ class PlatformCompareReportTest {
         actor,
         key,
         store.draft(draftId).etag(),
-        "{\"draftId\":\"" + draftId + "\"}");
+        PropositionTestSupport.submissionBody(store.draft(draftId)));
   }
 
   private MvcResult freeze(String workId, String actor, String key) throws Exception {
@@ -808,13 +822,9 @@ class PlatformCompareReportTest {
             "R-01", "S", pRev, good.operands, "S(p1, p2", List.of(), null, null, 1);
     relationDraft("d_rel_" + workId + "_r1", workId, "r1", pRev, List.of(broken));
     relationDraft("d_rel_" + workId + "_r2", workId, "r2", pRev, List.of(broken));
-    assertEquals(
-        200,
-        submit(workId, "r1", "k-rel-bad-sr1", "d_rel_" + workId + "_r1").getResponse().getStatus());
-    MvcResult second =
-        submit(workId, "r2", "k-rel-bad-sr2", "d_rel_" + workId + "_r2");
-    assertEquals(200, second.getResponse().getStatus(), raw(second));
-    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+    // v1.22：不可解析关系在提交阶段即被 UC18 前置校验拒绝，此处直接封存为已提交以测试报告端兜底。
+    sealRelationSubmissions(
+        workId, "d_rel_" + workId + "_r1", "d_rel_" + workId + "_r2");
 
     String url = "/api/v1/annotation/works/" + workId + "/relation-compare-reports";
     var before = store.snapshot();

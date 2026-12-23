@@ -320,6 +320,14 @@ public class PlatformStore {
                     + "|"
                     + d.graphDirty
                     + "|"
+                    + d.graphRefreshedRevision
+                    + "|"
+                    + d.graphReviewedRevision
+                    + "|"
+                    + d.graphReviewedBy
+                    + "|"
+                    + d.graphReviewedAt
+                    + "|"
                     + d.relations.stream().map(StoredRelation::signature).toList()));
     Map<String, String> bindingSig = new TreeMap<>();
     propositionBindings.forEach((id, b) -> bindingSig.put(id, b.signature()));

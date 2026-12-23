@@ -179,6 +179,9 @@ class PlatformPersonnelFlowTest {
     if (pRev != null) {
       d.boundPRev = pRev;
     }
+    if ("RELATION".equals(kind)) {
+      PropositionTestSupport.markGraphReviewed(d);
+    }
     store.putDraft(d);
   }
 
@@ -189,7 +192,7 @@ class PlatformPersonnelFlowTest {
         actor,
         key,
         store.draft(draftId).etag(),
-        "{\"draftId\":\"" + draftId + "\"}");
+        PropositionTestSupport.submissionBody(store.draft(draftId)));
   }
 
   /** 发布后推进到待要素标注（切割校验通过），并为两轮准备草稿提交路径。 */

@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.core.TextInterval;
+import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -28,6 +29,26 @@ final class PropositionTestSupport {
   static final List<String> GUIDE_CLAUSES = List.of("指南 §4.2");
 
   private PropositionTestSupport() {}
+
+  /** 测试夹具：模拟关系草稿已在当前 graphRevision 完成图示刷新与人工核查（新流程用 API 覆盖）。 */
+  static void markGraphReviewed(Draft draft) {
+    draft.graphRefreshedRevision = draft.graphRevision;
+    draft.graphReviewedRevision = draft.graphRevision;
+    draft.graphReviewedBy = draft.ownerId;
+    draft.graphReviewedAt = "2026-12-22T00:00:00Z";
+  }
+
+  /** 测试夹具：提交请求体；关系草稿附带当前 graphRevision 与空关系显式确认。 */
+  static String submissionBody(Draft draft) {
+    if ("RELATION".equals(draft.kind)) {
+      return "{\"draftId\":\""
+          + draft.id
+          + "\",\"graphRevision\":"
+          + draft.graphRevision
+          + ",\"noRelationConfirmed\":true}";
+    }
+    return "{\"draftId\":\"" + draft.id + "\"}";
+  }
 
   static PropositionBinding attach(PlatformStore store, WorkItem work) {
     String taskId = work.taskId == null ? "t_2026_001" : work.taskId;

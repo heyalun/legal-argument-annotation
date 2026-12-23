@@ -48,28 +48,62 @@ public final class GraphBridge {
     return body;
   }
 
+  /**
+   * 关系草稿预览图示（v1.22，issue #66 / UC06 步骤 4）：以当前 ACTIVE 冻结命题快照 + 指定本人草稿的
+   * relations[] 装配预览投影（meta.preview=true，不要求定稿）。派生只读，不写状态或审计。
+   */
+  public static Map<String, Object> previewGraph(
+      PlatformKernel kernel, PlatformStore store, WorkItem work, Draft draft) {
+    RenderInputProjection.Snapshot snapshot = snapshot(kernel, store, work, draft.relations, false);
+    RenderInputProjection.Result projected = RenderInputProjection.project(snapshot);
+    if (projected instanceof RenderInputProjection.Rejected rejected) {
+      throw rejected(rejected.issues());
+    }
+    RenderInput input = ((RenderInputProjection.Projected) projected).input();
+    ArgumentGraphLayout.LayoutResult layout =
+        ArgumentGraphLayout.layout(
+            input, new ArgumentGraphLayout.LayoutConfig(VIEWPORT_WIDTH, VIEWPORT_HEIGHT));
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("preview", true);
+    body.put("renderInput", input);
+    body.put("layout", layout);
+    return body;
+  }
+
   /** 由当前 ACTIVE 冻结命题快照、案号与权威关系定稿草稿装配图示投影输入。 */
   public static RenderInputProjection.Snapshot snapshot(
       PlatformKernel kernel, PlatformStore store, WorkItem work) {
+    List<Draft> drafts = kernel.authoritativeRelationDrafts(work);
+    if (drafts.size() > 1) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "draft",
+                  work.id,
+                  "存在多份权威关系定稿草稿，无法确定图示关系集",
+                  "唯一一份")),
+          "存在多份关系定稿草稿，暂无法生成图示");
+    }
+    List<StoredRelation> relations = drafts.isEmpty() ? List.of() : drafts.get(0).relations;
+    boolean finalized = "FINALIZED".equals(work.state) && work.rRev != null && work.finalId != null;
+    return snapshot(kernel, store, work, relations, finalized);
+  }
+
+  private static RenderInputProjection.Snapshot snapshot(
+      PlatformKernel kernel,
+      PlatformStore store,
+      WorkItem work,
+      List<StoredRelation> relations,
+      boolean finalized) {
     if (work.activePRev == null) {
       throw baseChanged(work, "缺少当前活跃 pRev，无法生成图示");
     }
-    PropositionBinding binding = kernel.propositionBinding(work.id);
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "生成图示", "完成上游命题工作区绑定后再生成图示");
     PropositionWorkspace.FrozenVersion frozen =
-        binding == null
-            ? null
-            : binding.versions.stream()
-                .filter(
-                    v ->
-                        work.activePRev.equals(v.pRev())
-                            && "ACTIVE".equals(v.status())
-                            && Objects.equals(work.dRev, v.dRev())
-                            && Objects.equals(work.gRev, v.gRev()))
-                .findFirst()
-                .orElse(null);
-    if (frozen == null) {
-      throw baseChanged(work, "当前活跃 pRev 缺少 ACTIVE 冻结命题快照或版本不一致");
-    }
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
     Task task = store.task(work.taskId);
     String caseNo = "";
     if (task != null) {
@@ -93,26 +127,12 @@ public final class GraphBridge {
           new RenderInputProjection.Element(
               e.elementId(), scope, e.typeCode(), e.displayNo(), ++sourceOrder));
     }
-    List<Draft> drafts = kernel.authoritativeRelationDrafts(work);
-    if (drafts.size() > 1) {
-      throw new ApiException(
-          "STAGE_CLOSED",
-          List.of(
-              new ErrorResponse.Detail(
-                  "draft",
-                  work.id,
-                  "存在多份权威关系定稿草稿，无法确定图示关系集",
-                  "唯一一份")),
-          "存在多份关系定稿草稿，暂无法生成图示");
-    }
-    List<StoredRelation> relations = drafts.isEmpty() ? List.of() : drafts.get(0).relations;
     List<RenderInputProjection.RelationEntry> entries = new ArrayList<>();
     for (RelationFinalizeCheck.Entry entry :
         RelationBridge.entries(relations, work.docId, work.activePRev)) {
       entries.add(
           new RenderInputProjection.RelationEntry(entry.relation(), entry.savedExpression()));
     }
-    boolean finalized = "FINALIZED".equals(work.state) && work.rRev != null && work.finalId != null;
     String generatedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
     return new RenderInputProjection.Snapshot(
         work.id,

@@ -65,15 +65,31 @@ class PlatformSubmissionFlowTest {
     return work;
   }
 
+  private static void markGraphReviewed(Draft draft) {
+    draft.graphRefreshedRevision = draft.graphRevision;
+    draft.graphReviewedRevision = draft.graphRevision;
+    draft.graphReviewedBy = draft.ownerId;
+    draft.graphReviewedAt = "2026-12-22T00:00:00Z";
+  }
+
   private MvcResult submit(String workId, String actor, String key, String draftId)
       throws Exception {
+    Draft draft = store.draft(draftId);
+    String body =
+        "RELATION".equals(draft.kind)
+            ? "{\"draftId\":\""
+                + draftId
+                + "\",\"graphRevision\":"
+                + draft.graphRevision
+                + ",\"noRelationConfirmed\":true}"
+            : "{\"draftId\":\"" + draftId + "\"}";
     return mvc.perform(
             post("/api/v1/annotation/works/" + workId + "/submissions")
                 .header("X-Actor-Id", actor)
                 .header("Idempotency-Key", key)
-                .header("If-Match", store.draft(draftId).etag())
+                .header("If-Match", draft.etag())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"draftId\":\"" + draftId + "\"}"))
+                .content(body))
         .andExpect(status().isOk())
         .andReturn();
   }
@@ -172,10 +188,13 @@ class PlatformSubmissionFlowTest {
     work.assigned("RELATION_ANNOTATOR").add("u_r2");
     work.assigned("RELATION_ADJUDICATOR").add("u_ra");
     store.putWork(work);
+    PropositionTestSupport.attach(store, work);
     Draft r1 = new Draft("d_r1", "w_rel", "u_r1", "RELATION", "ANNOTATE_RELATION");
     r1.boundPRev = "P-03";
+    markGraphReviewed(r1);
     Draft r2 = new Draft("d_r2", "w_rel", "u_r2", "RELATION", "ANNOTATE_RELATION");
     r2.boundPRev = "P-03";
+    markGraphReviewed(r2);
     store.putDraft(r1);
     store.putDraft(r2);
 
@@ -280,6 +299,7 @@ class PlatformSubmissionFlowTest {
     work.pRevHistory.add("P-03");
     work.pRevHistory.add("P-04");
     store.putWork(work);
+    PropositionTestSupport.attach(store, work);
     Draft old1 = new Draft("d_r1_old", "w_rebind", "u_r1", "RELATION", "ANNOTATE_RELATION");
     old1.boundPRev = "P-03";
     Draft old2 = new Draft("d_r2_old", "w_rebind", "u_r2", "RELATION", "ANNOTATE_RELATION");
@@ -344,8 +364,10 @@ class PlatformSubmissionFlowTest {
     // ④ 新 pRev 上新建/迁移草稿（绑定 P-04）正常提交；第二位有效标注员提交后才走 T07
     Draft new1 = new Draft("d_r1_new", "w_rebind", "u_r1", "RELATION", "ANNOTATE_RELATION");
     new1.boundPRev = "P-04";
+    markGraphReviewed(new1);
     Draft new2 = new Draft("d_r2_new", "w_rebind", "u_r2", "RELATION", "ANNOTATE_RELATION");
     new2.boundPRev = "P-04";
+    markGraphReviewed(new2);
     store.putDraft(new1);
     store.putDraft(new2);
 
@@ -357,7 +379,7 @@ class PlatformSubmissionFlowTest {
                         .header("Idempotency-Key", "new-1")
                         .header("If-Match", new1.etag())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"draftId\":\"d_r1_new\",\"basePRev\":\"P-04\"}"))
+                        .content("{\"draftId\":\"d_r1_new\",\"basePRev\":\"P-04\",\"graphRevision\":0,\"noRelationConfirmed\":true}"))
                 .andExpect(status().isOk())
                 .andReturn());
     assertEquals("PENDING_RELATION_ANNOTATION", first.path("state").asText(), "仅 1/2 不得提前推进");

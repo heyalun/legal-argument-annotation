@@ -4,6 +4,7 @@ import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
 import cn.edu.nju.legalargument.platform.kernel.ExportJob;
+import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -11,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -52,6 +54,7 @@ class PlatformExportVolumeResumeTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private PlatformStore store;
+  @Autowired private PlatformKernel kernel;
   @Autowired private ObjectMapper mapper;
 
   @BeforeEach
@@ -175,6 +178,9 @@ class PlatformExportVolumeResumeTest {
     if (pRev != null) {
       d.boundPRev = pRev;
     }
+    if ("RELATION".equals(kind)) {
+      PropositionTestSupport.markGraphReviewed(d);
+    }
     store.putDraft(d);
   }
 
@@ -184,7 +190,7 @@ class PlatformExportVolumeResumeTest {
         actor,
         key,
         store.draft(draftId).etag(),
-        "{\"draftId\":\"" + draftId + "\"}");
+        PropositionTestSupport.submissionBody(store.draft(draftId)));
   }
 
   private String relationDigest(String workId, String actor) throws Exception {
@@ -494,63 +500,39 @@ class PlatformExportVolumeResumeTest {
   @Test
   void volumeBoundaryAcceptsExactlyLimitAndSplitsOneByteOver() throws Exception {
     String workId = finalizedTask("exp-boundary", 2);
-    System.setProperty(BUDGET_PROP, String.valueOf(ExportBridge.DEFAULT_VOLUME_MAX_BYTES));
-    MvcResult baseline = exportWholeTask(workId, "exp-boundary-base");
-    assertEquals(200, baseline.getResponse().getStatus(), raw(baseline));
-    JsonNode baseJob = json(baseline);
-    assertEquals(1, baseJob.path("volumeCount").asInt(), "默认预算下两份文书应合为单卷");
-    assertEquals("1", baseJob.path("files").get(0).path("part").asText());
-    assertTrue(baseJob.path("files").get(0).path("filename").asText().endsWith("_TASK.zip"));
-    int exactSize = baseJob.path("files").get(0).path("sizeBytes").asInt();
+    Actor creator = store.findActor("creator").orElseThrow();
+    WorkItem work = store.work(workId);
+    JsonNode payload =
+        mapper.readTree(
+            "{\"workId\":\""
+                + workId
+                + "\",\"format\":\"JSON\",\"contentItem\":\"RELATION_DATA\",\"range\":\"WHOLE_TASK\"}");
+    // 固定导出时间戳，避免 ZIP 内 manifest.json 的时间文本抖动影响精确字节边界
+    Instant fixedTime = Instant.parse("2026-12-23T00:00:00Z");
+    ExportJob baseline =
+        ExportBridge.create(
+            kernel, store, creator, work, payload, ExportBridge.DEFAULT_VOLUME_MAX_BYTES, fixedTime);
+    assertEquals(1, baseline.files.size(), "默认预算下两份文书应合为单卷");
+    assertTrue(baseline.files.get(0).filename().endsWith("_TASK.zip"));
+    int exactSize = baseline.files.get(0).content().length;
 
-    // 恰好等于上限：不拆卷。ZIP 经 deflate 压缩，导出时间变化可能使总字节 ±1 抖动，
-    // 因此以「预算值 == 实际单卷字节数」自适应逼近并验证。
-    int guess = exactSize;
-    JsonNode exactJob = null;
-    for (int attempt = 0; attempt < 30 && exactJob == null; attempt++) {
-      System.setProperty(BUDGET_PROP, String.valueOf(guess));
-      MvcResult exact = exportWholeTask(workId, "exp-boundary-exact-" + attempt);
-      assertEquals(200, exact.getResponse().getStatus(), raw(exact));
-      JsonNode candidate = json(exact);
-      if (candidate.path("volumeCount").asInt() == 1) {
-        int actual = candidate.path("files").get(0).path("sizeBytes").asInt();
-        if (actual == guess) {
-          exactJob = candidate;
-        } else {
-          guess = actual;
-        }
-      } else {
-        guess += 4;
-      }
-    }
-    assertNotNull(exactJob, "应验证恰好达到上限不分卷");
-    int singleSize = exactJob.path("files").get(0).path("sizeBytes").asInt();
-    assertEquals(System.getProperty(BUDGET_PROP), String.valueOf(singleSize));
+    // 预算恰好等于整卷实际字节：不拆卷
+    ExportJob exact =
+        ExportBridge.create(kernel, store, creator, work, payload, exactSize, fixedTime);
+    assertEquals(1, exact.files.size(), "恰好达到上限不得分卷");
+    assertEquals(exactSize, exact.files.get(0).content().length);
 
-    // 比当前整卷少 1 字节：必须按文书拆成两卷，且每卷均不超过预算
-    JsonNode splitJob = null;
-    int budget = singleSize - 1;
-    for (int attempt = 0; attempt < 30 && splitJob == null; attempt++) {
-      System.setProperty(BUDGET_PROP, String.valueOf(budget));
-      MvcResult split = exportWholeTask(workId, "exp-boundary-split-" + attempt);
-      assertEquals(200, split.getResponse().getStatus(), raw(split));
-      JsonNode candidate = json(split);
-      if (candidate.path("volumeCount").asInt() == 2) {
-        splitJob = candidate;
-      } else {
-        budget = candidate.path("files").get(0).path("sizeBytes").asInt() - 1;
-      }
-    }
-    assertNotNull(splitJob, "超过上限 1 字节须按文书分卷");
-    int splitBudget = Integer.parseInt(System.getProperty(BUDGET_PROP));
+    // 比整卷少 1 字节：必须按文书拆成两卷，且每卷均不超过预算
+    ExportJob split =
+        ExportBridge.create(kernel, store, creator, work, payload, exactSize - 1L, fixedTime);
+    assertEquals(2, split.files.size(), "超过上限 1 字节须按文书分卷");
     for (int i = 0; i < 2; i++) {
-      JsonNode part = splitJob.path("files").get(i);
-      assertTrue(part.path("filename").asText().endsWith("_vol-" + (i + 1) + ".zip"));
+      ExportJob.FilePart part = split.files.get(i);
+      assertTrue(part.filename().endsWith("_vol-" + (i + 1) + ".zip"));
       assertTrue(
-          part.path("sizeBytes").asInt() <= splitBudget,
-          "每卷实际字节须不超过预算：" + part.path("sizeBytes").asInt());
-      JsonNode manifest = readVolume(splitJob.path("jobId").asText(), part).manifest();
-      assertEquals(1, manifest.path("files").size(), "两卷各归属一份文书");
+          part.content().length <= exactSize - 1,
+          "每卷实际字节须不超过预算：" + part.content().length);
+      assertEquals(1, split.volumeSpecs.get(i).workIds().size(), "两卷各归属一份文书");
     }
   }
 

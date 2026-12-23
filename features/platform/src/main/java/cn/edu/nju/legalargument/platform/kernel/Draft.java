@@ -31,8 +31,23 @@ public class Draft {
   /** 附图修订号（P-01）：每次成功新增关系在同一事务 +1，供客户端按 graphRevision 请求图示。 */
   public long graphRevision;
 
-  /** 图示待刷新标记（P-01）：新增关系成功后置 true。 */
+  /** 图示待刷新标记（P-01）：新增关系成功后置 true；新开通关系草稿初始即为待刷新。 */
   public boolean graphDirty;
+
+  /**
+   * 已成功刷新预览图示的修订号（v1.22，UC06/UC18）：仅 graph-refresh 成功后记录为当时 graphRevision，
+   * 作为「当前修订已真实刷新」的证据；新增/删除关系或刷新前为空，不得以 graphDirty=false 代替。
+   */
+  public Long graphRefreshedRevision;
+
+  /**
+   * 图示人工核查状态（v1.22，UC06/UC18）：记录已核查的图示修订号、核查人与时间。
+   * 任何关系结构修改（新增/删除）或重新刷新图示都会清空核查状态，使旧核查失效。
+   */
+  public Long graphReviewedRevision;
+
+  public String graphReviewedBy;
+  public String graphReviewedAt;
 
   public Draft(String id, String workId, String ownerId, String kind, String operation) {
     this.id = id;

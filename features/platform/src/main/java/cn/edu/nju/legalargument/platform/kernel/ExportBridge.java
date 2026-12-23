@@ -100,6 +100,17 @@ public final class ExportBridge {
       WorkItem work,
       JsonNode payload,
       long volumeMaxBytes) {
+    return create(kernel, store, actor, work, payload, volumeMaxBytes, Instant.now());
+  }
+
+  public static ExportJob create(
+      PlatformKernel kernel,
+      PlatformStore store,
+      Actor actor,
+      WorkItem work,
+      JsonNode payload,
+      long volumeMaxBytes,
+      Instant exportedAtInstant) {
     long budget = volumeMaxBytes <= 0 ? DEFAULT_VOLUME_MAX_BYTES : volumeMaxBytes;
     if (payload != null && !payload.isObject()) {
       throw new ApiException(
@@ -210,11 +221,12 @@ public final class ExportBridge {
           targets,
           skipped,
           message,
-          budget);
+          budget,
+          exportedAtInstant);
     }
 
     requireVersions(work, gRev, pRev, rRev, finalId);
-    String exportedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+    String exportedAt = exportedAtInstant.truncatedTo(ChronoUnit.MILLIS).toString();
     Rendered rendered =
         renderOne(kernel, store, work, format, contentItem, exportedAt, range);
     ExportJob job =
@@ -253,8 +265,9 @@ public final class ExportBridge {
       List<WorkItem> targets,
       Set<String> skipped,
       String message,
-      long volumeMaxBytes) {
-    String exportedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+      long volumeMaxBytes,
+      Instant exportedAtInstant) {
+    String exportedAt = exportedAtInstant.truncatedTo(ChronoUnit.MILLIS).toString();
     List<Rendered> rendered = new ArrayList<>();
     for (WorkItem target : targets) {
       rendered.add(renderOne(kernel, store, target, format, contentItem, exportedAt, range));
@@ -662,7 +675,6 @@ public final class ExportBridge {
       String contentItem,
       String exportedAt,
       String range) {
-    RenderInputProjection.Snapshot snapshot = GraphBridge.snapshot(kernel, store, work);
     PropositionBinding binding = kernel.propositionBinding(work.id);
     PropositionWorkspace.FrozenVersion frozen = activeFrozen(binding, work);
     if (frozen == null) {
@@ -679,6 +691,8 @@ public final class ExportBridge {
             .thenComparing(PropositionElement::elementId));
     checkEx01(work, elements);
     validateSourceAndQuotes(work, binding, frozen, elements);
+    // EX-A5 先于图示装配：绑定来源异常按导出契约报 422，不改变既有错误分量
+    RenderInputProjection.Snapshot snapshot = GraphBridge.snapshot(kernel, store, work);
     String sourceText = binding.text == null ? "" : binding.text;
     FinalSnapshot finalSnapshot = store.finalSnapshot(work.finalId);
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
-import { submitWorkflowAction } from '../workflowActions'
+import { submitDraftAction, submitWorkflowAction } from '../workflowActions'
 import { ErrorNotice, JsonDetails } from '../ui'
 
 type WorkflowActionsProps = {
@@ -52,6 +52,7 @@ export function WorkflowActions({
   const [assignmentReason, setAssignmentReason] = useState('')
 
   const [draftId, setDraftId] = useState('')
+  const [noRelationConfirmed, setNoRelationConfirmed] = useState(false)
 
   const [freezeConfirm, setFreezeConfirm] = useState(false)
   const [freezeDigest, setFreezeDigest] = useState(submissionDigest ?? '')
@@ -144,13 +145,37 @@ export function WorkflowActions({
     void act('人员分配', 'assignments', body)
   }
 
-  const submitDraft = (event: FormEvent) => {
+  const submitDraft = async (event: FormEvent) => {
     event.preventDefault()
     if (!draftId.trim()) {
       failLocal('提交草稿', '请填写 draftId')
       return
     }
-    void act('提交草稿', 'submissions', { draftId: draftId.trim() })
+    const requestActor = actorId
+    setBusy('提交草稿')
+    setActionError(null)
+    setActionResult(null)
+    try {
+      const outcome = await submitDraftAction({
+        workId,
+        draftId: draftId.trim(),
+        requestActor,
+        body: noRelationConfirmed ? { noRelationConfirmed: true } : undefined,
+      })
+      if (outcome.kind === 'stale') {
+        return
+      }
+      if (outcome.kind === 'error') {
+        setActionError({ label: '提交草稿', error: outcome.error })
+        return
+      }
+      setActionResult({ label: '提交草稿', data: outcome.data })
+      onChanged()
+    } finally {
+      if (requestActor === getActorId()) {
+        setBusy(null)
+      }
+    }
   }
 
   const confirmAdvance = () => {
@@ -333,6 +358,14 @@ export function WorkflowActions({
                 placeholder="d_prop_1 / d_rel_1"
                 autoComplete="off"
               />
+            </label>
+            <label className="checkbox field-wide">
+              <input
+                type="checkbox"
+                checked={noRelationConfirmed}
+                onChange={(event) => setNoRelationConfirmed(event.target.checked)}
+              />
+              <span>关系集为空时确认确实无关系（noRelationConfirmed，空关系草稿提交必填）</span>
             </label>
             <div className="form-actions field-wide">
               <button type="submit" className="btn btn-primary" disabled={disabled}>

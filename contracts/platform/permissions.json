@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.21",
+  "contractVersion": "v1.22",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "sources": [
     "SRS v4.0 FR-F14-03",
     "SRS v4.0 FR-F14-04",
@@ -379,6 +379,10 @@
         "V-05",
         "issue #24"
       ]
+    },
+    {
+      "id": "V-09",
+      "text": "关系编辑器个人草稿与冻结命题可见性（v1.22，issue #66）：GET /works/{w}/drafts 仅返回当前认证主体本人的草稿，POST /works/{w}/drafts 仅开通/复用本人草稿，同轮其他标注员（含裁定者）不可见、不泄露存在性；GET /works/{w}/frozen-propositions 须先通过工作项可见性与 VIEW_GRAPH 权限，只返回当前活跃 pRev 的 ACTIVE 冻结命题快照元素（只读、不提供写入）；关系草稿的刷新预览、核查、删除关系均要求草稿所有者本人 + 对应草稿写操作（ANNOTATE_RELATION / ADJUDICATE_RELATION）写权限，兼任不扩权。"
     }
   ],
   "teaching": {
