@@ -2,38 +2,53 @@ import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { PageHeader } from '../ui'
 
-const FLOW_STEPS = [
+type FlowStatus = 'ready' | 'partial' | 'pending'
+
+const FLOW_STATUS: Record<FlowStatus, { label: string; className: string }> = {
+  ready: { label: '已接入真实页面', className: 'badge badge-ok' },
+  partial: { label: '部分接入', className: 'badge badge-warn' },
+  pending: { label: '域页面待实现', className: 'badge badge-muted' },
+}
+
+const FLOW_STEPS: {
+  step: string
+  title: string
+  owner: string
+  to: string
+  description: string
+  status: FlowStatus
+}[] = [
   {
     step: '01',
     title: '任务配置与发布',
     owner: '平台（甲）',
     to: '/platform/tasks',
     description: '创建任务草稿、绑定指南版本与文书、分配两轮人员并发布任务。',
-    ready: true,
+    status: 'ready',
   },
   {
     step: '02',
     title: '输入准备与切分',
     owner: '输入域（乙）',
     to: '/platform/input',
-    description: '导入指南与裁判文书，完成切割、校验、对齐与统一切割版。',
-    ready: false,
+    description: '指南/文书导入与切分对齐页面已接入路由；输入域 HTTP 导入与切分路由待乙接入。',
+    status: 'partial',
   },
   {
     step: '03',
     title: '命题标注与冻结',
     owner: '命题域（丙）',
     to: '/platform/tasks',
-    description: '进入工作项后打开命题标注、比对裁定与冻结页面（待丙实现页面）。',
-    ready: false,
+    description: '进入工作项后打开命题标注页面（占位，待丙实现页面）。',
+    status: 'pending',
   },
   {
     step: '04',
     title: '命题比对报告',
     owner: '命题域（丙）/ 平台（甲）',
     to: '/platform/tasks',
-    description: '基于工作项读取两两差异报告并保存不可变比对报告。',
-    ready: false,
+    description: '基于工作项读取两两差异报告并保存不可变比对报告（比对裁定页面已接入）。',
+    status: 'ready',
   },
   {
     step: '05',
@@ -41,15 +56,15 @@ const FLOW_STEPS = [
     owner: '关系域（丁）',
     to: '/platform/tasks',
     description: '关系标注、比对裁定、定稿与只读封存（待丁实现页面）。',
-    ready: false,
+    status: 'pending',
   },
   {
     step: '06',
     title: '图示与导出',
     owner: '关系域（丁）',
     to: '/platform/tasks',
-    description: '正式图示 SVG / PNG、导出作业与分卷下载（待丁实现页面）。',
-    ready: false,
+    description: '导出作业与分卷下载页面已接入；正式图示页面仍为占位，待丁实现。',
+    status: 'partial',
   },
 ]
 
@@ -106,8 +121,8 @@ export function DashboardPage() {
             <article key={item.step} className="flow-card">
               <div className="flow-card-top">
                 <span className="step-index">{item.step}</span>
-                <span className={item.ready ? 'badge badge-ok' : 'badge badge-muted'}>
-                  {item.ready ? '平台骨架已接' : '域页面待实现'}
+                <span className={FLOW_STATUS[item.status].className}>
+                  {FLOW_STATUS[item.status].label}
                 </span>
               </div>
               <h3>{item.title}</h3>
