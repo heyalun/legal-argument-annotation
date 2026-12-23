@@ -33,12 +33,12 @@ const fixture: Source = {
   async read() { return read() },
   async add(_,d,body) {
     const seq = Math.max(0,...d.relations.map(r => r.seq))+1
-    const expression = body.kind+'('+body.operands.map(o => 'p'+points.find(p => p.id === o.id)!.seq).join(', ')+')'
+    const expression = body.kind+'('+body.operands.map(o => o.kind === 'RELATION' ? d.relations.find(r => r.relationId === o.id)!.expression : 'p'+points.find(p => p.id === o.id)!.seq).join(', ')+')'
     save({...d,relations:[...d.relations,{...body,seq,expression,relationId:'demo-'+d.etag}]})
   },
   async remove(_,d,id) {
     if (dependencies(d.relations,id).length) throw Error('存在引用')
-    save({...d,relations:d.relations.filter(r => r.relationId !== id)})
+    save({...d,relations:d.relations.filter(r => r.relationId !== id).map((r,i) => ({...r,seq:i+1}))})
   }
 }
 createRoot(document.getElementById('root')!).render(<RelationEditor scope={scope} fixture={fixture}/>)
