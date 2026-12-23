@@ -1,0 +1,197 @@
+{
+  "pRev": "P-01",
+  "workId": "w_demo_03",
+  "taskId": "t_demo_03",
+  "dRev": "dRev-demo-03",
+  "gRev": "gRev-v1.2",
+  "cRev": "cRev-demo03-unified",
+  "sequence": 1,
+  "status": "ACTIVE",
+  "frozenAt": "2026-12-23T03:15:00Z",
+  "adjudicatorId": "u_prop_adj_01",
+  "participantIds": [
+    "u_prop_ann_01",
+    "u_prop_ann_02"
+  ],
+  "sourceSubmissionIds": [
+    "sub_demo03_ann1",
+    "sub_demo03_ann2"
+  ],
+  "decisionId": "dec_demo03_prop_01",
+  "reason": "教学候选冻结样本：补齐 FR-F9-05 要求的 GF（一般事实判断）与 GM-I（法律解释），并覆盖 IS/SM-C/GM-L/SF/SM，10/10 要素经真实 SHA-256 核验一致，确认冻结。",
+  "guideClauses": [
+    "指南 §4.1 表 2（IS）",
+    "指南 §4.2.1 表 3（GF）",
+    "指南 §4.2.2 表 4（SM-C）",
+    "指南 §4.2.3 表 5（GM-L / GM-I）"
+  ],
+  "elements": [
+    {
+      "elementId": "p_demo03_0001",
+      "displayNo": 1,
+      "start16": 0,
+      "end16": 41,
+      "typeCode": "IS",
+      "quoteHash": "b2e39236b6df012b63daebb136276468a22e12d85ae313b1612ae13ac46a24ea",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo03_0002",
+      "displayNo": 2,
+      "start16": 41,
+      "end16": 74,
+      "typeCode": "SM-C",
+      "quoteHash": "c403d1145c4c928b2761f0f1e6c4e4f8724bd8a18cbc38236faf3610d9dff96a",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "按句内逗号拆分合同送达约定（SM-C）"
+    },
+    {
+      "elementId": "p_demo03_0003",
+      "displayNo": 3,
+      "start16": 74,
+      "end16": 145,
+      "typeCode": "GM-I",
+      "quoteHash": "a85882b800b217a277b44a1c8add6a7f32c39c141d638286668f557db2249271",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo03_0004",
+      "displayNo": 4,
+      "start16": 145,
+      "end16": 178,
+      "typeCode": "SF",
+      "quoteHash": "5c976cc1c0cd9e53162e702a48fb29aee2741af19b7377332fde89744ba7604b",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "拆分电子送达事实子句"
+    },
+    {
+      "elementId": "p_demo03_0005",
+      "displayNo": 5,
+      "start16": 178,
+      "end16": 195,
+      "typeCode": "SM",
+      "quoteHash": "0eaffe78e2030b788bb613473d2f1a04083a7513f2f0fde97759869ed737f846",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "拆分送达效力规范判断"
+    },
+    {
+      "elementId": "p_demo03_0006",
+      "displayNo": 6,
+      "start16": 195,
+      "end16": 234,
+      "typeCode": "GF",
+      "quoteHash": "785f106f6d27009c12a6e72fc68c8d8023580827dad5fbdca4f80903122d3ba9",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo03_0007",
+      "displayNo": 7,
+      "start16": 234,
+      "end16": 253,
+      "typeCode": "SF",
+      "quoteHash": "6e526902981d3cf62e65418be94849cf8187f16dac098f93f56136f5b4ca8a45",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "拆分系统记录事实子句"
+    },
+    {
+      "elementId": "p_demo03_0008",
+      "displayNo": 8,
+      "start16": 253,
+      "end16": 287,
+      "typeCode": "SF",
+      "quoteHash": "1bcddd16d38f683fa51c97d8aa040f9678288630ece691ac019c060a9091898f",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "拆分反驳录像事实子句"
+    },
+    {
+      "elementId": "p_demo03_0009",
+      "displayNo": 9,
+      "start16": 287,
+      "end16": 319,
+      "typeCode": "GM-L",
+      "quoteHash": "621521c70baac23745fda888c3b1c940759e1d6c44346c9759f3c60fc80c04c3",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo03_0010",
+      "displayNo": 10,
+      "start16": 319,
+      "end16": 344,
+      "typeCode": "SM",
+      "quoteHash": "55bba8cfdf8b748e9c658c7417778ec710ce40225fe8dd68e8e5931114d73a45",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo03_ann1",
+          "sub_demo03_ann2"
+        ]
+      },
+      "reason": "拆分举证不足规范结论"
+    }
+  ],
+  "labelCounts": {
+    "IS": 1,
+    "SM-C": 1,
+    "GM-I": 1,
+    "SF": 3,
+    "SM": 2,
+    "GF": 1,
+    "GM-L": 1
+  },
+  "unmatchedRate": 0.0,
+  "schemaVersion": "1.0"
+}

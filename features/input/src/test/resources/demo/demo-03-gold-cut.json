@@ -1,0 +1,298 @@
+{
+  "demoId": "demo-03",
+  "sourceFile": "demo-03-guidance-case.txt",
+  "docId": "doc_demo_03",
+  "dRev": "dRev-demo-03",
+  "gRev": "gRev-v1.2",
+  "workId": "w_demo_03",
+  "documentType": "GUIDANCE_CASE",
+  "caseNo": "指导案例901号",
+  "metadata": {
+    "caseType": "指导性案例",
+    "caseName": "林某诉某物流服务公司合同纠纷案"
+  },
+  "documentContentHash": "85f1f51f944187065c6892c8e71705fea314f85db494218ca00c06baa49689fb",
+  "documentReasoningRange": {
+    "start16": 195,
+    "end16": 539
+  },
+  "coordinateBasis": "REASONING_LOCAL",
+  "reasoningLength16": 344,
+  "personalCuts": [
+    {
+      "cRev": "cRev-demo03-ann1",
+      "workId": "w_demo_03",
+      "dRev": "dRev-demo-03",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_01",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-23T03:05:00Z",
+      "unitCount": 10,
+      "avgLength": 34.4,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 41,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 41,
+          "end16": 74,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分合同送达约定（SM-C）"
+        },
+        {
+          "ordinal": 3,
+          "start16": 74,
+          "end16": 145,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 4,
+          "start16": 145,
+          "end16": 178,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分电子送达事实子句"
+        },
+        {
+          "ordinal": 5,
+          "start16": 178,
+          "end16": 195,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分送达效力规范判断"
+        },
+        {
+          "ordinal": 6,
+          "start16": 195,
+          "end16": 234,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 7,
+          "start16": 234,
+          "end16": 253,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分系统记录事实子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 253,
+          "end16": 287,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分反驳录像事实子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 287,
+          "end16": 319,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 10,
+          "start16": 319,
+          "end16": 344,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分举证不足规范结论"
+        }
+      ]
+    },
+    {
+      "cRev": "cRev-demo03-ann2",
+      "workId": "w_demo_03",
+      "dRev": "dRev-demo-03",
+      "gRev": "gRev-v1.2",
+      "ownerId": "u_prop_ann_02",
+      "purpose": "PERSONAL",
+      "rowVersion": 2,
+      "submittedAt": "2026-12-23T03:06:00Z",
+      "unitCount": 10,
+      "avgLength": 34.4,
+      "units": [
+        {
+          "ordinal": 1,
+          "start16": 0,
+          "end16": 41,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 2,
+          "start16": 41,
+          "end16": 74,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "按句内逗号拆分合同送达约定（SM-C）"
+        },
+        {
+          "ordinal": 3,
+          "start16": 74,
+          "end16": 145,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 4,
+          "start16": 145,
+          "end16": 178,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分电子送达事实子句"
+        },
+        {
+          "ordinal": 5,
+          "start16": 178,
+          "end16": 195,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分送达效力规范判断"
+        },
+        {
+          "ordinal": 6,
+          "start16": 195,
+          "end16": 234,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 7,
+          "start16": 234,
+          "end16": 253,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分系统记录事实子句"
+        },
+        {
+          "ordinal": 8,
+          "start16": 253,
+          "end16": 287,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分反驳录像事实子句"
+        },
+        {
+          "ordinal": 9,
+          "start16": 287,
+          "end16": 319,
+          "crossParagraph": false
+        },
+        {
+          "ordinal": 10,
+          "start16": 319,
+          "end16": 344,
+          "crossParagraph": false,
+          "reasonCode": "BOUNDARY_ADJUSTED",
+          "reason": "拆分举证不足规范结论"
+        }
+      ]
+    }
+  ],
+  "expectedConsistency": {
+    "toleranceChars": 2,
+    "diffThreshold": 0.1,
+    "matchedCuts": 9,
+    "unmatchedCuts": 0,
+    "medianDenominator": 9.0,
+    "srsDiffRate": 0.0,
+    "guideConsistencyRate": 1.0,
+    "outcome": "PASS"
+  },
+  "unifiedCut": {
+    "cRev": "cRev-demo03-unified",
+    "workId": "w_demo_03",
+    "dRev": "dRev-demo-03",
+    "gRev": "gRev-v1.2",
+    "ownerId": "u_prop_adj_01",
+    "purpose": "UNIFIED",
+    "rowVersion": 1,
+    "submittedAt": "2026-12-23T03:10:00Z",
+    "sourceCRevs": [
+      "cRev-demo03-ann1",
+      "cRev-demo03-ann2"
+    ],
+    "principlesApplied": [
+      "一致遵循：双人切点完全一致，覆盖 GF 一般事实判断、GM-I 法律解释与 SM-C 合同约定"
+    ],
+    "unitCount": 10,
+    "avgLength": 34.4,
+    "units": [
+      {
+        "ordinal": 1,
+        "start16": 0,
+        "end16": 41,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 2,
+        "start16": 41,
+        "end16": 74,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "按句内逗号拆分合同送达约定（SM-C）"
+      },
+      {
+        "ordinal": 3,
+        "start16": 74,
+        "end16": 145,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 4,
+        "start16": 145,
+        "end16": 178,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分电子送达事实子句"
+      },
+      {
+        "ordinal": 5,
+        "start16": 178,
+        "end16": 195,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分送达效力规范判断"
+      },
+      {
+        "ordinal": 6,
+        "start16": 195,
+        "end16": 234,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 7,
+        "start16": 234,
+        "end16": 253,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分系统记录事实子句"
+      },
+      {
+        "ordinal": 8,
+        "start16": 253,
+        "end16": 287,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分反驳录像事实子句"
+      },
+      {
+        "ordinal": 9,
+        "start16": 287,
+        "end16": 319,
+        "crossParagraph": false
+      },
+      {
+        "ordinal": 10,
+        "start16": 319,
+        "end16": 344,
+        "crossParagraph": false,
+        "reasonCode": "BOUNDARY_ADJUSTED",
+        "reason": "拆分举证不足规范结论"
+      }
+    ]
+  }
+}

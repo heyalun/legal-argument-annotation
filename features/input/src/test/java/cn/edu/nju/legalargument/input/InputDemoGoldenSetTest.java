@@ -443,6 +443,240 @@ class InputDemoGoldenSetTest {
     assertEquals(DocumentExtractor.DedupOutcome.NEW_DOCUMENT, secondDoc.outcome());
   }
 
+  @Test
+  @DisplayName("issue #62 跨域坐标回归：demo-01 全文绝对 cRev → 单次局部化 [0,34) 与 16/16 quoteHash 一致，且已局部输入不二次减")
+  void demo01AbsoluteCutToPropositionBindingLocalizesOnceAndMatches16QuoteHashes() throws Exception {
+    String fullText = readResource("demo/demo-01-ordinary-judgment.txt");
+    JSONObject gold = new JSONObject(readResource("demo/demo-01-gold-cut.json"));
+    JSONObject pRev = new JSONObject(readResource("demo/demo-01-frozen-pRev.json"));
+    JSONObject range = gold.getJSONObject("documentReasoningRange");
+    int rStart = range.getInt("start16");
+    int rEnd = range.getInt("end16");
+    assertEquals(310, rStart);
+    assertEquals(641, rEnd);
+
+    InMemoryInputPlatformFacade facade = new InMemoryInputPlatformFacade();
+    JSONObject m1 = gold.getJSONObject("metadata");
+    var imported =
+        facade.importDocument(
+            new InputPlatformFacade.DocumentImportRequest(
+                "doc_demo_01",
+                "dRev-demo-01",
+                DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
+                "TXT",
+                true,
+                1,
+                2,
+                fullText,
+                null,
+                new DocumentExtractor.DocumentMetadata(
+                    DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
+                    gold.getString("caseNo"),
+                    m1.getString("court"),
+                    m1.getString("trialLevel"),
+                    m1.getString("judgmentDate"),
+                    m1.getString("causeOfAction"),
+                    null,
+                    null,
+                    Map.of()),
+                InputPlatformFacade.DuplicatePolicy.REJECT_OR_PROMPT,
+                FIXED_TIME));
+    assertTrue(imported.ok());
+
+    assertTrue(
+        facade
+            .initPersonalCut(
+                new InputPlatformFacade.InitPersonalCutRequest(
+                    "cRev-abs-a1", "w_demo_01_abs", "doc_demo_01", "dRev-demo-01", "gRev-v1.2", "u_ann_1"))
+            .ok());
+    assertTrue(
+        facade
+            .initPersonalCut(
+                new InputPlatformFacade.InitPersonalCutRequest(
+                    "cRev-abs-a2", "w_demo_01_abs", "doc_demo_01", "dRev-demo-01", "gRev-v1.2", "u_ann_2"))
+            .ok());
+
+    // 在全文绝对坐标系（rStart + localOffset）上将两份草稿拆分至与 demo-01 金标准一致
+    String reasoningText = fullText.substring(rStart, rEnd);
+    List<Integer> localCuts =
+        extractAndVerifyInternalCuts(gold.getJSONObject("unifiedCut"), reasoningText);
+    for (int localCut : localCuts) {
+      int absCut = rStart + localCut;
+      for (String cRev : List.of("cRev-abs-a1", "cRev-abs-a2")) {
+        CutRevisionEditor.CutRevision cur = facade.findCutRevision(cRev).orElseThrow();
+        int ord = findContainingUnitOrdinal(cur, absCut);
+        if (ord > 0) {
+          assertTrue(facade.splitCut(cRev, ord, absCut).ok());
+        }
+      }
+    }
+
+    assertTrue(facade.submitPersonalCut("cRev-abs-a1", FIXED_TIME).ok());
+    assertTrue(facade.submitPersonalCut("cRev-abs-a2", FIXED_TIME).ok());
+    assertTrue(
+        facade
+            .verifyCutConsistency(
+                new InputPlatformFacade.VerifyCutRequest("w_demo_01_abs", "rep-abs-1", 2, 0.10))
+            .ok());
+    assertTrue(
+        facade
+            .buildUnifiedCut(
+                new InputPlatformFacade.BuildUnifiedCutRequest(
+                    "cRev-abs-unified",
+                    "w_demo_01_abs",
+                    "u_adj_1",
+                    "cRev-abs-a1",
+                    List.of("cRev-abs-a1", "cRev-abs-a2"),
+                    List.of("一致遵循：双人切点一致"),
+                    InputPlatformFacade.UnifiedCutMode.NORMAL_PASS,
+                    null,
+                    FIXED_TIME))
+            .ok());
+
+    // 1. 全文绝对 cRev 经唯一局部化入口投影为 REASONING_LOCAL
+    var exported = facade.exportUnifiedCutForBinding("w_demo_01_abs");
+    assertTrue(exported.ok());
+    InputPlatformFacade.PropositionBindingCutPayload payload = exported.data();
+    assertEquals(CutRevisionEditor.CoordinateBasis.REASONING_LOCAL, payload.coordinateBasis());
+    assertEquals(new TextInterval(310, 641), payload.reasoningRange());
+    assertEquals(reasoningText, payload.reasoningText());
+    assertEquals(16, payload.cutUnits().size());
+
+    // 首条 IS 局部 [0, 34) 对应全文 [310, 344)
+    CutRevisionEditor.CutUnit first = payload.cutUnits().get(0);
+    assertEquals(0, first.interval().start16());
+    assertEquals(34, first.interval().end16());
+    assertEquals(fullText.substring(310, 344), first.text());
+
+    // 16/16 真实 SHA-256 quoteHash 逐条匹配 demo-01-frozen-pRev.json
+    JSONArray pRevElements = pRev.getJSONArray("elements");
+    assertEquals(16, pRevElements.length());
+    for (int i = 0; i < 16; i++) {
+      CutRevisionEditor.CutUnit u = payload.cutUnits().get(i);
+      JSONObject el = pRevElements.getJSONObject(i);
+      assertEquals(el.getInt("start16"), u.interval().start16());
+      assertEquals(el.getInt("end16"), u.interval().end16());
+      assertEquals(el.getString("quoteHash"), GuideParser.sha256Hex(u.text()));
+      assertEquals(
+          fullText.substring(rStart + u.interval().start16(), rStart + u.interval().end16()),
+          u.text());
+    }
+
+    // 2. 幂等守卫：已局部化的 CutRevision 传入 REASONING_LOCAL 时绝不被二次减去 rStart
+    CutRevisionEditor.CutRevision alreadyLocal =
+        CutRevisionEditor.buildUnified(
+            "cRev-local-demo01",
+            "w_demo_01_abs",
+            "dRev-demo-01",
+            "gRev-v1.2",
+            "u_adj_1",
+            new TextInterval(0, reasoningText.length()),
+            payload.cutUnits(),
+            List.of("cRev-abs-a1"),
+            List.of("已局部化样本"),
+            FIXED_TIME);
+    List<CutRevisionEditor.CutUnit> reLocalized =
+        CutRevisionEditor.localizeToReasoning(
+            alreadyLocal,
+            payload.reasoningRange(),
+            payload.reasoningText(),
+            CutRevisionEditor.CoordinateBasis.REASONING_LOCAL);
+    assertEquals(16, reLocalized.size());
+    assertEquals(0, reLocalized.get(0).interval().start16());
+    assertEquals(34, reLocalized.get(0).interval().end16());
+    assertEquals(payload.cutUnits(), reLocalized);
+  }
+
+  @Test
+  @DisplayName("教学候选冻结样本：demo-02 与 demo-03（指导性案例）19 字段、GF/GM-I 覆盖及全真实 SHA-256 核验")
+  void demo02AndDemo03FrozenPropositionSetsCoverAllTypesIncludingGfAndGmI() throws Exception {
+    // 1. 核验 demo-02-frozen-pRev.json
+    verifyFrozenSample(
+        "demo/demo-02-reference-case.txt",
+        "demo/demo-02-gold-cut.json",
+        "demo/demo-02-frozen-pRev.json",
+        DocumentExtractor.DocumentType.REFERENCE_CASE,
+        Set.of("IS", "GM-L", "SF", "SM"));
+
+    // 2. 核验 demo-03（GUIDANCE_CASE，补齐 FR-F9-05 要求的 GF 与 GM-I）
+    verifyFrozenSample(
+        "demo/demo-03-guidance-case.txt",
+        "demo/demo-03-gold-cut.json",
+        "demo/demo-03-frozen-pRev.json",
+        DocumentExtractor.DocumentType.GUIDANCE_CASE,
+        Set.of("IS", "SM-C", "GM-I", "GF", "GM-L", "SF", "SM"));
+  }
+
+  private static void verifyFrozenSample(
+      String textPath,
+      String goldCutPath,
+      String frozenPath,
+      DocumentExtractor.DocumentType expectedType,
+      Set<String> expectedTypesCovered)
+      throws Exception {
+    String fullText = readResource(textPath);
+    JSONObject gold = new JSONObject(readResource(goldCutPath));
+    JSONObject pRev = new JSONObject(readResource(frozenPath));
+
+    assertEquals(gold.getString("documentContentHash"), GuideParser.sha256Hex(fullText));
+    assertEquals(gold.getString("caseNo"), DocumentExtractor.extractCaseNo(expectedType, fullText));
+
+    DocumentExtractor.LocateResult located =
+        DocumentExtractor.locateReasoningRange(expectedType, fullText);
+    assertEquals(DocumentExtractor.LocateStatus.LOCATED, located.status());
+    JSONObject range = gold.getJSONObject("documentReasoningRange");
+    int rStart = range.getInt("start16");
+    int rEnd = range.getInt("end16");
+    assertEquals(rStart, located.candidates().get(0).interval().start16());
+    assertEquals(rEnd, located.candidates().get(0).interval().end16());
+
+    String reasoningText = fullText.substring(rStart, rEnd);
+    assertEquals(gold.getInt("reasoningLength16"), reasoningText.length());
+    extractAndVerifyInternalCuts(gold.getJSONObject("unifiedCut"), reasoningText);
+
+    for (String requiredField : REQUIRED_PREV_FIELDS) {
+      assertTrue(pRev.has(requiredField), frozenPath + " 缺少必填字段：" + requiredField);
+    }
+    assertEquals("ACTIVE", pRev.getString("status"));
+    assertEquals(gold.getString("dRev"), pRev.getString("dRev"));
+    assertEquals(gold.getJSONObject("unifiedCut").getString("cRev"), pRev.getString("cRev"));
+
+    JSONArray units = gold.getJSONObject("unifiedCut").getJSONArray("units");
+    JSONArray elements = pRev.getJSONArray("elements");
+    assertEquals(units.length(), elements.length());
+
+    Map<String, Integer> counted = new HashMap<>();
+    Set<String> seenIds = new HashSet<>();
+    for (int i = 0; i < elements.length(); i++) {
+      JSONObject el = elements.getJSONObject(i);
+      JSONObject u = units.getJSONObject(i);
+      assertTrue(seenIds.add(el.getString("elementId")));
+      assertEquals(i + 1, el.getInt("displayNo"));
+      int s = el.getInt("start16");
+      int e = el.getInt("end16");
+      assertEquals(u.getInt("start16"), s);
+      assertEquals(u.getInt("end16"), e);
+
+      String code = el.getString("typeCode");
+      assertTrue(LabelDictionary.isValidCode(code), "非法标签编码：" + code);
+      counted.merge(code, 1, Integer::sum);
+
+      String localSlice = reasoningText.substring(s, e);
+      String fullSlice = fullText.substring(rStart + s, rStart + e);
+      assertEquals(localSlice, fullSlice);
+      assertEquals(GuideParser.sha256Hex(localSlice), el.getString("quoteHash"));
+    }
+
+    for (String reqCode : expectedTypesCovered) {
+      assertTrue(counted.containsKey(reqCode), frozenPath + " 应覆盖标签类型：" + reqCode);
+    }
+    JSONObject labelCounts = pRev.getJSONObject("labelCounts");
+    assertEquals(counted.size(), labelCounts.length());
+    for (Map.Entry<String, Integer> entry : counted.entrySet()) {
+      assertEquals(entry.getValue().intValue(), labelCounts.getInt(entry.getKey()));
+    }
+  }
+
   private static List<Integer> extractAndVerifyInternalCuts(JSONObject cutObj, String reasoningText)
       throws Exception {
     JSONArray units = cutObj.getJSONArray("units");

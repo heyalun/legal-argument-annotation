@@ -1,0 +1,195 @@
+{
+  "pRev": "P-01",
+  "workId": "w_demo_02",
+  "taskId": "t_demo_02",
+  "dRev": "dRev-demo-02",
+  "gRev": "gRev-v1.2",
+  "cRev": "cRev-demo02-unified",
+  "sequence": 1,
+  "status": "ACTIVE",
+  "frozenAt": "2026-12-23T03:00:00Z",
+  "adjudicatorId": "u_prop_adj_01",
+  "participantIds": [
+    "u_prop_ann_01",
+    "u_prop_ann_02"
+  ],
+  "sourceSubmissionIds": [
+    "sub_demo02_ann1",
+    "sub_demo02_ann2"
+  ],
+  "decisionId": "dec_demo02_prop_01",
+  "reason": "两位命题标注员基于统一切割版 cRev-demo02-unified 独立标注，含争议焦点 IS、法定租期上限 GM-L 与双段推理，经核对一致确认冻结。",
+  "guideClauses": [
+    "指南 §4.1 表 2（IS）",
+    "指南 §4.2.3 表 5（GM-L）",
+    "指南 §7.1–§7.2"
+  ],
+  "elements": [
+    {
+      "elementId": "p_demo02_0001",
+      "displayNo": 1,
+      "start16": 0,
+      "end16": 54,
+      "typeCode": "IS",
+      "quoteHash": "7f67c0a4dd0a04a49530e0deee79e446025a4619572e330f7015aa538776f3b8",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo02_0002",
+      "displayNo": 2,
+      "start16": 54,
+      "end16": 99,
+      "typeCode": "GM-L",
+      "quoteHash": "c459a8e28fcefe4e0ea9c02db1e7dd11cc06063709a69ea850ef61a31012b4cc",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo02_0003",
+      "displayNo": 3,
+      "start16": 99,
+      "end16": 112,
+      "typeCode": "SM-C",
+      "quoteHash": "9a5d7fd8f10b059f23134623a2077924a2eebb7768fa1156d3307097c7bea648",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "按句内逗号拆分租期事实子句"
+    },
+    {
+      "elementId": "p_demo02_0004",
+      "displayNo": 4,
+      "start16": 112,
+      "end16": 126,
+      "typeCode": "SM",
+      "quoteHash": "08d3c741af4f72af341be272c1f53d9457621edcf89e111a3e17155888f1fbcb",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "按分号保留前项效力结论"
+    },
+    {
+      "elementId": "p_demo02_0005",
+      "displayNo": 5,
+      "start16": 126,
+      "end16": 141,
+      "typeCode": "SM",
+      "quoteHash": "9483bfda8e0bc709a6c70bbfc8bbb64849facbfc0fa8e92f44df3c8e0ae84eae",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      }
+    },
+    {
+      "elementId": "p_demo02_0006",
+      "displayNo": 6,
+      "start16": 141,
+      "end16": 184,
+      "typeCode": "SF",
+      "quoteHash": "8d58455540ddcf5eb9da661165e6d4cd3eac48ef3eab6884678f36df0f4a0a8b",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "按句内逗号拆分期满后继续履约事实"
+    },
+    {
+      "elementId": "p_demo02_0007",
+      "displayNo": 7,
+      "start16": 184,
+      "end16": 194,
+      "typeCode": "SM",
+      "quoteHash": "5372f6085f9401dd6696f579c3dde3b41138fe4d1756728b081c7a5583f368d9",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "拆分合同效力子句"
+    },
+    {
+      "elementId": "p_demo02_0008",
+      "displayNo": 8,
+      "start16": 194,
+      "end16": 205,
+      "typeCode": "SM",
+      "quoteHash": "44f72aab5292dc71362619a01cc94446b6e4a3dabc01239ff8f00e35c570d4ab",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "拆分期限转化子句"
+    },
+    {
+      "elementId": "p_demo02_0009",
+      "displayNo": 9,
+      "start16": 205,
+      "end16": 228,
+      "typeCode": "GM-L",
+      "quoteHash": "1c78bbfdf461fdbc733765fac1f563cb0151e5a778862e455284a7e62ba3050a",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "拆分不定期租赁解除权规范"
+    },
+    {
+      "elementId": "p_demo02_0010",
+      "displayNo": 10,
+      "start16": 228,
+      "end16": 243,
+      "typeCode": "GM-L",
+      "quoteHash": "9f755ad7a1bf9f7f478d65b3456243522b20b3be1b55c5ac17bd40c41a1e674b",
+      "flags": [],
+      "sourceRefs": {
+        "fromSubmissionIds": [
+          "sub_demo02_ann1",
+          "sub_demo02_ann2"
+        ]
+      },
+      "reason": "拆分合理期限通知义务规范"
+    }
+  ],
+  "labelCounts": {
+    "IS": 1,
+    "GM-L": 3,
+    "SF": 1,
+    "SM": 4,
+    "SM-C": 1
+  },
+  "unmatchedRate": 0.0,
+  "schemaVersion": "1.0"
+}
