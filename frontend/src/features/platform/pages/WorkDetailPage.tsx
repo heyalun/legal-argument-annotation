@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
-import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { actorScopedView, beginSameEntityReload, type ActorScopedLoad } from '../actorScoped'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 import { WorkflowActions } from './WorkflowActions'
 
@@ -51,7 +51,9 @@ export function WorkDetailPage({ workId }: { workId: string }) {
   useEffect(() => {
     let active = true
     const requestActor = actorId
-    setWorkState({ actorId: requestActor, data: null, loading: true, error: null })
+    setWorkState((prev) =>
+      beginSameEntityReload(prev, requestActor, (data) => data.workId === workId),
+    )
     apiRequest<WorkDetail>(`annotation/works/${encodeURIComponent(workId)}`)
       .then((data) => {
         if (active) {

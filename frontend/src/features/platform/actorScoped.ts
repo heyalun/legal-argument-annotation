@@ -19,3 +19,18 @@ export function actorScopedView<T>(
   }
   return { actorId, data: fallbackData, loading: true, error: null }
 }
+
+/**
+ * 同主体刷新同一实体时保留已加载数据，避免工作项流程面板在写命令成功后重载时被卸载；
+ * 主体或实体变化仍清空旧数据进入加载态。
+ */
+export function beginSameEntityReload<T extends object>(
+  previous: ActorScopedLoad<T | null>,
+  actorId: string | null,
+  matches: (data: T) => boolean,
+): ActorScopedLoad<T | null> {
+  if (previous.actorId === actorId && previous.data && matches(previous.data)) {
+    return { ...previous, loading: true, error: null }
+  }
+  return { actorId, data: null, loading: true, error: null }
+}
