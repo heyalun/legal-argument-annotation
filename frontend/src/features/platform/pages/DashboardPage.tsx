@@ -39,8 +39,8 @@ const FLOW_STEPS: {
     title: '命题标注与冻结',
     owner: '命题域（丙）',
     to: '/platform/tasks',
-    description: '进入工作项后打开命题标注页面（占位，待丙实现页面）。',
-    status: 'pending',
+    description: '工作项内可只读查看个人命题草稿与活跃冻结命题集；命题写入与提交待平台正式绑定上下文接线。',
+    status: 'partial',
   },
   {
     step: '04',

@@ -1,5 +1,6 @@
 import { Link } from '../../../router'
 import { WorkCutPage } from '../../input'
+import { WorkPropositionPage } from '../../proposition'
 import { PageHeader } from '../ui'
 import { CompareSectionPage } from './CompareSectionPage'
 import { ExportSectionPage } from './ExportSectionPage'
@@ -71,6 +72,9 @@ const SECTION_INFO: Record<string, SectionInfo> = {
 export function WorkSectionPage({ workId, section }: { workId: string; section: string }) {
   if (section === 'input') {
     return <WorkCutPage workId={workId} />
+  }
+  if (section === 'proposition') {
+    return <WorkPropositionPage workId={workId} />
   }
   if (section === 'compare') {
     return <CompareSectionPage workId={workId} />
