@@ -6,6 +6,8 @@ import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/u
 import { loadWorkView, type DraftSummary, type WorkView } from './workView'
 import { PropositionEditor } from './PropositionEditor'
 import { AdjudicationRecordsPanel } from './AdjudicationRecordsPanel'
+import { PropositionWritePanel } from './PropositionWritePanel'
+import { editOperation } from './writeFlow'
 
 export function WorkPropositionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
@@ -20,6 +22,8 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
   const [detailError, setDetailError] = useState<unknown>(null)
   const [detailBusy, setDetailBusy] = useState(false)
   const [generation, setGeneration] = useState(0)
+  const [editorDirty, setEditorDirty] = useState(false)
+  const [writeNotice, setWriteNotice] = useState('')
   useEffect(() => {
     let active = true
     if (!actorId) return
@@ -45,11 +49,16 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
       if (getActorId() === actorId) setDetailBusy(false)
     }
   }
+  const operation = view?.source && !view.frozen ? editOperation(view.source) : null
+  function reload() {
+    setView(null); setDetail(null); setGeneration(value => value + 1)
+  }
   return <div className="page" data-proposition-page="work" data-work-id={workId}>
     <PageHeader title="命题标注" subtitle={<Link className="text-link"
       to={'/platform/works/' + encodeURIComponent(workId)}>← 返回工作项概览</Link>}
       actions={<button type="button" className="btn btn-secondary" disabled={detailBusy}
-        onClick={() => { setView(null); setDetail(null); setGeneration((value) => value + 1) }}>刷新</button>} />
+        onClick={() => { if (!editorDirty || window.confirm('有未保存的命题草稿，确认丢弃本地修改并刷新？')) reload() }}>刷新</button>} />
+    {writeNotice && <p className="notice notice-ok" role="status">{writeNotice}</p>}
     {!actorId && <p className="notice">请先选择登录主体。</p>}
     <ErrorNotice error={error} />
     {actorId && !view && !error && <LoadingLine />}
@@ -63,7 +72,7 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
               {view.source.permissions.annotateProposition ? ' 已分配命题标注' : ''}
               {view.source.permissions.adjudicateProposition ? ' 已分配命题裁定' : ''}
               {!view.source.permissions.annotateProposition && !view.source.permissions.adjudicateProposition
-                ? ' 无命题写权限' : ''} · 编辑和提交待正式写入接口接线。</p>
+                ? ' 无命题写权限' : ''} · {operation ? '当前阶段可保存对应命题草稿。' : '当前阶段仅可查看。'}</p>
             : <p className="muted">本工作项尚未完成命题绑定，原文、编辑和提交暂不可用。</p>}
         {view.frozen && view.source?.archived && <p className="muted">已归档，只读封存。</p>}
       </section>
@@ -98,6 +107,9 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         {detail && <JsonDetails label={'草稿 ' + detail.draft.draftId + ' 已保存内容'} value={detail.content} />}
         </section>
       </>}
+      {view.source && operation && <PropositionWritePanel source={view.source} actorId={actorId}
+        operation={operation} onDirtyChange={setEditorDirty}
+        onSubmitted={message => { setWriteNotice(message); reload() }} />}
       {view.source?.permissions.adjudicateProposition && (view.frozen || view.work.state === 'PENDING_PROPOSITION_ADJUDICATION') &&
         <AdjudicationRecordsPanel source={view.source} actorId={actorId} />}
     </>}
