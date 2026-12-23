@@ -4,6 +4,7 @@ import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
 import { loadWorkView, type DraftSummary, type WorkView } from './workView'
+import { PropositionEditor } from './PropositionEditor'
 
 export function WorkPropositionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
@@ -56,15 +57,34 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         <h2>{view.work.stateName ?? view.work.state}</h2>
         <p>文书 {view.work.docId} · 指南 {view.work.gRev} · 文书版本 {view.work.dRev}</p>
         {view.frozen ? <p>活跃冻结版 {view.frozen.pRev} · 统一切割版 {view.frozen.cRev} · 只读</p>
-          : <p className="muted">等待平台提供本工作项已绑定的裁判理由原文、统一切割版及当前主体写权限，编辑和提交暂不可用。</p>}
+          : view.source
+            ? <p>统一切割版 {view.source.cRev} · {view.source.archived ? '已归档' : '未归档'} ·
+              {view.source.permissions.annotateProposition ? ' 已分配命题标注' : ''}
+              {view.source.permissions.adjudicateProposition ? ' 已分配命题裁定' : ''}
+              {!view.source.permissions.annotateProposition && !view.source.permissions.adjudicateProposition
+                ? ' 无命题写权限' : ''} · 编辑和提交待正式写入接口接线。</p>
+            : <p className="muted">本工作项尚未完成命题绑定，原文、编辑和提交暂不可用。</p>}
+        {view.frozen && view.source?.archived && <p className="muted">已归档，只读封存。</p>}
       </section>
-      {view.frozen ? <section className="panel">
-        <h2>冻结命题集（{view.frozen.elements.length}）</h2>
-        <ol>{view.frozen.elements.map((element) => <li key={element.elementId}>
-          {element.displayNo} · {element.typeCode} · [{element.start16}, {element.end16}) · {element.elementId}
-        </li>)}</ol>
+      {view.frozen && view.source ? <>
+        <PropositionEditor source={view.source} elements={view.frozen.elements} readOnly onChange={() => {}} />
+        <section className="panel">
         <JsonDetails value={view.frozen} label="查看冻结版本及引文哈希" />
-      </section> : <section className="panel">
+        </section>
+      </> : <>
+        {view.source && <section className="panel">
+          <h2>裁判理由原文</h2>
+          <textarea readOnly className="proposition-original" aria-label="裁判理由原文"
+            value={view.source.reasoningText} />
+          <details>
+            <summary>统一切割版（{view.source.cutUnits.length} 个单元）</summary>
+            <ol>{view.source.cutUnits.map(unit => <li key={unit.unitId}>
+              {view.source!.reasoningText.slice(unit.start16, unit.end16)} [{unit.start16}, {unit.end16})
+            </li>)}</ol>
+          </details>
+          <p className="muted">启用标签：{view.source.enabledLabelCodes.join('、')}</p>
+        </section>}
+        <section className="panel">
         <h2>个人命题草稿</h2>
         {view.drafts.length === 0 && <p className="muted">暂无个人命题草稿。</p>}
         {view.drafts.map((draft) => <p key={draft.draftId}>{draft.draftId} · 修订 {draft.revision}
@@ -75,7 +95,8 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         {detailBusy && <LoadingLine />}
         <ErrorNotice error={detailError} />
         {detail && <JsonDetails label={'草稿 ' + detail.draft.draftId + ' 已保存内容'} value={detail.content} />}
-      </section>}
+        </section>
+      </>}
     </>}
   </div>
 }
