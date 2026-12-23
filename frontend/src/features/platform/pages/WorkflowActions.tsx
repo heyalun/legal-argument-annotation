@@ -261,8 +261,8 @@ export function WorkflowActions({
   }
 
   const disabled = busy !== null || !etag
-  const relationSubmitRedirect =
-    state === 'PENDING_RELATION_ANNOTATION' || state === 'PENDING_RELATION_ADJUDICATION'
+  const relationSubmitRedirect = state === 'PENDING_RELATION_ANNOTATION'
+  const relationAdjudication = state === 'PENDING_RELATION_ADJUDICATION'
   const relationPagePath = `/platform/works/${encodeURIComponent(workId)}/relation`
 
   return (
@@ -356,13 +356,32 @@ export function WorkflowActions({
           {relationSubmitRedirect ? (
             <>
               <p className="hint">
-                关系轮草稿提交已统一收口到关系标注页：关系标注员请在页内完成预览刷新、人工核查与提交；
-                旧表单不再提供绕开 graphRevision 核查的提交路径。关系裁定员保留下方裁定与定稿命令。
+                关系标注阶段草稿提交已统一收口到关系标注页：关系标注员请在页内完成预览刷新、人工核查与提交；
+                旧表单不再提供绕开 graphRevision 核查的提交路径。
               </p>
               <div className="form-actions field-wide">
                 <Link to={relationPagePath} className="btn btn-primary">
                   前往关系标注页
                 </Link>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={disabled}
+                  onClick={confirmAdvance}
+                >
+                  人工确认推进（T05 / T07）
+                </button>
+                <span className="hint">
+                  推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
+                </span>
+              </div>
+            </>
+          ) : relationAdjudication ? (
+            <>
+              <p className="hint">
+                关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请使用下方裁定、定稿与回退命令（F7 裁定页面待接入）。
+              </p>
+              <div className="form-actions field-wide">
                 <button
                   type="button"
                   className="btn btn-secondary"
