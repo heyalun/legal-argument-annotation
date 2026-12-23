@@ -20,6 +20,11 @@ public class Draft {
   public boolean submitted = false;
 
   /**
+   * 提交成功时服务端持久化的真实提交 ID（v1.24）：供裁定认定记录引用来源提交（ADOPT_ANNOTATOR）与正式比对报告 versions[] 回显。
+   */
+  public String submissionId;
+
+  /**
    * 关系草稿服务端绑定的基准 pRev（v1.7 / INV-12）：首次写入时绑定当时活跃 pRev；
    * 命题草稿为 null。旧 pRev 绑定草稿不得在新基准写入或提交（NC-30~32）。
    */

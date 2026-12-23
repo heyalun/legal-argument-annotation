@@ -89,7 +89,7 @@ public final class CompareBridge {
       ParsedPropElements parsed = parsePropositionElements(draft, userId, binding);
       versions.add(
           new PropVersion(
-              userId, draft.id, draft.revision, parsed.elements(), parsed.views()));
+              userId, draft.id, draft.revision, draft.submissionId, parsed.elements(), parsed.views()));
     }
 
     PropositionComparison comparator = new PropositionComparison();
@@ -139,6 +139,9 @@ public final class CompareBridge {
       view.put("userId", version.userId);
       view.put("draftId", version.draftId);
       view.put("revision", version.revision);
+      if (version.submissionId != null) {
+        view.put("submissionId", version.submissionId);
+      }
       view.put("elements", elementsView(version.elements, version.views));
       versionsView.add(view);
     }
@@ -274,6 +277,9 @@ public final class CompareBridge {
       view.put("userId", version.userId);
       view.put("draftId", version.draftId);
       view.put("revision", version.revision);
+      if (version.submissionId != null) {
+        view.put("submissionId", version.submissionId);
+      }
       List<Map<String, Object>> relations = new ArrayList<>();
       for (RelRow row : version.rows) {
         Map<String, Object> rel = new LinkedHashMap<>();
@@ -455,7 +461,7 @@ public final class CompareBridge {
     return alignment;
   }
 
-  private static boolean propositionReportCurrent(
+  public static boolean propositionReportCurrent(
       PlatformKernel kernel, PlatformStore store, WorkItem work, CompareReport report) {
     if (!"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
       return false;
@@ -477,7 +483,7 @@ public final class CompareBridge {
     }
   }
 
-  private static boolean relationReportCurrent(
+  public static boolean relationReportCurrent(
       PlatformKernel kernel, PlatformStore store, WorkItem work, CompareReport report) {
     if (!"PENDING_RELATION_ADJUDICATION".equals(work.state)) {
       return false;
@@ -498,6 +504,21 @@ public final class CompareBridge {
     } catch (RuntimeException ex) {
       return false;
     }
+  }
+
+  /** 当前报告是否仍对应当前状态、版本与提交集合（v1.24 暴露给裁定认定记录校验）；未知轮次返回 false。 */
+  public static boolean reportCurrent(
+      PlatformKernel kernel, PlatformStore store, WorkItem work, CompareReport report) {
+    if (report == null) {
+      return false;
+    }
+    if ("PROPOSITION".equals(report.round)) {
+      return propositionReportCurrent(kernel, store, work, report);
+    }
+    if ("RELATION".equals(report.round)) {
+      return relationReportCurrent(kernel, store, work, report);
+    }
+    return false;
   }
 
   private static String propositionSubmissionDigest(
@@ -560,6 +581,7 @@ public final class CompareBridge {
       String userId,
       String draftId,
       long revision,
+      String submissionId,
       List<PropositionElement> elements,
       Map<String, Map<String, Object>> views) {}
 
@@ -906,12 +928,15 @@ public final class CompareBridge {
     final String userId;
     final String draftId;
     final long revision;
+    final String submissionId;
     final List<RelRow> rows;
 
-    RelVersion(String userId, String draftId, long revision, List<RelRow> rows) {
+    RelVersion(
+        String userId, String draftId, long revision, String submissionId, List<RelRow> rows) {
       this.userId = userId;
       this.draftId = draftId;
       this.revision = revision;
+      this.submissionId = submissionId;
       this.rows = rows;
     }
   }
@@ -1007,7 +1032,7 @@ public final class CompareBridge {
                     + (issue.message() == null ? "关系结构校验失败" : issue.message());
           } else {
             // 空关系集不会产生 issue；保守分支标记一个版本级失败。
-            return new RelVersion(userId, draft.id, draft.revision, rows);
+            return new RelVersion(userId, draft.id, draft.revision, draft.submissionId, rows);
           }
         }
       } else {
@@ -1053,7 +1078,7 @@ public final class CompareBridge {
         }
       }
     }
-    return new RelVersion(userId, draft.id, draft.revision, rows);
+    return new RelVersion(userId, draft.id, draft.revision, draft.submissionId, rows);
   }
 
   private static RelRow findRow(List<RelRow> rows, String relationId) {

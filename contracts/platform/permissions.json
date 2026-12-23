@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.23",
+  "contractVersion": "v1.25",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -130,7 +130,9 @@
         "本案命题轮裁定者；首份可靠提交后方可查看与起草，全部提交后方可确认冻结",
         "兼任标注员时须回避本人提交的认定（FR-F2-08、设计 §3.7.2）",
         "v1.18（FR-F5-01/02/03/14、设计 §7.2.1）：命题轮正式多方比对 POST /works/{w}/proposition-compare 复用本操作做写权限校验（仅有效命题裁定者），只读派生，不新增操作码",
-        "v1.19（FR-F5-12、设计 §7.5.3）：命题轮正式比对报告保存 POST /works/{w}/proposition-compare-reports 与回读 GET /works/{w}/proposition-compare-reports 复用本操作做权限校验（仅当前有效命题裁定者），不新增操作码"
+        "v1.19（FR-F5-12、设计 §7.5.3）：命题轮正式比对报告保存 POST /works/{w}/proposition-compare-reports 与回读 GET /works/{w}/proposition-compare-reports 复用本操作做权限校验（仅当前有效命题裁定者），不新增操作码",
+        "v1.24（FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：逐条认定记录 GET/PUT /works/{w}/adjudication-records/PROPOSITION 复用本操作做权限校验（仅当前有效命题裁定者本人，按工作项 + 轮次 + 裁定者存储），不新增操作码；保存时按报告实际差异参与版本强制 ADJ-04 回避本人提交涉及的争议项/疑难",
+        "v1.25（FZ-08/ADJ-04 未决疑难承接）：合法更换裁定者后旧记录与真实 issueId 保留供审计；当前有效替代裁定者 GET 可读取本人记录与跨记录 handoverOpenIssues 待承接项，PUT 可携带既有 OPEN issueId 承接并显式 RESOLVED；原裁定者因不再具备当前有效分配读写均 404，其他无权主体仍 403，不扩权"
       ],
       "sources": [
         "FR-F14-03",
@@ -166,7 +168,9 @@
         "兼任标注员时须回避本人提交的认定（设计 §3.7.2）",
         "v1.17（FR-F7-08 / 设计 §3.5.2）：定稿（T08）以当前有效关系裁定者本人的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）为权威关系集，经同一新增关系接口（POST /works/{w}/drafts/{d}/relations）保存并由 RelationFinalizeCheck 校验；定稿须 confirm=true 与当前 relationSubmissionDigest，结构完整性通过后方可定稿",
         "v1.18（FR-F7-01/02/04、设计 §7.2.1）：关系轮正式多方比对 POST /works/{w}/relation-compare 复用本操作做写权限校验（仅有效关系裁定者），只读派生，不新增操作码",
-        "v1.19（FR-F7-13、设计 §7.2.1/§7.5.3）：关系轮正式比对报告保存 POST /works/{w}/relation-compare-reports 与回读 GET /works/{w}/relation-compare-reports 复用本操作做权限校验（仅当前有效关系裁定者），不新增操作码"
+        "v1.19（FR-F7-13、设计 §7.2.1/§7.5.3）：关系轮正式比对报告保存 POST /works/{w}/relation-compare-reports 与回读 GET /works/{w}/relation-compare-reports 复用本操作做权限校验（仅当前有效关系裁定者），不新增操作码",
+        "v1.24（FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：逐条认定记录 GET/PUT /works/{w}/adjudication-records/RELATION 复用本操作做权限校验（仅当前有效关系裁定者本人，按工作项 + 轮次 + 裁定者存储），不新增操作码；保存时按报告实际差异参与版本强制 ADJ-04 回避本人提交涉及的争议项/疑难",
+        "v1.25（FZ-08/ADJ-04 未决疑难承接）：合法更换裁定者后旧记录与真实 issueId 保留供审计；当前有效替代裁定者 GET 可读取本人记录与跨记录 handoverOpenIssues 待承接项，PUT 可携带既有 OPEN issueId 承接并显式 RESOLVED；原裁定者因不再具备当前有效分配读写均 404，其他无权主体仍 403，不扩权"
       ],
       "sources": [
         "FR-F14-03",
@@ -393,6 +397,22 @@
         "FR-F14-04",
         "FR-F14-05",
         "FR-F14-06",
+        "issue #75"
+      ]
+    },
+    {
+      "id": "V-11",
+      "text": "逐条认定记录可见性（v1.24，issue #75）：GET/PUT /works/{w}/adjudication-records/{round} 仅对当前有效分配且仍持有对应裁定角色的主体开放（命题轮 ADJUDICATE_PROPOSITION、关系轮 ADJUDICATE_RELATION，兼任不扩权）；记录按「工作项 + 轮次 + 裁定者」隔离，仅裁定者本人可读写，其他裁定者/标注员/创建者不可见（GET 仅返回本人记录，未保存时返回 exists=false 空记录且不泄露他人存在性）；只读 GET 不写审计，写 PUT 须 Idempotency-Key 与 If-Match，冻结/定稿后仍保留历史只读回读（ADJ-07）；引用正式比对报告须为当前有效报告（过期 409 BASE_CHANGED）；目标须命中报告 comparisons 中真实差异，并按实际差异参与版本强制 ADJ-04 回避本人提交涉及的争议项/疑难。 v1.25（未决疑难承接）：合法更换裁定者后旧记录与真实 issueId 保留供审计；当前有效替代裁定者 GET 可读取本人记录及跨记录 handoverOpenIssues 待承接项，PUT 可承接既有 OPEN issueId 并显式 RESOLVED；原裁定者因不再具备当前有效分配读写均 404 NOT_VISIBLE，其他无权主体仍 403 SCOPE_DENIED，不扩权。",
+      "sources": [
+        "FR-F5-05",
+        "FR-F5-06",
+        "FR-F5-12",
+        "FR-F5-13",
+        "FR-F7-07",
+        "FR-F7-13",
+        "ADJ-01",
+        "ADJ-04",
+        "ADJ-07",
         "issue #75"
       ]
     }

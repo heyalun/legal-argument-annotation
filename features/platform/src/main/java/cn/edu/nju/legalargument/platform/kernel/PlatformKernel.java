@@ -1086,6 +1086,7 @@ public class PlatformKernel {
     java.util.Set<String> relAdjudicators = effectiveAssigned(work, RELATION_ADJUDICATOR_ROLE);
     String relationAdjudicatorId =
         relAdjudicators.isEmpty() ? null : relAdjudicators.iterator().next();
+    boolean hasOpenDifficultIssue = store.hasOpenAdjudicationIssue(work.id, "PROPOSITION");
     return new PropositionWorkspace.Prerequisites(
         effectiveSubmitted(work, true),
         effectiveRequired(work, true),
@@ -1095,7 +1096,7 @@ public class PlatformKernel {
         new ArrayList<>(propAnnotators),
         new ArrayList<>(work.propositionSubmissionDrafts),
         java.util.Set.of(),
-        false,
+        hasOpenDifficultIssue,
         true,
         0.0,
         java.util.Set.of(),

@@ -2072,6 +2072,7 @@ public class PlatformCommandController {
     }
 
     draft.submitted = true;
+    draft.submissionId = "sub_" + kernel.nextId("sub");
     draft.revision++;
     String from = work.state;
     String transitionId = null;
@@ -2147,7 +2148,7 @@ public class PlatformCommandController {
     kernel.recordAudit(actor, action, workId, "提交个人草稿 " + draft.id);
 
     Map<String, Object> resp = new LinkedHashMap<>();
-    resp.put("submissionId", "sub_" + kernel.nextId("sub"));
+    resp.put("submissionId", draft.submissionId);
     resp.put("draftId", draft.id);
     resp.put("workId", workId);
     resp.put("state", work.state);
