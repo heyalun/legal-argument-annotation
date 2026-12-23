@@ -5,6 +5,7 @@ import { Link } from '../../router'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
 import { loadWorkView, type DraftSummary, type WorkView } from './workView'
 import { PropositionEditor } from './PropositionEditor'
+import { AdjudicationRecordsPanel } from './AdjudicationRecordsPanel'
 
 export function WorkPropositionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
@@ -97,6 +98,8 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         {detail && <JsonDetails label={'草稿 ' + detail.draft.draftId + ' 已保存内容'} value={detail.content} />}
         </section>
       </>}
+      {view.source?.permissions.adjudicateProposition && (view.frozen || view.work.state === 'PENDING_PROPOSITION_ADJUDICATION') &&
+        <AdjudicationRecordsPanel source={view.source} actorId={actorId} />}
     </>}
   </div>
 }
