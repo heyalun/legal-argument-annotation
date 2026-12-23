@@ -1,0 +1,658 @@
+import { useEffect, useMemo, useState } from 'react'
+import { apiRequest, getActorId } from '../../api/client'
+import { useActorId } from '../../api/useActor'
+import { Link } from '../../router'
+import { ErrorNotice, JsonDetails, PageHeader } from '../platform/ui'
+import {
+  analyzeGuideInput,
+  DEMO_GUIDE_SAMPLE,
+  DEMO_ORDINARY_JUDGMENT,
+  DEMO_REFERENCE_CASE,
+  extractCaseNo,
+  initialCut,
+  LABEL_DICTIONARY,
+  locateDocumentReasoning,
+  validateDocumentMetadata,
+  type DocumentType,
+  type GuideExtractionMode,
+} from './inputLogic'
+import './input.css'
+
+type PrepTab = 'guide' | 'document' | 'dictionary'
+
+export function InputPrepPage() {
+  const actorId = useActorId()
+  const [tab, setTab] = useState<PrepTab>('guide')
+
+  // ---------- 指南导入状态 ----------
+  const [extractionMode, setExtractionMode] = useState<GuideExtractionMode>('PARSED')
+  const [coverText, setCoverText] = useState('中文裁判文书说理部分法律论证结构标注与图示指南 v1.2')
+  const [fileName, setFileName] = useState('guide_v1.2.md')
+  const [manualVersion, setManualVersion] = useState('')
+  const [guideBody, setGuideBody] = useState(DEMO_GUIDE_SAMPLE)
+  const [manualElements, setManualElements] = useState('')
+  const [manualRelations, setManualRelations] = useState('')
+  const [manualDiagrams, setManualDiagrams] = useState('')
+  const [guideSubmitting, setGuideSubmitting] = useState(false)
+  const [guideResult, setGuideResult] = useState<unknown>(null)
+  const [guideError, setGuideError] = useState<unknown>(null)
+
+  // ---------- 文书导入状态 ----------
+  const [docType, setDocType] = useState<DocumentType>('ORDINARY_JUDGMENT')
+  const [docText, setDocText] = useState(DEMO_ORDINARY_JUDGMENT)
+  const [caseNo, setCaseNo] = useState('(2026)苏0106民初9001号')
+  const [court, setCourt] = useState('某市某区人民法院')
+  const [trialLevel, setTrialLevel] = useState('一审')
+  const [judgmentDate, setJudgmentDate] = useState('2026-03-18')
+  const [causeOfAction, setCauseOfAction] = useState('劳务合同纠纷')
+  const [caseType, setCaseType] = useState('参考案例')
+  const [caseName, setCaseName] = useState('甲某诉某商贸服务部房屋租赁合同纠纷案')
+  const [manualStart, setManualStart] = useState('')
+  const [manualEnd, setManualEnd] = useState('')
+  const [docSubmitting, setDocSubmitting] = useState(false)
+  const [docResult, setDocResult] = useState<unknown>(null)
+  const [docError, setDocError] = useState<unknown>(null)
+
+  // 切换操作人时立即清空服务端响应与错误，满足主体隔离规范
+  useEffect(() => {
+    setGuideResult(null)
+    setGuideError(null)
+    setDocResult(null)
+    setDocError(null)
+  }, [actorId])
+
+  const guideAnalysis = useMemo(
+    () =>
+      analyzeGuideInput({
+        extractionMode,
+        coverText,
+        fileName,
+        bodyText: guideBody,
+        manualVersionOverride: manualVersion,
+        manualElementTypes: manualElements,
+        manualRelationTypes: manualRelations,
+        manualDiagramSymbols: manualDiagrams,
+      }),
+    [
+      extractionMode,
+      coverText,
+      fileName,
+      guideBody,
+      manualVersion,
+      manualElements,
+      manualRelations,
+      manualDiagrams,
+    ],
+  )
+
+  const normalizedDocText = useMemo(() => docText.replace(/\r\n/g, '\n'), [docText])
+  const docLocate = useMemo(
+    () => locateDocumentReasoning(docType, normalizedDocText),
+    [docType, normalizedDocText],
+  )
+  const effectiveRange = useMemo(() => {
+    const ms = manualStart.trim() ? Number(manualStart) : null
+    const me = manualEnd.trim() ? Number(manualEnd) : null
+    if (
+      ms !== null &&
+      me !== null &&
+      Number.isInteger(ms) &&
+      Number.isInteger(me) &&
+      ms >= 0 &&
+      me > ms &&
+      me <= normalizedDocText.length
+    ) {
+      return { start16: ms, end16: me }
+    }
+    return docLocate.status === 'LOCATED' ? docLocate.candidates[0] : null
+  }, [manualStart, manualEnd, normalizedDocText.length, docLocate])
+
+  const previewInitialUnits = useMemo(() => {
+    if (!effectiveRange) return []
+    return initialCut(normalizedDocText.slice(effectiveRange.start16, effectiveRange.end16))
+  }, [effectiveRange, normalizedDocText])
+
+  const metadataErrors = useMemo(
+    () =>
+      validateDocumentMetadata({
+        documentType: docType,
+        caseNo,
+        court,
+        trialLevel,
+        judgmentDate,
+        causeOfAction,
+        caseType,
+        caseName,
+      }),
+    [docType, caseNo, court, trialLevel, judgmentDate, causeOfAction, caseType, caseName],
+  )
+
+  function loadDemoDoc(kind: DocumentType) {
+    setDocType(kind)
+    setManualStart('')
+    setManualEnd('')
+    setDocResult(null)
+    setDocError(null)
+    if (kind === 'ORDINARY_JUDGMENT') {
+      setDocText(DEMO_ORDINARY_JUDGMENT)
+      setCaseNo(extractCaseNo('ORDINARY_JUDGMENT', DEMO_ORDINARY_JUDGMENT) ?? '')
+      setCourt('某市某区人民法院')
+      setTrialLevel('一审')
+      setJudgmentDate('2026-03-18')
+      setCauseOfAction('劳务合同纠纷')
+    } else {
+      setDocText(DEMO_REFERENCE_CASE)
+      setCaseNo(extractCaseNo('REFERENCE_CASE', DEMO_REFERENCE_CASE) ?? '2026-07-2-109-001')
+      setCaseType(kind === 'GUIDANCE_CASE' ? '指导性案例' : '参考案例')
+      setCaseName('甲某诉某商贸服务部房屋租赁合同纠纷案')
+    }
+  }
+
+  async function submitGuideImport() {
+    const requestActor = getActorId()
+    setGuideSubmitting(true)
+    setGuideError(null)
+    setGuideResult(null)
+    try {
+      const response = await apiRequest<unknown>('annotation/guides/import', {
+        method: 'POST',
+        autoIdempotency: true,
+        body: {
+          extractionMode,
+          versionNumber: guideAnalysis.versionNumber,
+          gRev: guideAnalysis.gRev,
+          title: coverText,
+          fileName,
+          sections: guideAnalysis.sections,
+          extractedCodes: guideAnalysis.extractedCodes,
+        },
+      })
+      if (getActorId() !== requestActor) return
+      setGuideResult(response)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setGuideError(err)
+    } finally {
+      if (getActorId() === requestActor) {
+        setGuideSubmitting(false)
+      }
+    }
+  }
+
+  async function submitDocumentImport() {
+    if (!effectiveRange) return
+    const requestActor = getActorId()
+    setDocSubmitting(true)
+    setDocError(null)
+    setDocResult(null)
+    try {
+      const response = await apiRequest<unknown>('annotation/documents/import', {
+        method: 'POST',
+        autoIdempotency: true,
+        body: {
+          documentType: docType,
+          caseNo: caseNo.trim(),
+          reasoningRange: effectiveRange,
+          fullText: normalizedDocText,
+          metadata:
+            docType === 'ORDINARY_JUDGMENT'
+              ? { court, trialLevel, judgmentDate, causeOfAction }
+              : { caseType, caseName },
+        },
+      })
+      if (getActorId() !== requestActor) return
+      setDocResult(response)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setDocError(err)
+    } finally {
+      if (getActorId() === requestActor) {
+        setDocSubmitting(false)
+      }
+    }
+  }
+
+  const nonPropLabels = LABEL_DICTIONARY.labels.filter((l) => l.kind === 'NON_PROPOSITION')
+  const propLabels = LABEL_DICTIONARY.labels.filter((l) => l.kind === 'PROPOSITION')
+
+  return (
+    <div className="page" data-input-page="prep">
+      <PageHeader
+        title="输入准备（F1 指南与文书导入）"
+        subtitle="对齐 contracts/input/ v1.4：指南三章节解析与双降级、三类文书裁判理由定位、唯一 15 码标签字典。"
+        actions={
+          <Link to="/platform/tasks" className="btn btn-secondary">
+            前往任务列表
+          </Link>
+        }
+      />
+
+      <div className="input-tabs" role="tablist" aria-label="输入准备功能切换">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'guide'}
+          className={`input-tab ${tab === 'guide' ? 'active' : ''}`}
+          onClick={() => setTab('guide')}
+        >
+          1. 指南导入与校验
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'document'}
+          className={`input-tab ${tab === 'document' ? 'active' : ''}`}
+          onClick={() => setTab('document')}
+        >
+          2. 文书导入与范围确认
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'dictionary'}
+          className={`input-tab ${tab === 'dictionary' ? 'active' : ''}`}
+          onClick={() => setTab('dictionary')}
+        >
+          3. 唯一 15 码标签字典（{LABEL_DICTIONARY.contractVersion}）
+        </button>
+      </div>
+
+      {tab === 'guide' && (
+        <section className="panel" data-panel="guide-import">
+          <div className="input-field-row">
+            <div className="input-field">
+              <label htmlFor="guide-mode">解析方式（FR-F1-03 双降级入口）</label>
+              <select
+                id="guide-mode"
+                value={extractionMode}
+                onChange={(e) => setExtractionMode(e.target.value as GuideExtractionMode)}
+              >
+                <option value="PARSED">PARSED · 自动解析指南正文</option>
+                <option value="TEMPLATE_PASTE">TEMPLATE_PASTE · 从模板粘贴（降级入口 1）</option>
+                <option value="MANUAL">MANUAL · 手工录入三章节（降级入口 2）</option>
+              </select>
+            </div>
+            <div className="input-field">
+              <label htmlFor="guide-cover">封面/标题（版本号提取优先 1）</label>
+              <input
+                id="guide-cover"
+                value={coverText}
+                onChange={(e) => setCoverText(e.target.value)}
+              />
+            </div>
+            <div className="input-field">
+              <label htmlFor="guide-file">文件名（版本号提取优先 3）</label>
+              <input
+                id="guide-file"
+                value={fileName}
+                onChange={(e) => setFileName(e.target.value)}
+              />
+            </div>
+            <div className="input-field">
+              <label htmlFor="guide-ver">人工补录版本号（三处缺失时）</label>
+              <input
+                id="guide-ver"
+                placeholder="如 v1.2"
+                value={manualVersion}
+                onChange={(e) => setManualVersion(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {extractionMode === 'MANUAL' ? (
+            <div className="input-field-row">
+              <div className="input-field">
+                <label htmlFor="manual-el">§4 要素类型体系</label>
+                <textarea
+                  id="manual-el"
+                  value={manualElements}
+                  onChange={(e) => setManualElements(e.target.value)}
+                  placeholder="粘贴或输入 15 码要素定义（含 SM-C，禁用 GM-C）"
+                />
+              </div>
+              <div className="input-field">
+                <label htmlFor="manual-rel">§5 命题间关系类型</label>
+                <textarea
+                  id="manual-rel"
+                  value={manualRelations}
+                  onChange={(e) => setManualRelations(e.target.value)}
+                  placeholder="S / A / J / M / I 关系规则"
+                />
+              </div>
+              <div className="input-field">
+                <label htmlFor="manual-dia">§6 图示规则</label>
+                <textarea
+                  id="manual-dia"
+                  value={manualDiagrams}
+                  onChange={(e) => setManualDiagrams(e.target.value)}
+                  placeholder="命题矩形与五类关系符号规则"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="input-field">
+              <label htmlFor="guide-body">指南正文（自动抽取三必需章节）</label>
+              <textarea
+                id="guide-body"
+                value={guideBody}
+                onChange={(e) => setGuideBody(e.target.value)}
+              />
+            </div>
+          )}
+
+          <div className="placeholder-actions" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setExtractionMode('PARSED')
+                setGuideBody(DEMO_GUIDE_SAMPLE)
+              }}
+            >
+              载入 v1.2 标准示例
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setExtractionMode('PARSED')
+                setGuideBody(
+                  DEMO_GUIDE_SAMPLE.replace(
+                    'SM-C 合同及合同解释',
+                    '合同及合同解释（归入一般规范判断 GM 类）',
+                  ),
+                )
+              }}
+            >
+              模拟编码冲突（不阻断）
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={guideAnalysis.bindingBlocked || guideSubmitting}
+              onClick={submitGuideImport}
+            >
+              {guideSubmitting ? '提交中…' : '提交指南导入（POST /guides/import）'}
+            </button>
+          </div>
+
+          <div className="input-metrics">
+            <div className="input-metric-card">
+              <div className="input-metric-label">识别版本号 / gRev</div>
+              <div className="input-metric-value">{guideAnalysis.gRev ?? '未识别（阻断）'}</div>
+            </div>
+            <div className="input-metric-card">
+              <div className="input-metric-label">必需章节</div>
+              <div className="input-metric-value">
+                {Object.keys(guideAnalysis.sections).length} / 3
+              </div>
+            </div>
+            <div className="input-metric-card">
+              <div className="input-metric-label">已识别编码</div>
+              <div className="input-metric-value">{guideAnalysis.extractedCodes.length} / 15</div>
+            </div>
+            <div className="input-metric-card">
+              <div className="input-metric-label">绑定状态</div>
+              <div className="input-metric-value">
+                {guideAnalysis.bindingBlocked ? '阻断绑定' : '待确认绑定'}
+              </div>
+            </div>
+          </div>
+
+          <h3 className="sub-heading">校验报告（五类：CONSISTENT / MISSING / EXTRA / CODE_CONFLICT / SEMANTIC_CONFLICT）</h3>
+          <ul className="input-report-list">
+            {guideAnalysis.reportItems.map((item, idx) => (
+              <li
+                key={`${item.code}-${idx}`}
+                className={`input-report-item ${
+                  item.blocking
+                    ? 'blocking'
+                    : item.category === 'CONSISTENT'
+                      ? 'ok'
+                      : 'warning'
+                }`}
+              >
+                <strong>
+                  [{item.category}] {item.code} · {item.location}
+                  {item.blocking ? '（阻断）' : '（不阻断）'}
+                </strong>
+                <p style={{ margin: '4px 0 0' }}>{item.message}</p>
+                {item.suggestedFix && (
+                  <small className="muted">建议：{item.suggestedFix}</small>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <ErrorNotice error={guideError} />
+          {guideResult !== null && <JsonDetails value={guideResult} label="查看指南导入接口回执" />}
+        </section>
+      )}
+
+      {tab === 'document' && (
+        <section className="panel" data-panel="document-import">
+          <div className="input-field-row">
+            <div className="input-field">
+              <label htmlFor="doc-type">文书类型（I-04 必填项随类型切换）</label>
+              <select
+                id="doc-type"
+                value={docType}
+                onChange={(e) => setDocType(e.target.value as DocumentType)}
+              >
+                <option value="ORDINARY_JUDGMENT">ORDINARY_JUDGMENT · 原始判决书</option>
+                <option value="GUIDANCE_CASE">GUIDANCE_CASE · 指导性案例</option>
+                <option value="REFERENCE_CASE">REFERENCE_CASE · 参考案例</option>
+              </select>
+            </div>
+            <div className="input-field">
+              <label htmlFor="doc-caseno">caseNo 业务主键（必填 ≤100 字）</label>
+              <input
+                id="doc-caseno"
+                value={caseNo}
+                onChange={(e) => setCaseNo(e.target.value)}
+              />
+            </div>
+            {docType === 'ORDINARY_JUDGMENT' ? (
+              <>
+                <div className="input-field">
+                  <label htmlFor="doc-court">裁判法院</label>
+                  <input id="doc-court" value={court} onChange={(e) => setCourt(e.target.value)} />
+                </div>
+                <div className="input-field">
+                  <label htmlFor="doc-level">审级</label>
+                  <select
+                    id="doc-level"
+                    value={trialLevel}
+                    onChange={(e) => setTrialLevel(e.target.value)}
+                  >
+                    <option value="一审">一审</option>
+                    <option value="二审">二审</option>
+                    <option value="再审">再审</option>
+                  </select>
+                </div>
+                <div className="input-field">
+                  <label htmlFor="doc-date">裁判日期</label>
+                  <input
+                    id="doc-date"
+                    value={judgmentDate}
+                    onChange={(e) => setJudgmentDate(e.target.value)}
+                  />
+                </div>
+                <div className="input-field">
+                  <label htmlFor="doc-cause">案由</label>
+                  <input
+                    id="doc-cause"
+                    value={causeOfAction}
+                    onChange={(e) => setCauseOfAction(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="input-field">
+                  <label htmlFor="doc-casetype">案例类型</label>
+                  <input
+                    id="doc-casetype"
+                    value={caseType}
+                    onChange={(e) => setCaseType(e.target.value)}
+                  />
+                </div>
+                <div className="input-field">
+                  <label htmlFor="doc-casename">案件名称</label>
+                  <input
+                    id="doc-casename"
+                    value={caseName}
+                    onChange={(e) => setCaseName(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="placeholder-actions" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => loadDemoDoc('ORDINARY_JUDGMENT')}
+            >
+              载入脱敏演示文书一（普通判决书）
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => loadDemoDoc('REFERENCE_CASE')}
+            >
+              载入脱敏演示文书二（参考案例）
+            </button>
+          </div>
+
+          <div className="input-grid-2">
+            <div className="input-field">
+              <label htmlFor="doc-fulltext">文书原文（UTF-16 逐字保留，非裁判理由区只读）</label>
+              <textarea
+                id="doc-fulltext"
+                style={{ minHeight: 220 }}
+                value={docText}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setDocText(next)
+                  const detected = extractCaseNo(docType, next)
+                  if (detected) setCaseNo(detected)
+                }}
+              />
+              <div className="input-field-row" style={{ marginTop: 8 }}>
+                <div className="input-field">
+                  <label htmlFor="range-start">人工覆盖 start16（可选）</label>
+                  <input
+                    id="range-start"
+                    placeholder={effectiveRange ? String(effectiveRange.start16) : '0'}
+                    value={manualStart}
+                    onChange={(e) => setManualStart(e.target.value)}
+                  />
+                </div>
+                <div className="input-field">
+                  <label htmlFor="range-end">人工覆盖 end16（可选）</label>
+                  <input
+                    id="range-end"
+                    placeholder={effectiveRange ? String(effectiveRange.end16) : ''}
+                    value={manualEnd}
+                    onChange={(e) => setManualEnd(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="sub-heading" style={{ marginTop: 0 }}>
+                裁判理由定位预览（{docLocate.status}）
+              </h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                {docLocate.message}
+                {effectiveRange &&
+                  ` · 区间 [${effectiveRange.start16}, ${effectiveRange.end16})，初切 U 单元 ${previewInitialUnits.length} 个`}
+              </p>
+              <div className="input-highlight-box">
+                {effectiveRange ? (
+                  <>
+                    <span>{normalizedDocText.slice(0, effectiveRange.start16)}</span>
+                    <mark className="input-highlight-mark">
+                      {normalizedDocText.slice(effectiveRange.start16, effectiveRange.end16)}
+                    </mark>
+                    <span>{normalizedDocText.slice(effectiveRange.end16)}</span>
+                  </>
+                ) : (
+                  normalizedDocText
+                )}
+              </div>
+            </div>
+          </div>
+
+          {metadataErrors.length > 0 && (
+            <div className="notice notice-error" role="alert" style={{ marginTop: 12 }}>
+              <strong>元数据/caseNo 校验未通过（422 VALIDATION_FAILED）</strong>
+              <ul className="detail-list">
+                {metadataErrors.map((msg) => (
+                  <li key={msg}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="placeholder-actions" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!effectiveRange || metadataErrors.length > 0 || docSubmitting}
+              onClick={submitDocumentImport}
+            >
+              {docSubmitting ? '提交中…' : '确认固定并导入（POST /documents/import）'}
+            </button>
+          </div>
+
+          <ErrorNotice error={docError} />
+          {docResult !== null && <JsonDetails value={docResult} label="查看文书导入接口回执" />}
+        </section>
+      )}
+
+      {tab === 'dictionary' && (
+        <section className="panel" data-panel="label-dictionary">
+          <div className="badge-row">
+            <span className="badge badge-ok">
+              唯一标签字典 {LABEL_DICTIONARY.contractVersion}（共 {LABEL_DICTIONARY.labels.length}{' '}
+              码）
+            </span>
+            <span className="badge badge-warn">禁用：GM-C（应为 SM-C） · 废弃：Non（应为 Non-O）</span>
+          </div>
+
+          <h3 className="sub-heading">非命题要素（6 类 · 不参与关系连边）</h3>
+          <div className="input-dict-grid">
+            {nonPropLabels.map((item) => (
+              <article key={item.code} className="input-dict-card" data-label-code={item.code}>
+                <strong>
+                  {item.code} · {item.nameZh}
+                </strong>
+                <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+                  {item.definition}
+                </p>
+              </article>
+            ))}
+          </div>
+
+          <h3 className="sub-heading">命题要素（9 类 · 可作为关系端点）</h3>
+          <div className="input-dict-grid">
+            {propLabels.map((item) => (
+              <article key={item.code} className="input-dict-card" data-label-code={item.code}>
+                <strong>
+                  {item.code} · {item.nameZh}
+                </strong>
+                <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+                  {item.definition}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
