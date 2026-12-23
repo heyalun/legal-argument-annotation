@@ -53,10 +53,12 @@ export function InputPrepPage() {
   const [docResult, setDocResult] = useState<unknown>(null)
   const [docError, setDocError] = useState<unknown>(null)
 
-  // 切换操作人时立即清空服务端响应与错误，满足主体隔离规范
+  // 切换操作人时立即清空服务端响应、错误与在途提交态，避免切主体后按钮卡死或串数据
   useEffect(() => {
+    setGuideSubmitting(false)
     setGuideResult(null)
     setGuideError(null)
+    setDocSubmitting(false)
     setDocResult(null)
     setDocError(null)
   }, [actorId])

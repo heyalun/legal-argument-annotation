@@ -26,7 +26,11 @@ function InputStandalonePreview() {
             预览：切分对齐（#/platform/works/w_demo_01/input）
           </button>
         </div>
-        {view === 'prep' ? <InputPrepPage /> : <WorkCutPage workId="w_demo_01" />}
+        {view === 'prep' ? (
+          <InputPrepPage />
+        ) : (
+          <WorkCutPage workId="w_demo_01" standalonePreview />
+        )}
       </div>
     </RouterProvider>
   )

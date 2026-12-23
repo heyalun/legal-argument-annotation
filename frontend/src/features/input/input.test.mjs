@@ -118,6 +118,50 @@ test('输入域纯前端逻辑与唯一 15 码字典、初切、编辑预警及�
     const singleRep = logic.evaluateSingleCut('r-single', [10, 20], 0.1)
     assert.equal(singleRep.outcome, 'PASS')
     assert.equal(singleRep.recommendedRoute, 'PASS_SINGLE_RESULT')
+
+    // 6. WorkCutPage 访问与阶段守卫（NOT_VISIBLE / 加载失败 / 已过切割阶段）
+    assert.deepEqual(
+      logic.resolveWorkCutAccess({
+        standalonePreview: false,
+        actorId: 'u_teacher',
+        loading: false,
+        hasError: true,
+        workLoaded: false,
+      }),
+      { visible: false, editable: false, readOnlyReason: null },
+    )
+    assert.deepEqual(
+      logic.resolveWorkCutAccess({
+        standalonePreview: false,
+        actorId: '',
+        loading: false,
+        hasError: false,
+        workLoaded: false,
+      }),
+      { visible: false, editable: false, readOnlyReason: null },
+    )
+    assert.deepEqual(
+      logic.resolveWorkCutAccess({
+        standalonePreview: false,
+        actorId: 'u_prop_ann_01',
+        loading: false,
+        hasError: false,
+        workLoaded: true,
+        workState: 'PENDING_CUT',
+      }),
+      { visible: true, editable: true, readOnlyReason: null },
+    )
+    const closedStage = logic.resolveWorkCutAccess({
+      standalonePreview: false,
+      actorId: 'u_prop_ann_01',
+      loading: false,
+      hasError: false,
+      workLoaded: true,
+      workState: 'FINALIZED',
+    })
+    assert.equal(closedStage.visible, true)
+    assert.equal(closedStage.editable, false)
+    assert.ok(closedStage.readOnlyReason.includes('FINALIZED'))
   } finally {
     await server.close()
   }
@@ -152,11 +196,27 @@ test('InputPrepPage 与 WorkCutPage SSR 渲染结构完整且无运行时错误'
     assert.ok(prepHtml.includes('POST /guides/import'))
     assert.ok(prepHtml.includes('gRev-v1.2'))
 
-    const cutHtml = renderToStaticMarkup(
+    // 未鉴权/未加载成功工作项时不得渲染编辑区与可点击提交/重置按钮（PR #58 走查修复）
+    const lockedCutHtml = renderToStaticMarkup(
       createElement(RouterProvider, null, createElement(WorkCutPage, { workId: 'w_demo_01' })),
+    )
+    assert.ok(lockedCutHtml.includes('data-input-page="work-cut"'))
+    assert.ok(lockedCutHtml.includes('data-work-id="w_demo_01"'))
+    assert.equal(lockedCutHtml.includes('data-panel="cut-editor"'), false)
+    assert.equal(lockedCutHtml.includes('重置为初切 U 单元'), false)
+    assert.equal(lockedCutHtml.includes('提交个人切割版'), false)
+
+    // 独立预览模式仍可完整渲染编辑与一致性面板
+    const cutHtml = renderToStaticMarkup(
+      createElement(
+        RouterProvider,
+        null,
+        createElement(WorkCutPage, { workId: 'w_demo_01', standalonePreview: true }),
+      ),
     )
     assert.ok(cutHtml.includes('data-input-page="work-cut"'))
     assert.ok(cutHtml.includes('data-work-id="w_demo_01"'))
+    assert.ok(cutHtml.includes('data-panel="cut-editor"'))
     assert.ok(cutHtml.includes('切分对齐（F3）'))
     assert.ok(cutHtml.includes('SRS 差异率'))
     assert.ok(cutHtml.includes('POST /works/{w}/cut-verify-pass'))

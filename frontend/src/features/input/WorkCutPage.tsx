@@ -14,6 +14,7 @@ import {
   internalCutOffsets,
   locateDocumentReasoning,
   mergeCutUnits,
+  resolveWorkCutAccess,
   splitCutUnit,
   type CutReport,
   type CutUnit,
@@ -42,7 +43,13 @@ function defaultReasoningText(): string {
   return DEMO_ORDINARY_JUDGMENT
 }
 
-export function WorkCutPage({ workId }: { workId: string }) {
+export function WorkCutPage({
+  workId,
+  standalonePreview = false,
+}: {
+  workId: string
+  standalonePreview?: boolean
+}) {
   const actorId = useActorId()
   const workBase = `/platform/works/${encodeURIComponent(workId)}`
 
@@ -67,15 +74,26 @@ export function WorkCutPage({ workId }: { workId: string }) {
   const [verifyResult, setVerifyResult] = useState<unknown>(null)
   const [verifyError, setVerifyError] = useState<unknown>(null)
 
-  // 按 actorId 隔离拉取工作项摘要，切主体时清空旧数据并忽略过期回包
+  // 按 workId + actorId 隔离重置本地草稿与拉取工作项摘要，切主体/切工作项立即清旧数据、复位在途态并丢弃过期回包
   useEffect(() => {
     const requestActor = getActorId()
     setWork(null)
+    setWorkLoading(false)
     setWorkError(null)
+    setVerifySubmitting(false)
     setVerifyResult(null)
     setVerifyError(null)
+    if (!standalonePreview) {
+      setUnits(initialCut(reasoningText))
+      setSubmitted(false)
+      setEditError(null)
+      setSplitInputs({})
+      setHistoryReports([])
+      setRecutPerformed(false)
+      setDisputeReason('')
+    }
 
-    if (!requestActor) {
+    if (!requestActor || standalonePreview) {
       return
     }
     let cancelled = false
@@ -98,7 +116,7 @@ export function WorkCutPage({ workId }: { workId: string }) {
     return () => {
       cancelled = true
     }
-  }, [workId, actorId])
+  }, [workId, actorId, standalonePreview, reasoningText])
 
   const warnings = useMemo(() => inspectCutWarnings(units), [units])
   const warningByOrdinal = useMemo(() => {
@@ -227,6 +245,17 @@ export function WorkCutPage({ workId }: { workId: string }) {
       ? 0
       : Math.round((reasoningText.length / units.length) * 100) / 100
 
+  const access = resolveWorkCutAccess({
+    standalonePreview,
+    actorId,
+    loading: workLoading,
+    hasError: workError !== null,
+    workLoaded: work !== null,
+    workState: work?.state,
+  })
+  const canRenderWorkspace = access.visible
+  const isReadOnly = submitted || !access.editable
+
   return (
     <div className="page" data-input-page="work-cut" data-work-id={workId}>
       <PageHeader
@@ -248,17 +277,34 @@ export function WorkCutPage({ workId }: { workId: string }) {
         }
       />
 
+      {!standalonePreview && !actorId && (
+        <section className="panel" data-panel="cut-locked">
+          <p className="muted" style={{ margin: 0 }}>
+            请先在右上角填写当前操作人（X-Actor-Id），确认工作项可见后方可查看与编辑切分草稿。
+          </p>
+        </section>
+      )}
       {workLoading && <LoadingLine label="正在加载工作项摘要…" />}
       <ErrorNotice error={workError} />
 
+      {canRenderWorkspace && (
       <div className="input-grid-2">
         <section className="panel" data-panel="cut-editor">
+          {access.readOnlyReason && (
+            <div className="notice" role="status" style={{ marginBottom: 10 }}>
+              {access.readOnlyReason}
+            </div>
+          )}
           <div className="badge-row">
             <span className="badge badge-ok">单元数：{units.length}</span>
             <span className="badge badge-muted">均长：{avgLen} 字</span>
             <span className="badge badge-muted">内部切点：{myInternalCuts.length}</span>
-            <span className={`badge ${submitted ? 'badge-warn' : 'badge-ok'}`}>
-              {submitted ? '已提交（只读锁定）' : '个人草稿（可编辑）'}
+            <span className={`badge ${isReadOnly ? 'badge-warn' : 'badge-ok'}`}>
+              {!access.editable
+                ? '阶段已关闭（只读）'
+                : submitted
+                  ? '已提交（只读锁定）'
+                  : '个人草稿（可编辑）'}
             </span>
           </div>
 
@@ -266,7 +312,7 @@ export function WorkCutPage({ workId }: { workId: string }) {
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={submitted}
+              disabled={isReadOnly}
               onClick={() => {
                 setUnits(initialCut(reasoningText))
                 setEditError(null)
@@ -278,12 +324,18 @@ export function WorkCutPage({ workId }: { workId: string }) {
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!access.editable}
                 onClick={() => setSubmitted(true)}
               >
                 提交个人切割版
               </button>
             ) : (
-              <button type="button" className="btn btn-secondary" onClick={handleStartRecut}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!access.editable}
+                onClick={handleStartRecut}
+              >
                 新建重切版本（标记已重切）
               </button>
             )}
@@ -321,7 +373,7 @@ export function WorkCutPage({ workId }: { workId: string }) {
                     </ul>
                   )}
 
-                  {!submitted && (
+                  {!isReadOnly && (
                     <div className="input-cut-controls">
                       <input
                         type="number"
@@ -483,6 +535,7 @@ export function WorkCutPage({ workId }: { workId: string }) {
               type="button"
               className="btn btn-primary"
               disabled={
+                !access.editable ||
                 verifySubmitting ||
                 (comparisonReport.outcome !== 'PASS' && (!canEscalate || !disputeReason.trim()))
               }
@@ -500,6 +553,7 @@ export function WorkCutPage({ workId }: { workId: string }) {
           )}
         </section>
       </div>
+      )}
     </div>
   )
 }

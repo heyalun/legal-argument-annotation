@@ -793,6 +793,43 @@ export function evaluateCutPair(
   }
 }
 
+export const CUTTING_EDITABLE_STATES: ReadonlySet<string> = new Set([
+  'PENDING_CUT',
+  'CUT_VERIFYING',
+  'CUT_ALIGNING',
+])
+
+export interface WorkCutAccessState {
+  visible: boolean
+  editable: boolean
+  readOnlyReason: string | null
+}
+
+/** 判定 WorkCutPage 的工作区可见性与可编辑性（守卫 NOT_VISIBLE / 加载失败 / 已过切割阶段）。 */
+export function resolveWorkCutAccess(params: {
+  standalonePreview: boolean
+  actorId: string
+  loading: boolean
+  hasError: boolean
+  workLoaded: boolean
+  workState?: string
+}): WorkCutAccessState {
+  if (params.standalonePreview) {
+    return { visible: true, editable: true, readOnlyReason: null }
+  }
+  if (!params.actorId.trim() || params.loading || params.hasError || !params.workLoaded) {
+    return { visible: false, editable: false, readOnlyReason: null }
+  }
+  if (params.workState && !CUTTING_EDITABLE_STATES.has(params.workState)) {
+    return {
+      visible: true,
+      editable: false,
+      readOnlyReason: `当前工作项状态为 ${params.workState}，已离开切割阶段，切分记录仅只读查看。`,
+    }
+  }
+  return { visible: true, editable: true, readOnlyReason: null }
+}
+
 export function canEscalateProportionDispute(
   reports: CutReport[],
   recutPerformed: boolean,
