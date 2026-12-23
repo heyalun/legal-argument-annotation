@@ -4,7 +4,9 @@ import cn.edu.nju.legalargument.core.TextInterval;
 import cn.edu.nju.legalargument.proposition.PropositionElement;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,6 +38,10 @@ public class PropositionBinding {
   public List<PropositionWorkspace.FrozenVersion> versions = new ArrayList<>();
   /** 命题域冻结幂等回执。 */
   public List<PropositionWorkspace.FreezeReceipt> receipts = new ArrayList<>();
+  /** 正式命题写入的个人草稿（按标注员，draftId 对齐平台草稿 ID）。 */
+  public Map<String, PropositionWorkspace.PersonalDraft> personalDrafts = new LinkedHashMap<>();
+  /** 正式命题提交的不变快照（仅追加）。 */
+  public List<PropositionWorkspace.Submission> submissions = new ArrayList<>();
   /** 命题域修订号（FreezeCommand.expectedRevision）。 */
   public long revision = 1;
 
@@ -113,6 +119,52 @@ public class PropositionBinding {
           .append(';');
     }
     sb.append('|').append(receipts.size());
+    sb.append("|PD|");
+    for (Map.Entry<String, PropositionWorkspace.PersonalDraft> entry :
+        personalDrafts.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey())
+            .toList()) {
+      PropositionWorkspace.PersonalDraft pd = entry.getValue();
+      sb.append(entry.getKey())
+          .append(':')
+          .append(pd.draftId())
+          .append(':')
+          .append(pd.ownerId())
+          .append(':')
+          .append(pd.rowVersion())
+          .append(':')
+          .append(pd.submitted())
+          .append(':');
+      appendElements(sb, pd.elements());
+    }
+    sb.append("|SUB|");
+    for (PropositionWorkspace.Submission submission : submissions) {
+      sb.append(submission.submissionId())
+          .append(':')
+          .append(submission.ownerId())
+          .append(':')
+          .append(submission.submittedAt())
+          .append(':');
+      appendElements(sb, submission.elements());
+    }
     return sb.toString();
+  }
+
+  private static void appendElements(
+      StringBuilder sb, List<PropositionElement> elements) {
+    for (PropositionElement e : elements) {
+      sb.append(e.elementId())
+          .append(':')
+          .append(e.displayNo())
+          .append(':')
+          .append(e.start16())
+          .append('-')
+          .append(e.end16())
+          .append(':')
+          .append(e.typeCode())
+          .append(':')
+          .append(e.quoteHash())
+          .append(';');
+    }
   }
 }

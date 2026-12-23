@@ -58,6 +58,8 @@ public final class PropositionBridge {
         binding.decisionDraft,
         binding.versions,
         binding.receipts,
+        binding.personalDrafts,
+        binding.submissions,
         clock);
   }
 
@@ -67,6 +69,8 @@ public final class PropositionBridge {
     binding.decisionDraft = snapshot.decisionDraft();
     binding.versions = new ArrayList<>(snapshot.versions());
     binding.receipts = new ArrayList<>(snapshot.receipts());
+    binding.personalDrafts = new java.util.LinkedHashMap<>(snapshot.personalDrafts());
+    binding.submissions = new ArrayList<>(snapshot.submissions());
     binding.revision = snapshot.revision();
   }
 
