@@ -98,6 +98,18 @@ public final class AdjudicationRecord {
     summary.put("itemCount", items.size());
     summary.put("difficultIssueCount", difficultIssues.size());
     summary.put("openDifficultIssueCount", openDifficultIssueCount());
+    List<String> openIssueIds = new ArrayList<>();
+    List<String> handoverIssueIds = new ArrayList<>();
+    for (Issue issue : difficultIssues) {
+      if ("OPEN".equals(issue.status)) {
+        openIssueIds.add(issue.issueId);
+      }
+      if (issue.handoverFromAdjudicatorId != null) {
+        handoverIssueIds.add(issue.issueId + "<-" + issue.handoverFromAdjudicatorId);
+      }
+    }
+    summary.put("openIssueIds", openIssueIds);
+    summary.put("handoverIssueIds", handoverIssueIds);
     return summary;
   }
 
@@ -273,6 +285,8 @@ public final class AdjudicationRecord {
     public final String adjudicatorId;
     public final String createdAt;
     public final String updatedAt;
+    public final String handoverFromAdjudicatorId;
+    public final String handoverFromRecordId;
 
     public Issue(
         String issueId,
@@ -284,7 +298,9 @@ public final class AdjudicationRecord {
         List<String> guideClauses,
         String adjudicatorId,
         String createdAt,
-        String updatedAt) {
+        String updatedAt,
+        String handoverFromAdjudicatorId,
+        String handoverFromRecordId) {
       this.issueId = issueId;
       this.title = title;
       this.description = description;
@@ -295,6 +311,8 @@ public final class AdjudicationRecord {
       this.adjudicatorId = adjudicatorId;
       this.createdAt = createdAt;
       this.updatedAt = updatedAt;
+      this.handoverFromAdjudicatorId = handoverFromAdjudicatorId;
+      this.handoverFromRecordId = handoverFromRecordId;
     }
 
     public Map<String, Object> view() {
@@ -309,6 +327,8 @@ public final class AdjudicationRecord {
       view.put("adjudicatorId", adjudicatorId);
       view.put("createdAt", createdAt);
       view.put("updatedAt", updatedAt);
+      view.put("handoverFromAdjudicatorId", handoverFromAdjudicatorId);
+      view.put("handoverFromRecordId", handoverFromRecordId);
       return view;
     }
 
@@ -331,7 +351,11 @@ public final class AdjudicationRecord {
           + "#"
           + createdAt
           + "#"
-          + updatedAt;
+          + updatedAt
+          + "#"
+          + (handoverFromAdjudicatorId == null ? "" : handoverFromAdjudicatorId)
+          + "#"
+          + (handoverFromRecordId == null ? "" : handoverFromRecordId);
     }
   }
 }

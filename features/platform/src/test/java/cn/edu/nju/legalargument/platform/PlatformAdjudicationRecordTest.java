@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
@@ -61,6 +62,7 @@ class PlatformAdjudicationRecordTest {
     putActor("p1", "PROPOSITION_ANNOTATOR");
     putActor("p2", "PROPOSITION_ANNOTATOR");
     putActor("pa", "PROPOSITION_ADJUDICATOR");
+    putActor("pa2", "PROPOSITION_ADJUDICATOR");
     putActor("r1", "RELATION_ANNOTATOR");
     putActor("r2", "RELATION_ANNOTATOR");
     putActor("ra", "RELATION_ADJUDICATOR");
@@ -613,6 +615,17 @@ class PlatformAdjudicationRecordTest {
     assertEquals("VALIDATION_FAILED", json(dropped).path("error").path("code").asText());
     assertEquals(beforeDrop, store.snapshot(), "不得通过删除未决疑难条目消除未决事实");
 
+    MvcResult omitted =
+        putJson(
+            url,
+            "pa",
+            "k-adj-fz08-omit",
+            "\"1\"",
+            "{\"reportId\":\"" + reportId + "\"}");
+    assertEquals(422, omitted.getResponse().getStatus(), raw(omitted));
+    assertEquals("VALIDATION_FAILED", json(omitted).path("error").path("code").asText());
+    assertEquals(beforeDrop, store.snapshot(), "缺省 difficultIssues 字段同样不得消除既有未决疑难");
+
     String resolvedBody =
         "{"
             + "\"reportId\":\"" + reportId + "\","
@@ -1005,5 +1018,172 @@ class PlatformAdjudicationRecordTest {
     assertEquals(422, crossRound.getResponse().getStatus(), raw(crossRound));
     assertEquals("VALIDATION_FAILED", json(crossRound).path("error").path("code").asText());
     assertEquals(beforeWrong, store.snapshot(), "跨轮/不存在报告拒绝零副作用");
+  }
+
+  /** 7）合法更换裁定者：保留旧记录与真实 issueId，新裁定者可读取并承接解决原 OPEN 疑难，T06 放行。 */
+  @Test
+  void replacementAdjudicatorCanTakeOverAndResolveRevokedOpenIssue() throws Exception {
+    String workId = preparePropositionAdjudication("k-adj-handover");
+    JsonNode report = savePropositionReport(workId, "k-adj-handover-report");
+    String reportId = report.path("reportId").asText();
+    String url = "/api/v1/annotation/works/" + workId + "/adjudication-records/PROPOSITION";
+    String openBody =
+        "{"
+            + "\"reportId\":\"" + reportId + "\","
+            + "\"difficultIssues\":[{"
+            + "\"title\":\"标签之争\","
+            + "\"description\":\"未决疑难须由接任裁定者承接解决\","
+            + "\"targetKind\":\"ELEMENT\","
+            + "\"differenceCode\":\"LABEL_MISMATCH\","
+            + "\"elementId\":\"p1\","
+            + "\"versionUserIds\":[\"p1\",\"p2\"],"
+            + "\"status\":\"OPEN\","
+            + "\"guideClauses\":[\"指南 §4.3\"]"
+            + "}]}";
+    MvcResult saved = putJson(url, "pa", "k-adj-handover-save1", "\"0\"", openBody);
+    assertEquals(200, saved.getResponse().getStatus(), raw(saved));
+    JsonNode paRec = json(saved);
+    String issueId = paRec.path("difficultIssues").get(0).path("issueId").asText();
+    String paRecordId = paRec.path("recordId").asText();
+    String createdAt = paRec.path("difficultIssues").get(0).path("createdAt").asText();
+
+    // 更换前 OPEN 疑难阻断 T06 且零副作用
+    var beforeBlocked = store.snapshot();
+    MvcResult blocked = freeze(workId, "pa", "k-adj-handover-freeze-before");
+    assertEquals(422, blocked.getResponse().getStatus(), raw(blocked));
+    assertEquals("VALIDATION_FAILED", json(blocked).path("error").path("code").asText());
+    assertEquals(beforeBlocked, store.snapshot(), "更换前 T06 阻断零副作用");
+
+    // 创建者通过现有人员变更路由将命题裁定者 pa 合法替换为已注册的 pa2（保留 p1/p2）
+    String assignmentBody =
+        "{"
+            + "\"round\":\"PROPOSITION\","
+            + "\"annotatorIds\":[\"p1\",\"p2\"],"
+            + "\"adjudicatorId\":\"pa2\","
+            + "\"coAssignmentAcknowledged\":false,"
+            + "\"reason\":\"原裁定者替换，承接未决疑难\""
+            + "}";
+    MvcResult changed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/assignments",
+            "creator",
+            "k-adj-handover-assign",
+            store.work(workId).etag(),
+            assignmentBody);
+    assertEquals(200, changed.getResponse().getStatus(), raw(changed));
+    assertEquals(
+        "pa2",
+        store.work(workId).assignedIds("PROPOSITION_ADJUDICATOR").iterator().next());
+    assertEquals(1, auditCount("PERSONNEL_CHANGE"));
+
+    // 旧主体撤权后不可读写；其他无权主体仍拒绝；全部零副作用
+    var beforeOldAccess = store.snapshot();
+    MvcResult oldGet = mvc.perform(get(url).header("X-Actor-Id", "pa")).andReturn();
+    assertEquals(404, oldGet.getResponse().getStatus(), raw(oldGet));
+    MvcResult oldPut =
+        putJson(url, "pa", "k-adj-handover-old-put", "\"1\"", openBody);
+    assertEquals(404, oldPut.getResponse().getStatus(), raw(oldPut));
+    MvcResult annotatorGet = mvc.perform(get(url).header("X-Actor-Id", "p1")).andReturn();
+    assertEquals(403, annotatorGet.getResponse().getStatus(), raw(annotatorGet));
+    assertEquals(
+        "SCOPE_DENIED", json(annotatorGet).path("error").path("code").asText());
+    assertEquals(beforeOldAccess, store.snapshot(), "撤权/无权主体拒绝零副作用");
+
+    // 新 pa2 只读可见待承接 OPEN 疑难（exists=false 但 handoverOpenIssues 可读），GET 零副作用
+    var beforeHandoverRead = store.snapshot();
+    JsonNode pa2View = getJson(url, "pa2");
+    assertFalse(pa2View.path("exists").asBoolean(true));
+    assertEquals(0, pa2View.path("revision").asInt());
+    assertEquals(0, pa2View.path("difficultIssues").size());
+    assertEquals(1, pa2View.path("handoverOpenIssues").size());
+    JsonNode handover = pa2View.path("handoverOpenIssues").get(0);
+    assertEquals(issueId, handover.path("issueId").asText());
+    assertEquals("OPEN", handover.path("status").asText());
+    assertEquals("pa", handover.path("adjudicatorId").asText());
+    assertEquals("pa", handover.path("sourceAdjudicatorId").asText());
+    assertEquals(paRecordId, handover.path("sourceRecordId").asText());
+    assertEquals(1, handover.path("sourceRevision").asInt());
+    assertEquals(createdAt, handover.path("createdAt").asText());
+    assertEquals(beforeHandoverRead, store.snapshot(), "承接前读取零副作用");
+
+    // 新裁定者尚未承接解决时，T06 继续对同一未决事实阻断且零副作用
+    var beforeBlockedPa2 = store.snapshot();
+    MvcResult blockedPa2 = freeze(workId, "pa2", "k-adj-handover-freeze-pa2");
+    assertEquals(422, blockedPa2.getResponse().getStatus(), raw(blockedPa2));
+    assertEquals("VALIDATION_FAILED", json(blockedPa2).path("error").path("code").asText());
+    assertEquals(beforeBlockedPa2, store.snapshot(), "交接前 T06 阻断零副作用");
+
+    // 新 pa2 承接同一 issueId 并显式 RESOLVED（If-Match 首次 "0"）
+    String resolvedBody =
+        "{"
+            + "\"reportId\":\"" + reportId + "\","
+            + "\"difficultIssues\":[{"
+            + "\"issueId\":\"" + issueId + "\","
+            + "\"title\":\"标签之争\","
+            + "\"description\":\"未决疑难须由接任裁定者承接解决\","
+            + "\"targetKind\":\"ELEMENT\","
+            + "\"differenceCode\":\"LABEL_MISMATCH\","
+            + "\"elementId\":\"p1\","
+            + "\"versionUserIds\":[\"p1\",\"p2\"],"
+            + "\"status\":\"RESOLVED\","
+            + "\"resolution\":\"接任裁定者复核：专家结论按 SF 标注\","
+            + "\"guideClauses\":[\"指南 §4.3\",\"专家意见 2026-12-23\"]"
+            + "}]}";
+    MvcResult pa2Saved = putJson(url, "pa2", "k-adj-handover-save2", "\"0\"", resolvedBody);
+    assertEquals(200, pa2Saved.getResponse().getStatus(), raw(pa2Saved));
+    JsonNode pa2Rec = json(pa2Saved);
+    assertEquals(issueId, pa2Rec.path("difficultIssues").get(0).path("issueId").asText());
+    assertEquals(
+        "RESOLVED", pa2Rec.path("difficultIssues").get(0).path("status").asText());
+    assertEquals(
+        "接任裁定者复核：专家结论按 SF 标注",
+        pa2Rec.path("difficultIssues").get(0).path("resolution").asText());
+    assertEquals("pa2", pa2Rec.path("difficultIssues").get(0).path("adjudicatorId").asText());
+    assertEquals(
+        "pa",
+        pa2Rec.path("difficultIssues").get(0).path("handoverFromAdjudicatorId").asText());
+    assertEquals(
+        paRecordId,
+        pa2Rec.path("difficultIssues").get(0).path("handoverFromRecordId").asText());
+    assertEquals(createdAt, pa2Rec.path("difficultIssues").get(0).path("createdAt").asText());
+    assertEquals(0, pa2Rec.path("openDifficultIssueCount").asInt());
+    assertEquals(0, pa2Rec.path("handoverOpenIssues").size());
+
+    // 旧记录与真实 issueId 保留（历史审计与旧记录均不删除）
+    AdjudicationRecord oldRec = store.adjudicationRecord(workId, "PROPOSITION", "pa");
+    assertNotNull(oldRec, "旧裁定者记录应保留用于历史追溯");
+    assertEquals(issueId, oldRec.difficultIssues.get(0).issueId);
+    assertEquals("OPEN", oldRec.difficultIssues.get(0).status);
+
+    List<AuditEvent> saveAudits =
+        store.auditEvents().stream()
+            .filter(e -> "SAVE_ADJUDICATION_RECORD".equals(e.action()))
+            .toList();
+    assertEquals(2, saveAudits.size(), "旧记录保存与承接解决均应留痕");
+    AuditEvent firstAudit = saveAudits.get(0);
+    assertEquals("pa", firstAudit.actor());
+    assertEquals(
+        issueId,
+        mapper.valueToTree(firstAudit.after()).path("openIssueIds").get(0).asText());
+    AuditEvent secondAudit = saveAudits.get(1);
+    assertEquals("pa2", secondAudit.actor());
+    assertTrue(secondAudit.detail().contains("承接既有未决疑难 1 条"), secondAudit.detail());
+    assertTrue(
+        mapper.valueToTree(secondAudit.after()).path("handoverIssueIds").toString()
+            .contains(issueId + "<-pa"),
+        "承接审计应记录原 issueId 与来源裁定者");
+    assertNotNull(lastAudit("PERSONNEL_CHANGE"));
+    assertEquals(1, auditCount("PERSONNEL_CHANGE"));
+
+    // 承接并显式解决后 T06 放行
+    MvcResult frozen = freeze(workId, "pa2", "k-adj-handover-freeze-ok");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
+    assertNotNull(store.work(workId).activePRev);
+
+    JsonNode pa2Read = getJson(url, "pa2");
+    assertEquals(issueId, pa2Read.path("difficultIssues").get(0).path("issueId").asText());
+    assertEquals("RESOLVED", pa2Read.path("difficultIssues").get(0).path("status").asText());
+    assertEquals(0, pa2Read.path("handoverOpenIssues").size());
   }
 }

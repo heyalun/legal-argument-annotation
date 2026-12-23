@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.24",
+  "contractVersion": "v1.25",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -188,7 +188,7 @@
       "name": "AdjudicationRecord / AdjudicationItem / DifficultIssue",
       "key": "recordId / (recordId, itemId) / (recordId, issueId)",
       "ownerDomain": "platform（按工作项+轮次+裁定者存储与口径）/ proposition（命题轮差异语义）/ relation-render（关系轮差异语义）",
-      "fieldsSummary": "v1.24（issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：命题轮与关系轮共用的逐条认定记录，按「workId + round（PROPOSITION|RELATION）+ adjudicatorId」各存一份可自动保存的整份记录（recordId 稳定、revision 递增、ETag）；固定引用的正式比对报告 reportId 与其 submissionSetDigest；items[] 为逐条差异认定（itemId，目标 targetKind=ELEMENT|RELATION、differenceCode、elementId 或 relationId 与规范化 signature{type,operands}、可选 versionUserIds；目标须命中正式比对报告 comparisons 中真实差异或 unmatched 记录，versionUserIds 须为实际差异参与版本作者子集；method=ADOPT_ANNOTATOR|REDRAW；ADOPT 时 sourceSubmissionId 必须为报告对应版本的真实 submissionId、来源用户须为该实际差异参与版本作者且非当前裁定者；guideClauses 非空、reason 非空；adjudicatorId、decidedAt）；difficultIssues[] 单列疑难问题（issueId、title、description、同目标字段、status=OPEN|RESOLVED、resolution、guideClauses、adjudicatorId、createdAt、updatedAt）；冻结/定稿后记录只读保留并可回读（ADJ-07），未决疑难不计入已决（FZ-08），存在未决疑难时 T06 命题冻结 422 VALIDATION_FAILED 且零副作用。",
+      "fieldsSummary": "v1.24（issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：命题轮与关系轮共用的逐条认定记录，按「workId + round（PROPOSITION|RELATION）+ adjudicatorId」各存一份可自动保存的整份记录（recordId 稳定、revision 递增、ETag）；固定引用的正式比对报告 reportId 与其 submissionSetDigest；items[] 为逐条差异认定（itemId，目标 targetKind=ELEMENT|RELATION、differenceCode、elementId 或 relationId 与规范化 signature{type,operands}、可选 versionUserIds；目标须命中正式比对报告 comparisons 中真实差异或 unmatched 记录，versionUserIds 须为实际差异参与版本作者子集；method=ADOPT_ANNOTATOR|REDRAW；ADOPT 时 sourceSubmissionId 必须为报告对应版本的真实 submissionId、来源用户须为该实际差异参与版本作者且非当前裁定者；guideClauses 非空、reason 非空；adjudicatorId、decidedAt）；difficultIssues[] 单列疑难问题（issueId、title、description、同目标字段、status=OPEN|RESOLVED、resolution、guideClauses、adjudicatorId、createdAt、updatedAt）；冻结/定稿后记录只读保留并可回读（ADJ-07），未决疑难不计入已决（FZ-08），存在未决疑难时 T06 命题冻结 422 VALIDATION_FAILED 且零副作用。 v1.25（未决疑难承接）：difficultIssues[] 追加可选 `handoverFromAdjudicatorId` / `handoverFromRecordId`（仅当前有效替代裁定者承接其他裁定者既有 OPEN 疑难时由服务端写入，保留原 issueId 与 createdAt，来源记录原样保留）；GET/PUT 响应追加 `handoverOpenIssues`（跨记录按 issueId 最新状态仍为 OPEN、来源非本人且本人记录尚无该 issueId 的待承接疑难，每项为完整疑难视图并追加 sourceAdjudicatorId/sourceRecordId/sourceRevision）；FZ-08/T06 按同 issueId 最新状态判定，旧主体撤权不消除旧 OPEN、新 ID 同目标不替代原 issueId，承接并显式 RESOLVED 后放行；记录 summary 追加 openIssueIds / handoverIssueIds 供审计留痕。",
       "sources": [
         "FR-F5-05",
         "FR-F5-06",
@@ -407,7 +407,7 @@
     {
       "id": "INV-25",
       "ownerDomain": "platform",
-      "text": "（v1.24，issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）逐条认定记录：命题轮与关系轮共用 GET/PUT /works/{w}/adjudication-records/{round}，按「workId + round + adjudicatorId」各存一份可自动保存的整份记录（沿用既有 item/issue 稳定 ID、revision+1、ETag），不修改工作项、草稿或正式比对报告；仅当前有效裁定者本人可读写（复用 ADJUDICATE_PROPOSITION / ADJUDICATE_RELATION，兼任不扩权），只读 GET 零副作用不写审计，写 PUT 须 Idempotency-Key 与 If-Match（首次基准 \"0\"）并写审计与回执；所引用 reportId 必须属于本工作项本轮且为当前有效正式比对报告（报告过期 409 BASE_CHANGED），过期引用零副作用；每条差异须记录方式（ADOPT_ANNOTATOR|REDRAW）、来源提交（以报告 versions[].submissionId 校验；目标与来源均须命中报告 comparisons 中真实差异对，ADOPT 来源用户不得为当前裁定者本人）、指南条款与理由，疑难单列；当前裁定者作为实际差异参与版本作者提交涉及的争议项/疑难须回避（ADJ-04，不按跨版本裸 ID 判定，且不得通过伪造/省略 versionUserIds 绕过），拒绝 422 且零副作用；未决（OPEN）疑难不计入已决（FZ-08），并作为 T06 命题冻结前置阻断冻结（422 VALIDATION_FAILED 且零副作用，全部 RESOLVED 后方可冻结），不因提交集合变化或重新生成 ID 而消除；冻结/定稿后写命令 409 STAGE_CLOSED，历史记录只读回读（ADJ-07）。"
+      "text": "（v1.24，issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）逐条认定记录：命题轮与关系轮共用 GET/PUT /works/{w}/adjudication-records/{round}，按「workId + round + adjudicatorId」各存一份可自动保存的整份记录（沿用既有 item/issue 稳定 ID、revision+1、ETag），不修改工作项、草稿或正式比对报告；仅当前有效裁定者本人可读写（复用 ADJUDICATE_PROPOSITION / ADJUDICATE_RELATION，兼任不扩权），只读 GET 零副作用不写审计，写 PUT 须 Idempotency-Key 与 If-Match（首次基准 \"0\"）并写审计与回执；所引用 reportId 必须属于本工作项本轮且为当前有效正式比对报告（报告过期 409 BASE_CHANGED），过期引用零副作用；每条差异须记录方式（ADOPT_ANNOTATOR|REDRAW）、来源提交（以报告 versions[].submissionId 校验；目标与来源均须命中报告 comparisons 中真实差异对，ADOPT 来源用户不得为当前裁定者本人）、指南条款与理由，疑难单列；当前裁定者作为实际差异参与版本作者提交涉及的争议项/疑难须回避（ADJ-04，不按跨版本裸 ID 判定，且不得通过伪造/省略 versionUserIds 绕过），拒绝 422 且零副作用；未决（OPEN）疑难不计入已决（FZ-08），并作为 T06 命题冻结前置阻断冻结（422 VALIDATION_FAILED 且零副作用，全部 RESOLVED 后方可冻结），不因提交集合变化或重新生成 ID 而消除；冻结/定稿后写命令 409 STAGE_CLOSED，历史记录只读回读（ADJ-07）。（v1.25 未决疑难承接）旧裁定者记录与真实 issueId 保留不删除，不因人员合法更换或撤权忽略既有 OPEN；当前有效替代裁定者 GET 返回 handoverOpenIssues（即使 exists=false），PUT 可携带其他裁定者既有 OPEN 的 issueId 承接并显式 RESOLVED，写入 handoverFromAdjudicatorId / handoverFromRecordId 并保留原 createdAt，审计摘要保留 openIssueIds / handoverIssueIds；原裁定者撤权后读写 404 NOT_VISIBLE、无权主体仍 403 SCOPE_DENIED；T06/FZ-08 按同 issueId 跨记录最新状态判定，承接解决前仍 422、解决后放行，禁止以同目标新 ID 视为原疑难已处理。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

@@ -225,6 +225,57 @@ public class PlatformStore {
     return workId + "|" + round + "|" + adjudicatorId;
   }
 
+  /**
+   * FZ-08 未决事实（v1.25）：按 issueId 取当前工作项本轮各裁定者记录中更新时间最新的一条，
+   * 最新仍为 OPEN 才视为未决。旧记录保留不删除；替代裁定者以同一 issueId 承接并显式 RESOLVED
+   * 后以最新记录为准放行，撤权旧记录的 OPEN 不会因人员交接被忽略。
+   */
+  public boolean hasOpenAdjudicationIssue(String workId, String round) {
+    Map<String, AdjudicationRecord.Issue> latestIssues = new LinkedHashMap<>();
+    Map<String, AdjudicationRecord> latestRecords = new LinkedHashMap<>();
+    for (AdjudicationRecord record : adjudicationRecords(workId, round)) {
+      for (AdjudicationRecord.Issue issue : record.difficultIssues) {
+        AdjudicationRecord.Issue prior = latestIssues.get(issue.issueId);
+        if (prior == null
+            || issueIsNewer(
+                issue, record, prior, latestRecords.get(issue.issueId))) {
+          latestIssues.put(issue.issueId, issue);
+          latestRecords.put(issue.issueId, record);
+        }
+      }
+    }
+    for (AdjudicationRecord.Issue issue : latestIssues.values()) {
+      if ("OPEN".equals(issue.status)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean issueIsNewer(
+      AdjudicationRecord.Issue issue,
+      AdjudicationRecord record,
+      AdjudicationRecord.Issue priorIssue,
+      AdjudicationRecord priorRecord) {
+    int cmp = text(issue.updatedAt).compareTo(text(priorIssue.updatedAt));
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    cmp = text(record.savedAt).compareTo(text(priorRecord.savedAt));
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    cmp = Long.compare(record.revision, priorRecord.revision);
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    return record.id.compareTo(priorRecord.id) > 0;
+  }
+
+  private static String text(String value) {
+    return value == null ? "" : value;
+  }
+
   public void appendAudit(AuditEvent event) {
     auditEvents.add(event);
   }

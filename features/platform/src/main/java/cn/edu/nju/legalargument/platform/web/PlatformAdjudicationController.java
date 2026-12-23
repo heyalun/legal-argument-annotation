@@ -78,7 +78,10 @@ public class PlatformAdjudicationController {
     String round = normalizeRound(roundPath, workId);
     kernel.requireWriteScope(actor, work, operationOf(round));
     AdjudicationRecord record = store.adjudicationRecord(workId, round, actor.id());
-    return kernel.jsonOk(record == null ? emptyView(workId, round, actor.id()) : record.view());
+    Map<String, Object> view =
+        record == null ? emptyView(workId, round, actor.id()) : new LinkedHashMap<>(record.view());
+    view.put("handoverOpenIssues", handoverOpenIssues(workId, round, actor.id()));
+    return kernel.jsonOk(view);
   }
 
   @PutMapping("/works/{workId}/adjudication-records/{round}")
@@ -182,12 +185,16 @@ public class PlatformAdjudicationController {
                 now));
       }
       List<AdjudicationRecord.Issue> issues = new ArrayList<>();
+      int handoverCount = 0;
       for (ParsedIssue parsed : parsedIssues) {
         String issueId = parsed.issueId != null ? parsed.issueId : store.nextId("adjq");
         String createdAt =
             parsed.existing != null && parsed.existing.createdAt != null
                 ? parsed.existing.createdAt
                 : now;
+        if (parsed.handoverFromAdjudicatorId != null) {
+          handoverCount++;
+        }
         issues.add(
             new AdjudicationRecord.Issue(
                 issueId,
@@ -199,7 +206,9 @@ public class PlatformAdjudicationController {
                 parsed.guideClauses,
                 actor.id(),
                 createdAt,
-                now));
+                now,
+                parsed.handoverFromAdjudicatorId,
+                parsed.handoverFromRecordId));
       }
       AdjudicationRecord next =
           new AdjudicationRecord(
@@ -214,12 +223,16 @@ public class PlatformAdjudicationController {
               issues,
               now);
       store.putAdjudicationRecord(next);
-      Map<String, Object> resp = next.view();
+      Map<String, Object> resp = new LinkedHashMap<>(next.view());
+      resp.put("handoverOpenIssues", handoverOpenIssues(workId, round, actor.id()));
       kernel.recordAudit(
           actor,
           action,
           workId,
-          "保存" + roundZh + "裁定认定记录（ADJ-02/ADJ-03）",
+          "保存"
+              + roundZh
+              + "裁定认定记录（ADJ-02/ADJ-03）"
+              + (handoverCount > 0 ? "，承接既有未决疑难 " + handoverCount + " 条" : ""),
           "OTHER",
           existing == null ? null : existing.summary(),
           next.summary());
@@ -380,86 +393,106 @@ public class PlatformAdjudicationController {
       List<ErrorResponse.Detail> errors) {
     List<ParsedIssue> out = new ArrayList<>();
     JsonNode issuesNode = payload.get("difficultIssues");
-    if (issuesNode == null || issuesNode.isNull()) {
-      return out;
-    }
-    if (!issuesNode.isArray()) {
-      throw invalidOperand("difficultIssues", workId, "difficultIssues 应为数组", "array");
-    }
     Map<String, AdjudicationRecord.Issue> existingById = new LinkedHashMap<>();
     if (existing != null) {
       for (AdjudicationRecord.Issue issue : existing.difficultIssues) {
         existingById.put(issue.issueId, issue);
       }
     }
+    Map<String, IssueOccurrence> inheritable =
+        inheritableOpenIssues(workId, round, actorId, existingById.keySet());
     Set<String> seenIssueIds = new HashSet<>();
     String expectedKind = "PROPOSITION".equals(round) ? "ELEMENT" : "RELATION";
-    for (int i = 0; i < issuesNode.size(); i++) {
-      JsonNode node = issuesNode.get(i);
-      String path = "difficultIssues[" + i + "]";
-      if (node == null || !node.isObject()) {
-        throw invalidOperand(path, workId, "疑难问题条目应为对象", "object");
+    if (issuesNode != null && !issuesNode.isNull()) {
+      if (!issuesNode.isArray()) {
+        throw invalidOperand("difficultIssues", workId, "difficultIssues 应为数组", "array");
       }
-      String issueId = optionalText(node, "issueId", path + ".issueId", workId);
-      AdjudicationRecord.Issue priorIssue = null;
-      if (issueId != null) {
-        priorIssue = existingById.get(issueId);
-        if (priorIssue == null) {
-          errors.add(
-              new ErrorResponse.Detail(
-                  path + ".issueId", workId, "只能沿用已有疑难问题 ID，新条目请省略 issueId", "已有 issueId"));
-        } else if (!seenIssueIds.add(issueId)) {
-          errors.add(
-              new ErrorResponse.Detail(
-                  path + ".issueId", workId, "issueId 在同一次保存中重复", "唯一 issueId"));
+      for (int i = 0; i < issuesNode.size(); i++) {
+        JsonNode node = issuesNode.get(i);
+        String path = "difficultIssues[" + i + "]";
+        if (node == null || !node.isObject()) {
+          throw invalidOperand(path, workId, "疑难问题条目应为对象", "object");
         }
-      }
-      String title = requiredText(node, "title", path + ".title", workId);
-      String description = requiredText(node, "description", path + ".description", workId);
-      AdjudicationRecord.Target target = parseTarget(node, path, workId, expectedKind);
-      validateTarget(target, path, workId, info, actorId, errors);
-      String status = requiredText(node, "status", path + ".status", workId);
-      if (!"OPEN".equals(status) && !"RESOLVED".equals(status)) {
-        throw invalidOperand(
-            path + ".status", workId, "疑难问题状态只允许 OPEN 或 RESOLVED", "OPEN|RESOLVED");
-      }
-      String resolution = optionalText(node, "resolution", path + ".resolution", workId);
-      if ("RESOLVED".equals(status)) {
-        if (resolution == null) {
+        String issueId = optionalText(node, "issueId", path + ".issueId", workId);
+        AdjudicationRecord.Issue priorIssue = null;
+        String handoverFromAdjudicatorId = null;
+        String handoverFromRecordId = null;
+        if (issueId != null) {
+          AdjudicationRecord.Issue ownPrior = existingById.get(issueId);
+          if (ownPrior != null) {
+            priorIssue = ownPrior;
+            handoverFromAdjudicatorId = ownPrior.handoverFromAdjudicatorId;
+            handoverFromRecordId = ownPrior.handoverFromRecordId;
+          } else {
+            IssueOccurrence inherited = inheritable.get(issueId);
+            if (inherited != null) {
+              priorIssue = inherited.issue;
+              handoverFromAdjudicatorId = inherited.record.adjudicatorId;
+              handoverFromRecordId = inherited.record.id;
+            } else {
+              errors.add(
+                  new ErrorResponse.Detail(
+                      path + ".issueId",
+                      workId,
+                      "只能沿用已有疑难问题 ID 或承接当前工作项本轮的既有 OPEN 疑难问题 ID，新条目请省略 issueId",
+                      "已有/可承接 issueId"));
+            }
+          }
+          if (priorIssue != null && !seenIssueIds.add(issueId)) {
+            errors.add(
+                new ErrorResponse.Detail(
+                    path + ".issueId", workId, "issueId 在同一次保存中重复", "唯一 issueId"));
+          }
+        }
+        String title = requiredText(node, "title", path + ".title", workId);
+        String description = requiredText(node, "description", path + ".description", workId);
+        AdjudicationRecord.Target target = parseTarget(node, path, workId, expectedKind);
+        validateTarget(target, path, workId, info, actorId, errors);
+        String status = requiredText(node, "status", path + ".status", workId);
+        if (!"OPEN".equals(status) && !"RESOLVED".equals(status)) {
+          throw invalidOperand(
+              path + ".status", workId, "疑难问题状态只允许 OPEN 或 RESOLVED", "OPEN|RESOLVED");
+        }
+        String resolution = optionalText(node, "resolution", path + ".resolution", workId);
+        if ("RESOLVED".equals(status)) {
+          if (resolution == null) {
+            errors.add(
+                new ErrorResponse.Detail(
+                    path + ".resolution",
+                    workId,
+                    "已决疑难问题须记录专家裁决/处理结论（未决疑难不得视为已决）",
+                    "非空 resolution"));
+          }
+        } else if (resolution != null) {
           errors.add(
               new ErrorResponse.Detail(
                   path + ".resolution",
                   workId,
-                  "已决疑难问题须记录专家裁决/处理结论（未决疑难不得视为已决）",
-                  "非空 resolution"));
+                  "OPEN 状态的疑难问题不得填写 resolution（未决疑难不得视为已决）",
+                  "null 或缺省"));
         }
-      } else if (resolution != null) {
-        errors.add(
-            new ErrorResponse.Detail(
-                path + ".resolution",
+        List<String> guideClauses =
+            stringArray(
+                node,
+                "guideClauses",
+                path,
                 workId,
-                "OPEN 状态的疑难问题不得填写 resolution（未决疑难不得视为已决）",
-                "null 或缺省"));
+                "RESOLVED".equals(status),
+                errors,
+                "已决疑难问题须至少记录一条非空指南条款（FZ-09）");
+        out.add(
+            new ParsedIssue(
+                issueId,
+                title,
+                description,
+                target,
+                status,
+                resolution,
+                guideClauses,
+                priorIssue,
+                handoverFromAdjudicatorId,
+                handoverFromRecordId));
       }
-      List<String> guideClauses =
-          stringArray(
-              node,
-              "guideClauses",
-              path,
-              workId,
-              "RESOLVED".equals(status),
-              errors,
-              "已决疑难问题须至少记录一条非空指南条款（FZ-09）");
-      out.add(
-          new ParsedIssue(
-              issueId,
-              title,
-              description,
-              target,
-              status,
-              resolution,
-              guideClauses,
-              priorIssue));
     }
     if (existing != null) {
       for (AdjudicationRecord.Issue prior : existing.difficultIssues) {
@@ -475,6 +508,89 @@ public class PlatformAdjudicationController {
       }
     }
     return out;
+  }
+
+  private Map<String, IssueOccurrence> inheritableOpenIssues(
+      String workId, String round, String actorId, Set<String> ownIssueIds) {
+    Map<String, IssueOccurrence> out = new LinkedHashMap<>();
+    for (Map.Entry<String, IssueOccurrence> entry :
+        latestIssueOccurrences(workId, round).entrySet()) {
+      IssueOccurrence occurrence = entry.getValue();
+      if ("OPEN".equals(occurrence.issue.status)
+          && !actorId.equals(occurrence.record.adjudicatorId)
+          && !ownIssueIds.contains(entry.getKey())) {
+        out.put(entry.getKey(), occurrence);
+      }
+    }
+    return out;
+  }
+
+  private List<Map<String, Object>> handoverOpenIssues(
+      String workId, String round, String actorId) {
+    AdjudicationRecord own = store.adjudicationRecord(workId, round, actorId);
+    Set<String> ownIssueIds = new HashSet<>();
+    if (own != null) {
+      for (AdjudicationRecord.Issue issue : own.difficultIssues) {
+        ownIssueIds.add(issue.issueId);
+      }
+    }
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (Map.Entry<String, IssueOccurrence> entry :
+        latestIssueOccurrences(workId, round).entrySet()) {
+      IssueOccurrence occurrence = entry.getValue();
+      if (!"OPEN".equals(occurrence.issue.status)
+          || actorId.equals(occurrence.record.adjudicatorId)
+          || ownIssueIds.contains(entry.getKey())) {
+        continue;
+      }
+      Map<String, Object> item = new LinkedHashMap<>(occurrence.issue.view());
+      item.put("sourceAdjudicatorId", occurrence.record.adjudicatorId);
+      item.put("sourceRecordId", occurrence.record.id);
+      item.put("sourceRevision", occurrence.record.revision);
+      out.add(item);
+    }
+    out.sort(
+        java.util.Comparator.comparing(
+            (Map<String, Object> item) -> String.valueOf(item.get("issueId"))));
+    return out;
+  }
+
+  private Map<String, IssueOccurrence> latestIssueOccurrences(String workId, String round) {
+    Map<String, IssueOccurrence> latest = new LinkedHashMap<>();
+    for (AdjudicationRecord record : store.adjudicationRecords(workId, round)) {
+      for (AdjudicationRecord.Issue issue : record.difficultIssues) {
+        IssueOccurrence prior = latest.get(issue.issueId);
+        if (prior == null
+            || issueIsNewer(issue, record, prior.issue, prior.record)) {
+          latest.put(issue.issueId, new IssueOccurrence(record, issue));
+        }
+      }
+    }
+    return latest;
+  }
+
+  private static boolean issueIsNewer(
+      AdjudicationRecord.Issue issue,
+      AdjudicationRecord record,
+      AdjudicationRecord.Issue priorIssue,
+      AdjudicationRecord priorRecord) {
+    int cmp = text(issue.updatedAt).compareTo(text(priorIssue.updatedAt));
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    cmp = text(record.savedAt).compareTo(text(priorRecord.savedAt));
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    cmp = Long.compare(record.revision, priorRecord.revision);
+    if (cmp != 0) {
+      return cmp > 0;
+    }
+    return record.id.compareTo(priorRecord.id) > 0;
+  }
+
+  private static String text(String value) {
+    return value == null ? "" : value;
   }
 
   private AdjudicationRecord.Target parseTarget(
@@ -918,6 +1034,7 @@ public class PlatformAdjudicationController {
     view.put("itemCount", 0);
     view.put("difficultIssueCount", 0);
     view.put("openDifficultIssueCount", 0);
+    view.put("handoverOpenIssues", new ArrayList<>());
     view.put("savedAt", null);
     return view;
   }
@@ -992,7 +1109,11 @@ public class PlatformAdjudicationController {
       String status,
       String resolution,
       List<String> guideClauses,
-      AdjudicationRecord.Issue existing) {}
+      AdjudicationRecord.Issue existing,
+      String handoverFromAdjudicatorId,
+      String handoverFromRecordId) {}
+
+  private record IssueOccurrence(AdjudicationRecord record, AdjudicationRecord.Issue issue) {}
 
   private static final class ReportInfo {
     final Set<String> users = new LinkedHashSet<>();
