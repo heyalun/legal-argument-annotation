@@ -157,6 +157,7 @@ class PlatformStatePersistenceTest {
     draft.submitted = true;
     draft.submissionId = "sub_1";
     draft.revision = 2;
+    draft.formalContext = true;
     draft.relations.add(
         new StoredRelation(
             "rel_1",
@@ -192,6 +193,20 @@ class PlatformStatePersistenceTest {
             List.of(new TextInterval(0, 4)),
             Set.of("SF", "SM-C"));
     binding.draft = new ArrayList<>(List.of(element));
+    binding.personalDrafts.put(
+        "u_ann1",
+        new PropositionWorkspace.PersonalDraft("d_1", "u_ann1", 2, List.of(element), true));
+    binding.submissions.add(
+        new PropositionWorkspace.Submission(
+            "sub_1",
+            "w_1",
+            "PROPOSITION",
+            "u_ann1",
+            "2026-12-23T00:00:00Z",
+            "D-01",
+            "G-01",
+            "2",
+            List.of(element)));
     binding.decisionDraft =
         new PropositionWorkspace.DecisionDraft("dec_1", "统一裁定", List.of("指南 §4.2"));
     PropositionWorkspace.FreezePayload payload =
@@ -382,6 +397,9 @@ class PlatformStatePersistenceTest {
     assertTrue(reader.active());
     assertEquals(original.snapshot(), restored.snapshot());
     assertEquals("正文内容", restored.propositionBinding("w_1").text);
+    assertEquals(1, restored.propositionBinding("w_1").personalDrafts.size());
+    assertEquals(1, restored.propositionBinding("w_1").submissions.size());
+    assertTrue(restored.draft("d_1").formalContext);
     assertEquals(2, restored.draft("d_1").revision);
     assertEquals("u_rel_adj", restored.finalSnapshot("final_1").finalizedBy);
     assertEquals(1, restored.exportJob("exp_1").files.size());
