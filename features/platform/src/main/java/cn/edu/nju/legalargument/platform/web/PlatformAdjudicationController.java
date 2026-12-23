@@ -313,6 +313,14 @@ public class PlatformAdjudicationController {
                       "来源提交中不存在该目标要素/关系，不能认可该标注员",
                       "来源版本包含目标 " + targetLabel(target)));
             }
+            if (!isActualDifferenceParticipant(info, target, sourceUserId)) {
+              errors.add(
+                  new ErrorResponse.Detail(
+                      path + ".sourceSubmissionId",
+                      workId,
+                      "来源标注员须为该目标实际差异的参与版本作者",
+                      "报告实际差异参与版本"));
+            }
             if (!target.versionUserIds.isEmpty()
                 && !target.versionUserIds.contains(sourceUserId)) {
               errors.add(
@@ -453,6 +461,19 @@ public class PlatformAdjudicationController {
               guideClauses,
               priorIssue));
     }
+    if (existing != null) {
+      for (AdjudicationRecord.Issue prior : existing.difficultIssues) {
+        if ("OPEN".equals(prior.status) && !seenIssueIds.contains(prior.issueId)) {
+          errors.add(
+              new ErrorResponse.Detail(
+                  "difficultIssues",
+                  workId,
+                  "未决疑难问题须保留并显式解决（status=RESOLVED 且填写 resolution），不得通过删除条目消除："
+                      + prior.issueId,
+                  "保留 issueId " + prior.issueId));
+        }
+      }
+    }
     return out;
   }
 
@@ -577,38 +598,105 @@ public class PlatformAdjudicationController {
                 info.users.toString()));
       }
     }
-    Set<String> restrictedMatches = matchingUsers(info, target, restrict);
-    if (restrictedMatches.isEmpty()) {
+    List<DifferenceFact> targetFacts = matchingDifferences(info, target);
+    if (targetFacts.isEmpty()) {
       errors.add(
           new ErrorResponse.Detail(
               path,
               workId,
-              "目标未出现在引用的正式比对报告对应版本中（须以实际 elementId/relationId/signature 定位到 " + targetLabel(target) + "）",
-              "对应版本中存在该目标"));
+              "目标未对应引用的正式比对报告中实际存在的差异或未匹配记录（须以实际 elementId/relationId/规范化 signature 定位到 "
+                  + targetLabel(target)
+                  + " 的 "
+                  + target.differenceCode
+                  + "）",
+              "报告 comparisons 中实际差异或 unmatched 列表"));
+      return;
     }
-    Set<String> involved = matchingUsers(info, target, null);
+    if (!restrict.isEmpty()) {
+      boolean scoped = false;
+      for (DifferenceFact fact : targetFacts) {
+        if (fact.participants().containsAll(restrict)) {
+          scoped = true;
+          break;
+        }
+      }
+      if (!scoped) {
+        errors.add(
+            new ErrorResponse.Detail(
+                path + ".versionUserIds",
+                workId,
+                "versionUserIds 须限定为目标实际差异的参与版本子集：" + restrict,
+                "实际差异参与版本"));
+      }
+    }
+    Set<String> involved = new LinkedHashSet<>();
+    for (DifferenceFact fact : targetFacts) {
+      involved.addAll(fact.participants());
+    }
     if (involved.contains(actorId)) {
       errors.add(
           new ErrorResponse.Detail(
               path,
               workId,
               "兼任同轮标注员的裁定者须回避本人提交涉及的争议项/疑难问题（ADJ-04/FR-F2-08），须安排替代裁定者",
-              "由不涉及该目标提交的裁定者认定"));
+              "由不涉及该实际差异提交的裁定者认定"));
     }
   }
 
-  private static Set<String> matchingUsers(
-      ReportInfo info, AdjudicationRecord.Target target, Set<String> restrict) {
-    Set<String> out = new LinkedHashSet<>();
-    for (VersionInfo version : info.versions) {
-      if (restrict != null && !restrict.isEmpty() && !restrict.contains(version.userId)) {
-        continue;
-      }
-      if (containsTarget(version, target)) {
-        out.add(version.userId);
+  private static List<DifferenceFact> matchingDifferences(
+      ReportInfo info, AdjudicationRecord.Target target) {
+    List<DifferenceFact> out = new ArrayList<>();
+    for (DifferenceFact fact : info.differences) {
+      if (factMatchesTarget(fact, target)) {
+        out.add(fact);
       }
     }
     return out;
+  }
+
+  private static boolean isActualDifferenceParticipant(
+      ReportInfo info, AdjudicationRecord.Target target, String userId) {
+    for (DifferenceFact fact : info.differences) {
+      if (factMatchesTarget(fact, target) && fact.participants().contains(userId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean factMatchesTarget(
+      DifferenceFact fact, AdjudicationRecord.Target target) {
+    if (!fact.code.equals(target.differenceCode)) {
+      return false;
+    }
+    if ("ELEMENT".equals(target.kind)) {
+      if (!fact.proposition || target.elementId == null) {
+        return false;
+      }
+      return target.elementId.equals(fact.leftElementId)
+          || target.elementId.equals(fact.rightElementId);
+    }
+    if (fact.proposition) {
+      return false;
+    }
+    return sideMatchesTarget(fact.leftRelation, target)
+        || sideMatchesTarget(fact.rightRelation, target);
+  }
+
+  private static boolean sideMatchesTarget(
+      RelationInfo side, AdjudicationRecord.Target target) {
+    if (side == null) {
+      return false;
+    }
+    if (target.relationId != null && !target.relationId.equals(side.relationId)) {
+      return false;
+    }
+    if (target.signatureType != null
+        && (!target.signatureType.equals(side.signatureType)
+            || !target.signatureOperands.equals(side.signatureOperands))) {
+      return false;
+    }
+    return target.relationId != null || target.signatureType != null;
   }
 
   private static boolean containsTarget(VersionInfo version, AdjudicationRecord.Target target) {
@@ -721,7 +809,97 @@ public class PlatformAdjudicationController {
         info.versions.add(version);
       }
     }
+    JsonNode comparisons = body.path("comparisons");
+    if (comparisons.isArray()) {
+      for (JsonNode comparison : comparisons) {
+        String leftUserId = comparison.path("leftUserId").asText("");
+        String rightUserId = comparison.path("rightUserId").asText("");
+        JsonNode matches = comparison.path("matches");
+        if (matches.isArray()) {
+          for (JsonNode match : matches) {
+            String leftElementId = match.path("left").path("elementId").asText("");
+            String rightElementId = match.path("right").path("elementId").asText("");
+            JsonNode diffs = match.path("differences");
+            if (diffs.isArray()) {
+              for (JsonNode codeNode : diffs) {
+                String code = codeNode.asText("");
+                if (!code.isBlank()) {
+                  info.differences.add(
+                      DifferenceFact.proposition(
+                          code, leftUserId, rightUserId, leftElementId, rightElementId));
+                }
+              }
+            }
+          }
+        }
+        addUnmatchedDifferences(
+            info, comparison.path("unmatchedLeft"), leftUserId, rightUserId, true);
+        addUnmatchedDifferences(
+            info, comparison.path("unmatchedRight"), leftUserId, rightUserId, false);
+        JsonNode relationDiffs = comparison.path("differences");
+        if (relationDiffs.isArray()) {
+          for (JsonNode diff : relationDiffs) {
+            String code = diff.path("code").asText("");
+            if (code.isBlank()) {
+              continue;
+            }
+            info.differences.add(
+                DifferenceFact.relation(
+                    code,
+                    leftUserId,
+                    rightUserId,
+                    relationSide(diff.get("left")),
+                    relationSide(diff.get("right"))));
+          }
+        }
+      }
+    }
     return info;
+  }
+
+  private static void addUnmatchedDifferences(
+      ReportInfo info,
+      JsonNode unmatched,
+      String leftUserId,
+      String rightUserId,
+      boolean left) {
+    if (!unmatched.isArray()) {
+      return;
+    }
+    for (JsonNode element : unmatched) {
+      String elementId = element.path("elementId").asText("");
+      if (elementId.isBlank()) {
+        continue;
+      }
+      info.differences.add(
+          DifferenceFact.proposition(
+              "UNMATCHED_ELEMENT",
+              leftUserId,
+              rightUserId,
+              left ? elementId : null,
+              left ? null : elementId));
+    }
+  }
+
+  private static RelationInfo relationSide(JsonNode side) {
+    if (side == null || !side.isObject()) {
+      return null;
+    }
+    RelationInfo row = new RelationInfo();
+    row.relationId = side.path("relationId").asText("");
+    JsonNode signature = side.path("signature");
+    if (signature.isObject()) {
+      row.signatureType = signature.path("type").asText("");
+      List<String> operands = new ArrayList<>();
+      JsonNode ops = signature.path("operands");
+      if (ops.isArray()) {
+        for (JsonNode op : ops) {
+          operands.add(op.asText(""));
+        }
+      }
+      row.signatureOperands = List.copyOf(operands);
+    }
+    return row;
   }
 
   private static Map<String, Object> emptyView(String workId, String round, String adjudicatorId) {
@@ -820,6 +998,82 @@ public class PlatformAdjudicationController {
     final Set<String> users = new LinkedHashSet<>();
     final Map<String, VersionInfo> versionBySubmissionId = new LinkedHashMap<>();
     final List<VersionInfo> versions = new ArrayList<>();
+    final List<DifferenceFact> differences = new ArrayList<>();
+  }
+
+  private static final class DifferenceFact {
+    final boolean proposition;
+    final String code;
+    final String leftUserId;
+    final String rightUserId;
+    final String leftElementId;
+    final String rightElementId;
+    final RelationInfo leftRelation;
+    final RelationInfo rightRelation;
+
+    private DifferenceFact(
+        boolean proposition,
+        String code,
+        String leftUserId,
+        String rightUserId,
+        String leftElementId,
+        String rightElementId,
+        RelationInfo leftRelation,
+        RelationInfo rightRelation) {
+      this.proposition = proposition;
+      this.code = code;
+      this.leftUserId = leftUserId;
+      this.rightUserId = rightUserId;
+      this.leftElementId = leftElementId;
+      this.rightElementId = rightElementId;
+      this.leftRelation = leftRelation;
+      this.rightRelation = rightRelation;
+    }
+
+    static DifferenceFact proposition(
+        String code,
+        String leftUserId,
+        String rightUserId,
+        String leftElementId,
+        String rightElementId) {
+      return new DifferenceFact(
+          true,
+          code,
+          leftUserId,
+          rightUserId,
+          leftElementId,
+          rightElementId,
+          null,
+          null);
+    }
+
+    static DifferenceFact relation(
+        String code,
+        String leftUserId,
+        String rightUserId,
+        RelationInfo leftRelation,
+        RelationInfo rightRelation) {
+      return new DifferenceFact(
+          false,
+          code,
+          leftUserId,
+          rightUserId,
+          null,
+          null,
+          leftRelation,
+          rightRelation);
+    }
+
+    Set<String> participants() {
+      Set<String> out = new LinkedHashSet<>();
+      if (leftUserId != null && !leftUserId.isBlank()) {
+        out.add(leftUserId);
+      }
+      if (rightUserId != null && !rightUserId.isBlank()) {
+        out.add(rightUserId);
+      }
+      return out;
+    }
   }
 
   private static final class VersionInfo {

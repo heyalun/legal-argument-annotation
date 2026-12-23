@@ -226,10 +226,12 @@ class PlatformAdjudicationRecordTest {
   private String preparePropositionAdjudication(String keyPrefix) throws Exception {
     String workId = publishWork(keyPrefix);
     toElementAnnotation(workId, keyPrefix);
-    String body =
+    String p1Body =
         elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SF", null));
-    propositionDraft("d_prop_" + workId + "_p1", workId, "p1", body);
-    propositionDraft("d_prop_" + workId + "_p2", workId, "p2", body);
+    String p2Body =
+        elements(el("p1", 1, 0, 4, "SM", null), el("p2", 2, 1, 8, "SF", null));
+    propositionDraft("d_prop_" + workId + "_p1", workId, "p1", p1Body);
+    propositionDraft("d_prop_" + workId + "_p2", workId, "p2", p2Body);
     assertEquals(
         200,
         submit(workId, "p1", keyPrefix + "-sp1", "d_prop_" + workId + "_p1").getResponse().getStatus());
@@ -324,6 +326,26 @@ class PlatformAdjudicationRecordTest {
       String elementId,
       String clausesJson,
       String reason) {
+    return propositionItemBody(
+        reportId,
+        recordId,
+        method,
+        sourceSubmissionId,
+        elementId,
+        "[\"p1\",\"p2\"]",
+        clausesJson,
+        reason);
+  }
+
+  private String propositionItemBody(
+      String reportId,
+      String recordId,
+      String method,
+      String sourceSubmissionId,
+      String elementId,
+      String versionUserIdsJson,
+      String clausesJson,
+      String reason) {
     return "{"
         + "\"reportId\":\"" + reportId + "\","
         + "\"items\":[{"
@@ -331,7 +353,7 @@ class PlatformAdjudicationRecordTest {
         + "\"targetKind\":\"ELEMENT\","
         + "\"differenceCode\":\"LABEL_MISMATCH\","
         + "\"elementId\":\"" + elementId + "\","
-        + "\"versionUserIds\":[\"p1\",\"p2\"],"
+        + "\"versionUserIds\":" + versionUserIdsJson + ","
         + "\"method\":\"" + method + "\","
         + (sourceSubmissionId == null
             ? ""
@@ -391,11 +413,11 @@ class PlatformAdjudicationRecordTest {
             + "\"reason\":\"p1 标签符合指南\""
             + "}],"
             + "\"difficultIssues\":[{"
-            + "\"title\":\"GM-I 与 GM-M 之争\","
+            + "\"title\":\"SF 与 SM 标签之争\","
             + "\"description\":\"核心概念理解争议，线下登记专家裁决\","
             + "\"targetKind\":\"ELEMENT\","
             + "\"differenceCode\":\"LABEL_MISMATCH\","
-            + "\"elementId\":\"p2\","
+            + "\"elementId\":\"p1\","
             + "\"versionUserIds\":[\"p1\",\"p2\"],"
             + "\"status\":\"OPEN\","
             + "\"guideClauses\":[\"指南 §4.3\"]"
@@ -501,14 +523,14 @@ class PlatformAdjudicationRecordTest {
             + "}],"
             + "\"difficultIssues\":[{"
             + "\"issueId\":\"" + issueId + "\","
-            + "\"title\":\"GM-I 与 GM-M 之争\","
+            + "\"title\":\"SF 与 SM 标签之争\","
             + "\"description\":\"核心概念理解争议，线下登记专家裁决\","
             + "\"targetKind\":\"ELEMENT\","
             + "\"differenceCode\":\"LABEL_MISMATCH\","
-            + "\"elementId\":\"p2\","
+            + "\"elementId\":\"p1\","
             + "\"versionUserIds\":[\"p1\",\"p2\"],"
             + "\"status\":\"RESOLVED\","
-            + "\"resolution\":\"专家结论：按 GM-I 标注\","
+            + "\"resolution\":\"专家结论：按 SF 标注\","
             + "\"guideClauses\":[\"指南 §4.3\",\"专家意见 2026-12-23\"]"
             + "}]}";
     MvcResult saved2 = putJson(url, "pa", "k-adj-prop-save2", "\"1\"", secondBody);
@@ -526,7 +548,7 @@ class PlatformAdjudicationRecordTest {
     JsonNode issue2 = rec2.path("difficultIssues").get(0);
     assertEquals(issueId, issue2.path("issueId").asText());
     assertEquals("RESOLVED", issue2.path("status").asText());
-    assertEquals("专家结论：按 GM-I 标注", issue2.path("resolution").asText());
+    assertEquals("专家结论：按 SF 标注", issue2.path("resolution").asText());
     assertEquals(issue.path("createdAt").asText(), issue2.path("createdAt").asText());
     assertEquals(0, rec2.path("openDifficultIssueCount").asInt());
     AuditEvent audit2 = lastAudit("SAVE_ADJUDICATION_RECORD");
@@ -544,7 +566,80 @@ class PlatformAdjudicationRecordTest {
     assertEquals(beforeVersionErrors, store.snapshot(), "If-Match 拒绝零副作用");
   }
 
-  /** 2）判定顺序与报告有效性：401 → 404 → 403 → 状态 409 → 载荷 422 → 过期报告 409 BASE_CHANGED。 */
+  /** 2）未决疑难（OPEN）阻断 T06 冻结（FZ-08）且零副作用；解决后可正常冻结。 */
+  @Test
+  void openDifficultIssueBlocksFreezeUntilResolved() throws Exception {
+    String workId = preparePropositionAdjudication("k-adj-fz08");
+    JsonNode report = savePropositionReport(workId, "k-adj-fz08-report");
+    String reportId = report.path("reportId").asText();
+    String url = "/api/v1/annotation/works/" + workId + "/adjudication-records/PROPOSITION";
+    String openBody =
+        "{"
+            + "\"reportId\":\"" + reportId + "\","
+            + "\"difficultIssues\":[{"
+            + "\"title\":\"标签之争\","
+            + "\"description\":\"未决疑难不得视为已决，阻断冻结\","
+            + "\"targetKind\":\"ELEMENT\","
+            + "\"differenceCode\":\"LABEL_MISMATCH\","
+            + "\"elementId\":\"p1\","
+            + "\"versionUserIds\":[\"p1\",\"p2\"],"
+            + "\"status\":\"OPEN\","
+            + "\"guideClauses\":[\"指南 §4.3\"]"
+            + "}]}";
+    MvcResult saved = putJson(url, "pa", "k-adj-fz08-save1", "\"0\"", openBody);
+    assertEquals(200, saved.getResponse().getStatus(), raw(saved));
+    String issueId = json(saved).path("difficultIssues").get(0).path("issueId").asText();
+    assertEquals(1, json(saved).path("openDifficultIssueCount").asInt());
+
+    var beforeBlocked = store.snapshot();
+    MvcResult blocked = freeze(workId, "pa", "k-adj-fz08-freeze-blocked");
+    assertEquals(422, blocked.getResponse().getStatus(), raw(blocked));
+    assertEquals("VALIDATION_FAILED", json(blocked).path("error").path("code").asText());
+    assertTrue(raw(blocked).contains("未处理差异"), "应提示仍有未处理差异/疑难：" + raw(blocked));
+    assertEquals(beforeBlocked, store.snapshot(), "未决疑难阻断冻结且零副作用");
+    assertEquals("PENDING_PROPOSITION_ADJUDICATION", store.work(workId).state);
+    assertEquals(null, store.work(workId).activePRev);
+    assertEquals(0, auditCount("FREEZE_PROPOSITION"));
+
+    var beforeDrop = store.snapshot();
+    MvcResult dropped =
+        putJson(
+            url,
+            "pa",
+            "k-adj-fz08-drop",
+            "\"1\"",
+            "{\"reportId\":\"" + reportId + "\",\"difficultIssues\":[]}");
+    assertEquals(422, dropped.getResponse().getStatus(), raw(dropped));
+    assertEquals("VALIDATION_FAILED", json(dropped).path("error").path("code").asText());
+    assertEquals(beforeDrop, store.snapshot(), "不得通过删除未决疑难条目消除未决事实");
+
+    String resolvedBody =
+        "{"
+            + "\"reportId\":\"" + reportId + "\","
+            + "\"difficultIssues\":[{"
+            + "\"issueId\":\"" + issueId + "\","
+            + "\"title\":\"标签之争\","
+            + "\"description\":\"未决疑难不得视为已决，阻断冻结\","
+            + "\"targetKind\":\"ELEMENT\","
+            + "\"differenceCode\":\"LABEL_MISMATCH\","
+            + "\"elementId\":\"p1\","
+            + "\"versionUserIds\":[\"p1\",\"p2\"],"
+            + "\"status\":\"RESOLVED\","
+            + "\"resolution\":\"专家结论：按 SF 标注\","
+            + "\"guideClauses\":[\"指南 §4.3\"]"
+            + "}]}";
+    MvcResult resolved = putJson(url, "pa", "k-adj-fz08-save2", "\"1\"", resolvedBody);
+    assertEquals(200, resolved.getResponse().getStatus(), raw(resolved));
+    assertEquals(2, json(resolved).path("revision").asInt());
+    assertEquals(0, json(resolved).path("openDifficultIssueCount").asInt());
+
+    MvcResult frozen = freeze(workId, "pa", "k-adj-fz08-freeze-ok");
+    assertEquals(200, frozen.getResponse().getStatus(), raw(frozen));
+    assertEquals("PENDING_RELATION_ANNOTATION", store.work(workId).state);
+    assertNotNull(store.work(workId).activePRev);
+  }
+
+  /** 3）判定顺序与报告有效性：401 → 404 → 403 → 状态 409 → 载荷 422 → 过期报告 409 BASE_CHANGED。 */
   @Test
   void gatesOrderReportValidityAndStaleReportLeaveNoSideEffects() throws Exception {
     String workId = publishWork("k-adj-gate");
@@ -623,7 +718,7 @@ class PlatformAdjudicationRecordTest {
     assertEquals(0, auditCount("SAVE_ADJUDICATION_RECORD"));
   }
 
-  /** 3）校验细节：方式/来源提交/指南条款/理由/目标定位/疑难未决均为 422 且零副作用。 */
+  /** 4）校验细节：方式/来源提交/指南条款/理由/目标定位/疑难未决均为 422 且零副作用。 */
   @Test
   void invalidRecordPayloadsReturnValidationErrorsWithoutSideEffects() throws Exception {
     String workId = preparePropositionAdjudication("k-adj-val");
@@ -638,6 +733,17 @@ class PlatformAdjudicationRecordTest {
       propositionItemBody(reportId, null, "ADOPT_ANNOTATOR", p1SubmissionId, "p1", "[]", "缺指南条款"),
       propositionItemBody(reportId, null, "ADOPT_ANNOTATOR", p1SubmissionId, "p1", "[\"指南 §4.2\"]", null),
       propositionItemBody(reportId, null, "ADOPT_ANNOTATOR", p1SubmissionId, "p_missing", "[\"指南 §4.2\"]", "目标不存在"),
+      "{"
+          + "\"reportId\":\"" + reportId + "\","
+          + "\"items\":[{"
+          + "\"targetKind\":\"ELEMENT\","
+          + "\"differenceCode\":\"BOUNDARY_MISMATCH\","
+          + "\"elementId\":\"p1\","
+          + "\"versionUserIds\":[\"p1\",\"p2\"],"
+          + "\"method\":\"REDRAW\","
+          + "\"guideClauses\":[\"指南 §4.2\"],"
+          + "\"reason\":\"p1 在报告中只有 LABEL_MISMATCH，不存在边界差异\""
+          + "}]}",
       propositionItemBody(reportId, null, "REDRAW", p1SubmissionId, "p1", "[\"指南 §4.2\"]", "重标不得带来源"),
       "{"
           + "\"reportId\":\"" + reportId + "\","
@@ -688,7 +794,7 @@ class PlatformAdjudicationRecordTest {
     assertFalse(after.path("exists").asBoolean(true), "拒绝后不得留下记录");
   }
 
-  /** 4）兼任裁定者必须回避本人提交涉及的争议项与疑难问题（ADJ-04 / FR-F2-08）。 */
+  /** 5）兼任裁定者必须回避本人提交涉及的争议项与疑难问题（ADJ-04 / FR-F2-08）。 */
   @Test
   void dualRoleAdjudicatorMustAvoidOwnSubmissionDispute() throws Exception {
     putActor(
@@ -699,11 +805,15 @@ class PlatformAdjudicationRecordTest {
     work.assignments
         .computeIfAbsent("PROPOSITION_ANNOTATOR", k -> new LinkedHashSet<>())
         .add("pa");
-    String body =
-        elements(el("p1", 1, 0, 4, "SF", null), el("p2", 2, 4, 8, "SF", null));
-    propositionDraft("d_prop_" + workId + "_p1", workId, "p1", body);
-    propositionDraft("d_prop_" + workId + "_p2", workId, "p2", body);
-    propositionDraft("d_prop_" + workId + "_pa", workId, "pa", body);
+    String p1Body =
+        elements(el("p1-el-1", 1, 0, 4, "SF", null), el("p1-el-2", 2, 4, 8, "SF", null));
+    String p2Body =
+        elements(el("p2-el-1", 1, 0, 4, "SF", null), el("p2-el-2", 2, 4, 8, "SM", null));
+    String paBody =
+        elements(el("pa-el-1", 1, 0, 4, "SM", null), el("pa-el-2", 2, 4, 8, "SF", null));
+    propositionDraft("d_prop_" + workId + "_p1", workId, "p1", p1Body);
+    propositionDraft("d_prop_" + workId + "_p2", workId, "p2", p2Body);
+    propositionDraft("d_prop_" + workId + "_pa", workId, "pa", paBody);
     assertEquals(
         200,
         submit(workId, "p1", "k-adj-conflict-sp1", "d_prop_" + workId + "_p1").getResponse().getStatus());
@@ -720,8 +830,16 @@ class PlatformAdjudicationRecordTest {
     String paSubmissionId = versionOf(report, "pa").path("submissionId").asText();
     String url = "/api/v1/annotation/works/" + workId + "/adjudication-records/PROPOSITION";
 
+    // 稳定 ID 不同：p1 的 p1-el-1 与 pa 的 pa-el-1 构成真实 LABEL_MISMATCH，按实际差异参与版本回避
     String adoptOther = propositionItemBody(
-        reportId, null, "ADOPT_ANNOTATOR", p1SubmissionId, "p1", "[\"指南 §4.2\"]", "认可 p1 标签");
+        reportId,
+        null,
+        "ADOPT_ANNOTATOR",
+        p1SubmissionId,
+        "p1-el-1",
+        "[\"p1\",\"pa\"]",
+        "[\"指南 §4.2\"]",
+        "认可 p1 标签");
     var before = store.snapshot();
     MvcResult conflict =
         putJson(url, "pa", "k-adj-conflict-1", "\"0\"", adoptOther);
@@ -732,16 +850,55 @@ class PlatformAdjudicationRecordTest {
     assertEquals(before, store.snapshot(), "回避拒绝零副作用");
 
     String adoptSelf = propositionItemBody(
-        reportId, null, "ADOPT_ANNOTATOR", paSubmissionId, "p1", "[\"指南 §4.2\"]", "认可本人提交");
+        reportId,
+        null,
+        "ADOPT_ANNOTATOR",
+        paSubmissionId,
+        "p1-el-1",
+        "[\"p1\",\"pa\"]",
+        "[\"指南 §4.2\"]",
+        "认可本人提交");
     var beforeSelf = store.snapshot();
     MvcResult selfAdopt =
         putJson(url, "pa", "k-adj-conflict-2", "\"0\"", adoptSelf);
     assertEquals(422, selfAdopt.getResponse().getStatus(), raw(selfAdopt));
     assertEquals("VALIDATION_FAILED", json(selfAdopt).path("error").path("code").asText());
     assertEquals(beforeSelf, store.snapshot(), "本人提交认可拒绝零副作用");
+
+    // 伪造参与范围：p1-el-1 的真实差异只存在于 p1/pa 比对，不能填 [p1,p2]
+    String forgedScope = propositionItemBody(
+        reportId,
+        null,
+        "REDRAW",
+        null,
+        "p1-el-1",
+        "[\"p1\",\"p2\"]",
+        "[\"指南 §4.2\"]",
+        "伪造参与版本");
+    var beforeForged = store.snapshot();
+    MvcResult forged =
+        putJson(url, "pa", "k-adj-conflict-3", "\"0\"", forgedScope);
+    assertEquals(422, forged.getResponse().getStatus(), raw(forged));
+    assertEquals("VALIDATION_FAILED", json(forged).path("error").path("code").asText());
+    assertTrue(raw(forged).contains("versionUserIds"), "应提示 versionUserIds 与实际差异参与版本不一致：" + raw(forged));
+    assertEquals(beforeForged, store.snapshot(), "伪造参与范围拒绝零副作用");
+
+    // 正向：p1-el-2 的 LABEL_MISMATCH 仅涉及 p1/p2，不涉及兼任裁定者 pa，可正常保存
+    String nonSelf = propositionItemBody(
+        reportId,
+        null,
+        "ADOPT_ANNOTATOR",
+        p1SubmissionId,
+        "p1-el-2",
+        "[\"p1\",\"p2\"]",
+        "[\"指南 §4.2\"]",
+        "非本人提交涉及的真实差异");
+    MvcResult allowed = putJson(url, "pa", "k-adj-conflict-4", "\"0\"", nonSelf);
+    assertEquals(200, allowed.getResponse().getStatus(), raw(allowed));
+    assertEquals("p1", json(allowed).path("items").get(0).path("sourceUserId").asText());
   }
 
-  /** 5）关系轮认定记录：关系目标定位、来源提交、疑难已决与回读；权限只认关系裁定者。 */
+  /** 6）关系轮认定记录：关系目标定位、来源提交、疑难已决与回读；权限只认关系裁定者。 */
   @Test
   void relationRecordSavesResolvedIssueAndReadsBack() throws Exception {
     String workId = prepareRelationAdjudication("k-adj-rel");
@@ -823,6 +980,21 @@ class PlatformAdjudicationRecordTest {
     assertEquals("\"1\"", read.path("etag").asText());
     assertEquals(item.path("recordId").asText(), read.path("items").get(0).path("recordId").asText());
     assertEquals(beforeRead, store.snapshot(), "关系认定记录回读零副作用");
+
+    // 目标必须对应报告实际关系差异码与规范化签名；不存在或签名不符 422 且零副作用
+    String wrongCode = body.replace("DIRECTION_OR_TARGET_MISMATCH", "RELATION_TYPE_MISMATCH");
+    var beforeWrongCode = store.snapshot();
+    MvcResult wrongCodeResult = putJson(url, "ra", "k-adj-rel-wrong-code", "\"1\"", wrongCode);
+    assertEquals(422, wrongCodeResult.getResponse().getStatus(), raw(wrongCodeResult));
+    assertEquals(
+        "VALIDATION_FAILED", json(wrongCodeResult).path("error").path("code").asText());
+    assertEquals(beforeWrongCode, store.snapshot(), "不存在的差异码拒绝零副作用");
+    String wrongSignature = body.replace("[\"Pp1\",\"Pp2\"]", "[\"Pp1\",\"Pp3\"]");
+    var beforeWrongSig = store.snapshot();
+    MvcResult wrongSigResult = putJson(url, "ra", "k-adj-rel-wrong-sig", "\"1\"", wrongSignature);
+    assertEquals(422, wrongSigResult.getResponse().getStatus(), raw(wrongSigResult));
+    assertEquals("VALIDATION_FAILED", json(wrongSigResult).path("error").path("code").asText());
+    assertEquals(beforeWrongSig, store.snapshot(), "不匹配的规范化签名拒绝零副作用");
 
     // 关系轮引用命题报告（跨轮）→ 422 VALIDATION_FAILED 且零副作用
     String propositionReportId = "cr_bogus";

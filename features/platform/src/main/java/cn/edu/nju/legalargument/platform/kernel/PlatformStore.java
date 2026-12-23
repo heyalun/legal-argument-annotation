@@ -210,6 +210,17 @@ public class PlatformStore {
     return adjudicationRecords.get(adjudicationRecordKey(workId, round, adjudicatorId));
   }
 
+  /** 按工作项与轮次列出已保存的认定记录（只用于汇总未决疑难等事实，不作为对裁定者公开的视图）。 */
+  public List<AdjudicationRecord> adjudicationRecords(String workId, String round) {
+    return adjudicationRecords.values().stream()
+        .filter(
+            r ->
+                Objects.equals(r.workId, workId)
+                    && Objects.equals(r.round, round))
+        .sorted(java.util.Comparator.comparing(r -> r.adjudicatorId))
+        .toList();
+  }
+
   private static String adjudicationRecordKey(String workId, String round, String adjudicatorId) {
     return workId + "|" + round + "|" + adjudicatorId;
   }
