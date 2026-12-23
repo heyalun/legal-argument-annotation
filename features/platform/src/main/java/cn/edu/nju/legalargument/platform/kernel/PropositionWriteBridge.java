@@ -6,8 +6,10 @@ import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -163,16 +165,36 @@ public final class PropositionWriteBridge {
       DraftPayload command,
       PropositionWorkspace.Prerequisites prerequisites,
       Clock clock) {
+    boolean adjudicating = "ADJUDICATE_PROPOSITION".equals(draft.operation);
+    if (adjudicating
+        && command.elements() != null
+        && !"PENDING_PROPOSITION_ADJUDICATION".equals(work.state)) {
+      throw new PropositionViolation(
+          "STAGE_CLOSED",
+          "当前状态："
+              + work.state
+              + "；缺失的前置条件：待命题裁定阶段；可执行的下一步：全部标注员提交后再保存统一命题草稿",
+          List.of(
+              new PropositionViolation.Detail(
+                  "operation",
+                  draft.id,
+                  "当前阶段不支持写入统一命题草稿",
+                  "PENDING_PROPOSITION_ADJUDICATION")));
+    }
+    if (!adjudicating && command.decisionBearing()) {
+      throw validation("reason", work.id, "仅命题裁定者可保存裁定依据");
+    }
     PropositionWorkspace workspace =
         PropositionBridge.workspace(
-            binding, work.state, work.activePRev, prerequisites, clock);
+            binding,
+            adjudicating ? work.state : personalState(work.state),
+            work.activePRev,
+            prerequisites,
+            adjudicating ? binding.personalDrafts : personalDraftsFor(binding, actor, draft),
+            clock);
     PropositionWorkspace.Actor domainActor =
         new PropositionWorkspace.Actor(actor.id(), actor.roles());
-    boolean adjudicating = "ADJUDICATE_PROPOSITION".equals(draft.operation);
     if (command.decisionBearing()) {
-      if (!adjudicating) {
-        throw validation("reason", work.id, "仅命题裁定者可保存裁定依据");
-      }
       workspace.saveDecision(
           domainActor,
           workspace.snapshot().revision(),
@@ -206,6 +228,27 @@ public final class PropositionWriteBridge {
     }
   }
 
+  private static String personalState(String state) {
+    return "PENDING_PROPOSITION_ADJUDICATION".equals(state)
+        ? "PENDING_ELEMENT_ANNOTATION"
+        : state;
+  }
+
+  /**
+   * 个人标注视图只暴露当前平台草稿对应的可写个人草稿：旧已提交草稿保留在不可变提交历史中，
+   * 新平台草稿按新的个人草稿从修订号 1 开始，避免命中已提交锁定。
+   */
+  private static Map<String, PropositionWorkspace.PersonalDraft> personalDraftsFor(
+      PropositionBinding binding, Actor actor, Draft draft) {
+    Map<String, PropositionWorkspace.PersonalDraft> prior =
+        new LinkedHashMap<>(binding.personalDrafts);
+    PropositionWorkspace.PersonalDraft current = prior.get(actor.id());
+    if (current != null && !draft.id.equals(current.draftId())) {
+      prior.remove(actor.id());
+    }
+    return prior;
+  }
+
   /** 提交本人已保存的正式命题草稿：由命题域复验区间、标签、引文哈希与未提交锁后落快照。 */
   public static void submitDraft(
       PropositionBinding binding,
@@ -216,7 +259,7 @@ public final class PropositionWriteBridge {
       Clock clock) {
     PropositionWorkspace workspace =
         PropositionBridge.workspace(
-            binding, work.state, work.activePRev, prerequisites, clock);
+            binding, personalState(work.state), work.activePRev, prerequisites, clock);
     PropositionWorkspace.PersonalDraft personal =
         workspace.snapshot().personalDrafts().get(actor.id());
     if (personal == null || !draft.id.equals(personal.draftId())) {

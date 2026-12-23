@@ -31,7 +31,7 @@ type WorkDetail = {
 
 export const WORK_SECTIONS = [
   { suffix: 'input', title: '切分对齐', owner: '输入域（乙）', status: '已接入真实页面' },
-  { suffix: 'proposition', title: '命题标注', owner: '命题域（丙）', status: '部分接入（只读查看）' },
+  { suffix: 'proposition', title: '命题标注', owner: '命题域（丙）', status: '已接入真实页面' },
   { suffix: 'compare', title: '比对裁定', owner: '命题域（丙）', status: '已接入真实页面' },
   { suffix: 'relation', title: '关系标注', owner: '关系域（丁）', status: '部分接入（关系标注员）' },
   { suffix: 'relation-adjudication', title: '关系裁定与定稿', owner: '平台公共支撑（甲）', status: '已接入真实页面' },
@@ -181,7 +181,7 @@ export function WorkDetailPage({ workId }: { workId: string }) {
             <div className="section-head">
               <h2>工作项页面入口</h2>
               <span className="muted">
-                切分对齐、比对裁定、关系裁定与定稿、导出、正式图示已接入真实页面；命题标注部分接入（只读查看，写入待正式绑定）；关系标注部分接入（关系标注员草稿与提交已接入）
+                切分对齐、命题标注、比对裁定、关系裁定与定稿、导出、正式图示已接入真实页面；关系标注部分接入（关系标注员草稿与提交已接入）
               </span>
             </div>
             <div className="entry-grid">

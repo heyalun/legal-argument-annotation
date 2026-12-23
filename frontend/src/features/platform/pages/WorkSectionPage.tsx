@@ -21,7 +21,7 @@ const SECTION_INFO: Record<string, SectionInfo> = {
     title: '命题标注',
     owner: '命题域（丙）',
     domainDir: 'frontend/src/features/proposition/',
-    summary: '命题标注员在工作项内编辑个人草稿、提交；冻结后命题集只读，仅可解冻生成新 pRev。',
+    summary: '命题标注员在工作项内编辑并提交个人草稿，裁定者保存统一裁定草稿与理由；冻结后命题集只读，仅可解冻生成新 pRev。',
     endpoints: [
       'GET /api/v1/annotation/works/{w}/drafts/{d}',
       'PUT /api/v1/annotation/works/{w}/drafts/{d}',
