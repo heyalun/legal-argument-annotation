@@ -99,22 +99,11 @@ public final class GraphBridge {
     if (work.activePRev == null) {
       throw baseChanged(work, "缺少当前活跃 pRev，无法生成图示");
     }
-    PropositionBinding binding = kernel.propositionBinding(work.id);
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "生成图示", "完成上游命题工作区绑定后再生成图示");
     PropositionWorkspace.FrozenVersion frozen =
-        binding == null
-            ? null
-            : binding.versions.stream()
-                .filter(
-                    v ->
-                        work.activePRev.equals(v.pRev())
-                            && "ACTIVE".equals(v.status())
-                            && Objects.equals(work.dRev, v.dRev())
-                            && Objects.equals(work.gRev, v.gRev()))
-                .findFirst()
-                .orElse(null);
-    if (frozen == null) {
-      throw baseChanged(work, "当前活跃 pRev 缺少 ACTIVE 冻结命题快照或版本不一致");
-    }
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
     Task task = store.task(work.taskId);
     String caseNo = "";
     if (task != null) {

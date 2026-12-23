@@ -66,6 +66,7 @@ class PlatformSubmissionFlowTest {
   }
 
   private static void markGraphReviewed(Draft draft) {
+    draft.graphRefreshedRevision = draft.graphRevision;
     draft.graphReviewedRevision = draft.graphRevision;
     draft.graphReviewedBy = draft.ownerId;
     draft.graphReviewedAt = "2026-12-22T00:00:00Z";

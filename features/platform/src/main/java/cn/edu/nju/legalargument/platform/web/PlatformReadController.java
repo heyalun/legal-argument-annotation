@@ -13,6 +13,7 @@ import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
+import cn.edu.nju.legalargument.platform.kernel.PropositionSnapshotGuard;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
@@ -297,6 +298,7 @@ public class PlatformReadController {
       m.put("boundPRev", draft.boundPRev);
       m.put("graphRevision", draft.graphRevision);
       m.put("graphDirty", draft.graphDirty);
+      m.put("graphRefreshedRevision", draft.graphRefreshedRevision);
       m.put("graphReviewedRevision", draft.graphReviewedRevision);
       m.put("graphReviewedBy", draft.graphReviewedBy);
       m.put("graphReviewedAt", draft.graphReviewedAt);
@@ -339,36 +341,11 @@ public class PlatformReadController {
                   "pRev", work.id, "指定 pRev 不是本工作项当前活跃冻结命题版本", work.activePRev)),
           "冻结命题版本与当前活跃 pRev 不一致");
     }
-    PropositionBinding binding = kernel.propositionBinding(work.id);
-    if (binding == null) {
-      throw new ApiException(
-          "STAGE_CLOSED",
-          List.of(
-              new ErrorResponse.Detail(
-                  "pRev", work.id, "本工作项尚未绑定命题工作区，无冻结命题快照", work.activePRev)),
-          "尚未绑定命题工作区，无法读取冻结命题");
-    }
-    PropositionWorkspace.FrozenVersion frozen = null;
-    for (PropositionWorkspace.FrozenVersion version : binding.versions) {
-      if (Objects.equals(rev, version.pRev())
-          && "ACTIVE".equals(version.status())
-          && Objects.equals(work.dRev, version.dRev())
-          && Objects.equals(work.gRev, version.gRev())) {
-        frozen = version;
-        break;
-      }
-    }
-    if (frozen == null) {
-      throw new ApiException(
-          "BASE_CHANGED",
-          List.of(
-              new ErrorResponse.Detail(
-                  "pRev",
-                  work.id,
-                  "当前活跃 pRev 缺少 ACTIVE 冻结命题快照或文书/指南版本不一致",
-                  work.activePRev)),
-          "当前活跃 pRev 缺少 ACTIVE 冻结命题快照");
-    }
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "读取冻结命题", "完成上游命题工作区绑定后再读取冻结命题");
+    PropositionWorkspace.FrozenVersion frozen =
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
     List<PropositionElement> ordered = new ArrayList<>(frozen.elements());
     ordered.sort(
         java.util.Comparator.comparingInt(PropositionElement::displayNo)
@@ -420,6 +397,7 @@ public class PlatformReadController {
     body.put("boundPRev", draft.boundPRev);
     body.put("graphRevision", draft.graphRevision);
     body.put("graphDirty", draft.graphDirty);
+    body.put("graphRefreshedRevision", draft.graphRefreshedRevision);
     body.put("graphReviewedRevision", draft.graphReviewedRevision);
     body.put("graphReviewedBy", draft.graphReviewedBy);
     body.put("graphReviewedAt", draft.graphReviewedAt);

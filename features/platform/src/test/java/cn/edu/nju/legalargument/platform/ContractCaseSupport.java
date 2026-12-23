@@ -824,6 +824,7 @@ final class ContractCaseSupport {
     draft.graphDirty = g.path("draftGraphDirty").asBoolean(false);
     if (g.path("draftGraphReviewed").asBoolean(false)
         || g.has("draftGraphReviewedRevision")) {
+      draft.graphRefreshedRevision = draft.graphRevision;
       draft.graphReviewedRevision =
           g.has("draftGraphReviewedRevision")
               ? g.get("draftGraphReviewedRevision").asLong()

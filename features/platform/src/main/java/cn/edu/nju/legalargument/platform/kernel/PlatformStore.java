@@ -320,6 +320,8 @@ public class PlatformStore {
                     + "|"
                     + d.graphDirty
                     + "|"
+                    + d.graphRefreshedRevision
+                    + "|"
                     + d.graphReviewedRevision
                     + "|"
                     + d.graphReviewedBy

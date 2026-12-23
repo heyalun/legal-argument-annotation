@@ -675,7 +675,6 @@ public final class ExportBridge {
       String contentItem,
       String exportedAt,
       String range) {
-    RenderInputProjection.Snapshot snapshot = GraphBridge.snapshot(kernel, store, work);
     PropositionBinding binding = kernel.propositionBinding(work.id);
     PropositionWorkspace.FrozenVersion frozen = activeFrozen(binding, work);
     if (frozen == null) {
@@ -692,6 +691,8 @@ public final class ExportBridge {
             .thenComparing(PropositionElement::elementId));
     checkEx01(work, elements);
     validateSourceAndQuotes(work, binding, frozen, elements);
+    // EX-A5 先于图示装配：绑定来源异常按导出契约报 422，不改变既有错误分量
+    RenderInputProjection.Snapshot snapshot = GraphBridge.snapshot(kernel, store, work);
     String sourceText = binding.text == null ? "" : binding.text;
     FinalSnapshot finalSnapshot = store.finalSnapshot(work.finalId);
 

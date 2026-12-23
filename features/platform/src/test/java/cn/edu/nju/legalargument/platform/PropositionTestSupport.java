@@ -30,8 +30,9 @@ final class PropositionTestSupport {
 
   private PropositionTestSupport() {}
 
-  /** 测试夹具：模拟关系草稿已在当前 graphRevision 完成图示人工核查（新流程用 API 覆盖）。 */
+  /** 测试夹具：模拟关系草稿已在当前 graphRevision 完成图示刷新与人工核查（新流程用 API 覆盖）。 */
   static void markGraphReviewed(Draft draft) {
+    draft.graphRefreshedRevision = draft.graphRevision;
     draft.graphReviewedRevision = draft.graphRevision;
     draft.graphReviewedBy = draft.ownerId;
     draft.graphReviewedAt = "2026-12-22T00:00:00Z";

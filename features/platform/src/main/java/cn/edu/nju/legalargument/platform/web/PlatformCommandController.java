@@ -14,6 +14,7 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
+import cn.edu.nju.legalargument.platform.kernel.PropositionSnapshotGuard;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.RelationBridge;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
@@ -75,8 +76,8 @@ public class PlatformCommandController {
 
   /**
    * 开通或复用当前主体在本工作项当前轮次的个人草稿（v1.22，issue #66）：
-   * 同一 owner/work/kind/operation 已存在草稿时原样返回（created=false），不产生第二份权威草稿；
-   * 新建关系草稿时即绑定当前活跃 pRev，后续换基准按旧草稿只读规则拒绝（BASE_CHANGED）。
+   * 复用当前有效未提交草稿（关系草稿须已绑定当前活跃 pRev），不存在则新建并绑定当前 pRev；
+   * 已提交草稿与旧 pRev 绑定草稿保留为历史与提交记录，不回退复用（PR #68 复核）。
    */
   @PostMapping("/works/{workId}/drafts")
   public ResponseEntity<?> openDraft(
@@ -152,7 +153,9 @@ public class PlatformCommandController {
       if (work.id.equals(candidate.workId)
           && actor.id().equals(candidate.ownerId)
           && kind.equals(candidate.kind)
-          && operation.equals(candidate.operation)) {
+          && operation.equals(candidate.operation)
+          && !candidate.submitted
+          && (!relationDraft || Objects.equals(work.activePRev, candidate.boundPRev))) {
         if (existing == null || candidate.id.compareTo(existing.id) > 0) {
           existing = candidate;
         }
@@ -170,6 +173,7 @@ public class PlatformCommandController {
               operation);
       if (relationDraft) {
         draft.boundPRev = work.activePRev;
+        draft.graphDirty = true;
       }
       store.putDraft(draft);
       created = true;
@@ -195,6 +199,7 @@ public class PlatformCommandController {
     resp.put("boundPRev", draft.boundPRev);
     resp.put("graphRevision", draft.graphRevision);
     resp.put("graphDirty", draft.graphDirty);
+    resp.put("graphRefreshedRevision", draft.graphRefreshedRevision);
     resp.put("graphReviewedRevision", draft.graphReviewedRevision);
     resp.put("graphReviewedBy", draft.graphReviewedBy);
     resp.put("graphReviewedAt", draft.graphReviewedAt);
@@ -290,9 +295,11 @@ public class PlatformCommandController {
 
     // ---- 领域校验阶段：先装配冻结命题与草稿已有关系，调用 RelationValidator；任何拒绝均不落库 ----
     RelationRequest relationRequest = parseRelationRequest(payload, work, draft);
-    PropositionBinding binding = kernel.propositionBinding(workId);
-    requirePropositionBinding(work, binding, "新增关系");
-    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "新增关系", "待统一切割版与命题草稿接入后再执行");
+    PropositionWorkspace.FrozenVersion frozen =
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
 
     RelationValidator.Scope scope = new RelationValidator.Scope(work.docId, work.activePRev);
     List<RelationValidator.Proposition> propositions = new ArrayList<>();
@@ -391,6 +398,7 @@ public class PlatformCommandController {
     draft.revision++;
     draft.graphRevision++;
     draft.graphDirty = true;
+    draft.graphRefreshedRevision = null;
     clearGraphReview(draft);
 
     Map<String, Object> resp = new LinkedHashMap<>();
@@ -484,6 +492,7 @@ public class PlatformCommandController {
       draft.boundPRev = work.activePRev;
     }
     draft.graphDirty = false;
+    draft.graphRefreshedRevision = draft.graphRevision;
     clearGraphReview(draft);
     draft.revision++;
     Map<String, Object> resp = draftView(draft);
@@ -500,7 +509,9 @@ public class PlatformCommandController {
 
   /**
    * 保存当前 graphRevision 的图示人工核查状态（v1.22，issue #66 / UC06 步骤 5 / UC18 步骤 2）：
-   * 须显式 reviewed=true、graphRevision 与当前一致、graphDirty=false 且预览可投影；成功后记录核查人/时间。
+   * 须显式 reviewed=true、graphRevision 与当前一致、graphDirty=false、当前修订已成功刷新
+   * （graphRefreshedRevision=graphRevision，不得以默认 false 代替刷新证据）且预览可投影；
+   * 成功后记录核查人/时间。
    */
   @PostMapping("/works/{workId}/drafts/{draftId}/graph-review")
   public ResponseEntity<?> reviewDraftGraph(
@@ -551,6 +562,20 @@ public class PlatformCommandController {
                   "图示待刷新，须先刷新预览图示再确认核查（graphDirty=true）",
                   "false")),
           "当前状态：关系草稿图示待刷新（graphDirty=true）；缺失的前置条件：已完成预览刷新（graphDirty=false）；可执行的下一步：先刷新预览图示再确认核查。");
+    }
+    if (draft.graphRefreshedRevision == null
+        || !draft.graphRefreshedRevision.equals(draft.graphRevision)) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphRefreshedRevision",
+                  draft.id,
+                  "当前 graphRevision="
+                      + draft.graphRevision
+                      + " 尚无成功刷新预览图示的证据，须先刷新再确认核查",
+                  String.valueOf(draft.graphRevision))),
+          "当前状态：关系草稿当前修订的图示尚未成功刷新；缺失的前置条件：已成功刷新预览图示（graphRefreshedRevision 等于当前 graphRevision）；可执行的下一步：先刷新预览图示再确认核查。");
     }
     GraphBridge.previewGraph(kernel, store, work, draft);
 
@@ -669,6 +694,7 @@ public class PlatformCommandController {
     draft.revision++;
     draft.graphRevision++;
     draft.graphDirty = true;
+    draft.graphRefreshedRevision = null;
     clearGraphReview(draft);
     Map<String, Object> resp = draftView(draft);
     resp.put("deletedRelationId", relationId);
@@ -821,9 +847,11 @@ public class PlatformCommandController {
       }
     }
 
-    PropositionBinding binding = kernel.propositionBinding(work.id);
-    requirePropositionBinding(work, binding, "提交关系草稿");
-    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "提交关系草稿", "待统一切割版与命题草稿接入后再执行");
+    PropositionWorkspace.FrozenVersion frozen =
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
     RelationValidator.Scope scope = new RelationValidator.Scope(work.docId, work.activePRev);
     List<RelationValidator.Proposition> propositions = new ArrayList<>();
     for (PropositionElement e : frozen.elements()) {
@@ -865,6 +893,22 @@ public class PlatformCommandController {
                   "图示待刷新（graphDirty=true），须刷新预览图示并人工核查",
                   "false")),
           "当前状态：关系草稿图示待刷新（graphDirty=true）；缺失的前置条件：图示已刷新（graphDirty=false）并完成人工核查；可执行的下一步：先刷新预览图示并确认核查后再提交。");
+    }
+    if (draft.graphRefreshedRevision == null
+        || !draft.graphRefreshedRevision.equals(draft.graphRevision)) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphRefreshedRevision",
+                  draft.id,
+                  "当前 graphRevision="
+                      + draft.graphRevision
+                      + " 的图示尚未成功刷新（缺少刷新证据），须刷新预览图示并人工核查",
+                  String.valueOf(draft.graphRevision))),
+          "当前状态：当前 graphRevision="
+              + draft.graphRevision
+              + " 的图示未成功刷新；缺失的前置条件：graphRefreshedRevision 等于当前 graphRevision；可执行的下一步：刷新预览图示并确认核查后再提交。");
     }
     if (draft.graphReviewedRevision == null
         || !draft.graphReviewedRevision.equals(draft.graphRevision)) {
@@ -1122,69 +1166,6 @@ public class PlatformCommandController {
     return n.asText();
   }
 
-  /**
-   * 工作项与命题绑定一致性（v1.11 / issue #12）：taskId/docId/dRev/gRev 须一致；
-   * 权威 docId 只取 WorkItem.docId（不以 workId 或 dRev 替代）。
-   */
-  private void requirePropositionBinding(WorkItem work, PropositionBinding binding, String subject) {
-    if (binding == null) {
-      throw kernel.rejectStage(
-          work,
-          subject + "所需的命题工作区已绑定（统一切割版与命题草稿已接入）",
-          "待统一切割版与命题草稿接入后再执行");
-    }
-    boolean consistent =
-        Objects.equals(work.id, binding.workId)
-            && Objects.equals(work.taskId, binding.taskId)
-            && work.docId != null
-            && !work.docId.isBlank()
-            && Objects.equals(work.docId, binding.docId)
-            && Objects.equals(work.dRev, binding.dRev)
-            && Objects.equals(work.gRev, binding.gRev);
-    if (!consistent) {
-      throw new ApiException(
-          "BASE_CHANGED",
-          List.of(
-              new ErrorResponse.Detail(
-                  "docId",
-                  work.id,
-                  "命题绑定与工作项的 taskId/docId/dRev/gRev 不一致（docId 须为 WorkItem.docId）",
-                  work.docId)));
-    }
-  }
-
-  /** 以 findFrozenVersion(workId, activePRev) 精确读取当前 ACTIVE 冻结快照；缺失/非 ACTIVE/版本不符一律拒绝。 */
-  private PropositionWorkspace.FrozenVersion requireActiveFrozenVersion(
-      WorkItem work, PropositionBinding binding) {
-    PropositionWorkspace workspace =
-        PropositionBridge.workspace(
-            binding, work.state, work.activePRev, emptyPrerequisites(), Clock.systemUTC());
-    PropositionWorkspace.FrozenVersion frozen =
-        workspace.findFrozenVersion(work.id, work.activePRev).orElse(null);
-    boolean valid =
-        frozen != null
-            && "ACTIVE".equals(frozen.status())
-            && Objects.equals(work.activePRev, frozen.pRev())
-            && Objects.equals(work.dRev, frozen.dRev())
-            && Objects.equals(work.gRev, frozen.gRev());
-    if (!valid) {
-      throw new ApiException(
-          "BASE_CHANGED",
-          List.of(
-              new ErrorResponse.Detail(
-                  "pRev",
-                  work.id,
-                  "当前活跃 pRev 无对应 ACTIVE 冻结命题快照（或文书/指南版本不一致），不得回退其他版本继续新增关系",
-                  work.activePRev)));
-    }
-    return frozen;
-  }
-
-  private static PropositionWorkspace.Prerequisites emptyPrerequisites() {
-    return new PropositionWorkspace.Prerequisites(
-        0, 0, 0, null, "", List.of(), List.of(), Set.of(), false, true, 0.0, Set.of(), true);
-  }
-
   /** 领域拒绝 → 平台错误码（INVALID_OPERAND / VALIDATION_FAILED）与操作数定位 details。 */
   private static ApiException relationRejected(RelationValidator.Rejected rejected) {
     List<ErrorResponse.Detail> details = new ArrayList<>();
@@ -1355,8 +1336,9 @@ public class PlatformCommandController {
     kernel.requireBasePRev(payload, work);
 
     // ---- v1.11/v1.12（issue #12）：命题域真实冻结，pRev 只取 FreezeOutcome.result().pRev() ----
-    PropositionBinding binding = kernel.propositionBinding(workId);
-    requirePropositionBinding(work, binding, "命题冻结");
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "命题冻结", "待统一切割版与命题草稿接入后再执行");
     // FZ-12：全文无 IS 须显式确认——只认真实请求中显式提交的 true，缺失/null/false 均传 false
     boolean noIssueAcknowledged = false;
     if (payload != null && payload.isObject()) {
@@ -1574,9 +1556,11 @@ public class PlatformCommandController {
 
     // v1.17（FR-F7-08）：以当前 ACTIVE 冻结命题快照为权威命题集，对权威关系集调用 RelationFinalizeCheck；
     // 权威关系集 = 当前唯一有效关系裁定者在活跃 pRev 上的关系定稿草稿（缺失或为空 → 零关系）。
-    PropositionBinding binding = kernel.propositionBinding(workId);
-    requirePropositionBinding(work, binding, "关系定稿");
-    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "关系定稿", "待统一切割版与命题草稿接入后再执行");
+    PropositionWorkspace.FrozenVersion frozen =
+        PropositionSnapshotGuard.requireActiveFrozen(work, binding);
     List<Draft> authoritativeDrafts = kernel.authoritativeRelationDrafts(work);
     if (authoritativeDrafts.size() > 1) {
       throw kernel.rejectStage(

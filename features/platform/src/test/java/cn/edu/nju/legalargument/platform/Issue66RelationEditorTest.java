@@ -3,15 +3,20 @@ package cn.edu.nju.legalargument.platform;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.proposition.PropositionElement;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -124,12 +129,41 @@ class Issue66RelationEditorTest {
         body);
   }
 
+  private void replaceBinding(WorkItem work, String docId, String cRev) {
+    PropositionBinding old = store.propositionBinding(work.id);
+    PropositionBinding replacement =
+        new PropositionBinding(
+            old.workId,
+            old.taskId,
+            docId,
+            old.dRev,
+            old.gRev,
+            cRev,
+            old.text,
+            old.cutUnits,
+            old.enabledLabelCodes);
+    replacement.draft = old.draft;
+    replacement.decisionDraft = old.decisionDraft;
+    replacement.versions = old.versions;
+    replacement.receipts = old.receipts;
+    replacement.revision = old.revision;
+    store.putPropositionBinding(replacement);
+  }
+
+  private void assertBaseChanged(MvcResult result) throws Exception {
+    String text = raw(result);
+    assertEquals(409, result.getResponse().getStatus(), text);
+    assertEquals("BASE_CHANGED", json(result).path("error").path("code").asText(), text);
+  }
+
   @Test
   void openDraftReusesOwnDraftAndFrozenPropositionsAreReadOnly() throws Exception {
     relationWork("w_open");
     JsonNode first = openRelationDraft("w_open");
     String draftId = first.path("draftId").asText();
     assertEquals("ANNOTATE_RELATION", first.path("operation").asText());
+    assertTrue(first.path("graphDirty").asBoolean(), "新开通关系草稿初始即为待刷新");
+    assertTrue(first.path("graphRefreshedRevision").isNull(), "新草稿尚无刷新成功证据");
 
     MvcResult again =
         postJson(
@@ -459,5 +493,349 @@ class Issue66RelationEditorTest {
     assertEquals(before, store.snapshot(), "N-08 拒绝必须零写入");
     assertEquals(3, draft.relations.size());
     assertEquals(3, draft.graphRevision);
+  }
+
+  @Test
+  void openDraftCreatesNewEditableDraftAfterSubmitAndAfterNewActivePRev() throws Exception {
+    WorkItem work = relationWork("w_reuse");
+    JsonNode first = openRelationDraft("w_reuse");
+    String firstId = first.path("draftId").asText();
+    assertTrue(first.path("graphDirty").asBoolean());
+    assertTrue(first.path("graphRefreshedRevision").isNull());
+
+    // 刷新 → 核查 → 提交首个空关系草稿
+    assertEquals(
+        200,
+        postJson(
+                "/api/v1/annotation/works/w_reuse/drafts/" + firstId + "/graph-refresh",
+                "r1",
+                "reuse-refresh",
+                store.draft(firstId).etag(),
+                "{\"graphRevision\":0}")
+            .getResponse()
+            .getStatus());
+    assertEquals(
+        200,
+        postJson(
+                "/api/v1/annotation/works/w_reuse/drafts/" + firstId + "/graph-review",
+                "r1",
+                "reuse-review",
+                store.draft(firstId).etag(),
+                "{\"graphRevision\":0,\"reviewed\":true}")
+            .getResponse()
+            .getStatus());
+    MvcResult submitted =
+        postJson(
+            "/api/v1/annotation/works/w_reuse/submissions",
+            "r1",
+            "reuse-submit",
+            store.draft(firstId).etag(),
+            "{\"draftId\":\"" + firstId + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}");
+    assertEquals(200, submitted.getResponse().getStatus(), raw(submitted));
+    assertEquals(1, json(submitted).path("submitted").asInt());
+    assertTrue(store.draft(firstId).submitted);
+
+    // 已提交后再次开通：不得复用已提交草稿，应新建可编辑草稿并保留旧草稿与提交历史
+    MvcResult reopened =
+        postJson(
+            "/api/v1/annotation/works/w_reuse/drafts",
+            "r1",
+            "open-after-submit",
+            null,
+            "{\"kind\":\"RELATION\"}");
+    assertEquals(200, reopened.getResponse().getStatus(), raw(reopened));
+    JsonNode second = json(reopened);
+    assertTrue(second.path("created").asBoolean(), raw(reopened));
+    String secondId = second.path("draftId").asText();
+    assertFalse(firstId.equals(secondId), "应新建草稿而非复用已提交草稿");
+    assertEquals("P-03", second.path("boundPRev").asText());
+    assertFalse(second.path("submitted").asBoolean());
+    assertTrue(second.path("graphDirty").asBoolean());
+    assertTrue(second.path("graphRefreshedRevision").isNull());
+    assertTrue(store.draft(firstId).submitted, "旧草稿提交记录应保留");
+    assertEquals(1, store.work("w_reuse").submittedRelation, "旧提交计数应保留");
+    assertEquals(
+        2,
+        json(getReq("/api/v1/annotation/works/w_reuse/drafts", "r1")).path("drafts").size(),
+        "草稿列表应同时保留新旧草稿");
+    // 同键重放仍返回原回执
+    MvcResult replay =
+        postJson(
+            "/api/v1/annotation/works/w_reuse/drafts",
+            "r1",
+            "open-after-submit",
+            null,
+            "{\"kind\":\"RELATION\"}");
+    assertEquals(200, replay.getResponse().getStatus(), raw(replay));
+    assertEquals(secondId, json(replay).path("draftId").asText());
+
+    // 新 ACTIVE pRev 下，旧 pRev 的未提交草稿同样不可复用；新建草稿绑定当前 pRev
+    PropositionBinding binding = store.propositionBinding(work.id);
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (PropositionElement e : binding.draft) {
+      counts.merge(e.typeCode(), 1, Integer::sum);
+    }
+    binding.versions.add(
+        new PropositionWorkspace.FrozenVersion(
+            "P-04",
+            work.id,
+            work.taskId,
+            work.dRev,
+            work.gRev,
+            binding.cRev,
+            2,
+            "ACTIVE",
+            "2026-12-23T00:00:00Z",
+            "u_adj_prop",
+            List.of("u_ann_2", "u_ann_3"),
+            List.of("sub_seed_1", "sub_seed_2"),
+            "dec_seed",
+            PropositionTestSupport.REASON,
+            PropositionTestSupport.GUIDE_CLAUSES,
+            binding.draft,
+            counts,
+            0.0,
+            "1.0"));
+    work.activePRev = "P-04";
+    MvcResult newRev =
+        postJson(
+            "/api/v1/annotation/works/w_reuse/drafts",
+            "r1",
+            "open-p04",
+            null,
+            "{\"kind\":\"RELATION\"}");
+    assertEquals(200, newRev.getResponse().getStatus(), raw(newRev));
+    JsonNode third = json(newRev);
+    assertTrue(third.path("created").asBoolean(), raw(newRev));
+    String thirdId = third.path("draftId").asText();
+    assertEquals("P-04", third.path("boundPRev").asText());
+    assertFalse(secondId.equals(thirdId), "旧 pRev 的未提交草稿不得在新 pRev 下复用");
+    assertFalse(firstId.equals(thirdId));
+    assertEquals(
+        3, json(getReq("/api/v1/annotation/works/w_reuse/drafts", "r1")).path("drafts").size());
+  }
+
+  @Test
+  void newEmptyRelationDraftRequiresRealRefreshBeforeReviewAndSubmit() throws Exception {
+    relationWork("w_empty");
+    JsonNode opened = openRelationDraft("w_empty");
+    String draftId = opened.path("draftId").asText();
+    assertEquals(0, opened.path("graphRevision").asInt());
+    assertTrue(opened.path("graphDirty").asBoolean(), "新开通关系草稿应为待刷新");
+    assertTrue(opened.path("graphRefreshedRevision").isNull());
+
+    // 首次未刷新：人工核查直接拒绝 409 STAGE_CLOSED（graphDirty），零写入
+    var before = store.snapshot();
+    MvcResult reviewUnrefreshed =
+        postJson(
+            "/api/v1/annotation/works/w_empty/drafts/" + draftId + "/graph-review",
+            "r1",
+            "empty-review",
+            store.draft(draftId).etag(),
+            "{\"graphRevision\":0,\"reviewed\":true}");
+    assertEquals(409, reviewUnrefreshed.getResponse().getStatus(), raw(reviewUnrefreshed));
+    assertEquals("STAGE_CLOSED", json(reviewUnrefreshed).path("error").path("code").asText());
+    assertTrue(
+        json(reviewUnrefreshed).path("error").path("details").toString().contains("graphDirty"),
+        raw(reviewUnrefreshed));
+    assertEquals(before, store.snapshot(), "未刷新核查拒绝须零写入");
+
+    // 首次未刷新直接提交（空关系显式确认）：同样拒绝 409 STAGE_CLOSED，零写入
+    MvcResult submitUnrefreshed =
+        postJson(
+            "/api/v1/annotation/works/w_empty/submissions",
+            "r1",
+            "empty-sub-unrefreshed",
+            store.draft(draftId).etag(),
+            "{\"draftId\":\"" + draftId + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}");
+    assertEquals(409, submitUnrefreshed.getResponse().getStatus(), raw(submitUnrefreshed));
+    assertEquals("STAGE_CLOSED", json(submitUnrefreshed).path("error").path("code").asText());
+    assertTrue(
+        json(submitUnrefreshed).path("error").path("details").toString().contains("graphDirty"),
+        raw(submitUnrefreshed));
+    assertEquals(before, store.snapshot(), "未刷新提交拒绝须零写入");
+
+    // 历史/旧草稿 graphDirty=false 但无刷新成功证据：不得以默认 false 代替刷新证据
+    Draft legacy = new Draft("d_legacy", "w_empty", "r2", "RELATION", "ANNOTATE_RELATION");
+    legacy.boundPRev = "P-03";
+    legacy.content = "legacy";
+    legacy.graphRevision = 0;
+    legacy.graphDirty = false;
+    store.putDraft(legacy);
+    var beforeLegacy = store.snapshot();
+    MvcResult legacyReview =
+        postJson(
+            "/api/v1/annotation/works/w_empty/drafts/d_legacy/graph-review",
+            "r2",
+            "legacy-review",
+            store.draft("d_legacy").etag(),
+            "{\"graphRevision\":0,\"reviewed\":true}");
+    assertEquals(409, legacyReview.getResponse().getStatus(), raw(legacyReview));
+    assertEquals("STAGE_CLOSED", json(legacyReview).path("error").path("code").asText());
+    assertTrue(
+        json(legacyReview)
+            .path("error")
+            .path("details")
+            .toString()
+            .contains("graphRefreshedRevision"),
+        raw(legacyReview));
+    MvcResult legacySubmit =
+        postJson(
+            "/api/v1/annotation/works/w_empty/submissions",
+            "r2",
+            "legacy-submit",
+            store.draft("d_legacy").etag(),
+            "{\"draftId\":\"d_legacy\",\"noRelationConfirmed\":true,\"graphRevision\":0}");
+    assertEquals(409, legacySubmit.getResponse().getStatus(), raw(legacySubmit));
+    assertTrue(
+        json(legacySubmit)
+            .path("error")
+            .path("details")
+            .toString()
+            .contains("graphRefreshedRevision"),
+        raw(legacySubmit));
+    assertEquals(beforeLegacy, store.snapshot(), "无刷新证据拒绝须零写入");
+
+    // 首次刷新成功：记录 graphRefreshedRevision，清 dirty；但未核查提交仍拒绝
+    MvcResult refreshed =
+        postJson(
+            "/api/v1/annotation/works/w_empty/drafts/" + draftId + "/graph-refresh",
+            "r1",
+            "empty-refresh",
+            store.draft(draftId).etag(),
+            "{\"graphRevision\":0}");
+    assertEquals(200, refreshed.getResponse().getStatus(), raw(refreshed));
+    JsonNode rb = json(refreshed);
+    assertFalse(rb.path("graphDirty").asBoolean());
+    assertEquals(0, rb.path("graphRefreshedRevision").asInt());
+    var afterRefresh = store.snapshot();
+    MvcResult submitUnreviewed =
+        postJson(
+            "/api/v1/annotation/works/w_empty/submissions",
+            "r1",
+            "empty-sub-unreviewed",
+            store.draft(draftId).etag(),
+            "{\"draftId\":\"" + draftId + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}");
+    assertEquals(409, submitUnreviewed.getResponse().getStatus(), raw(submitUnreviewed));
+    assertEquals("STAGE_CLOSED", json(submitUnreviewed).path("error").path("code").asText());
+    assertTrue(
+        json(submitUnreviewed)
+            .path("error")
+            .path("details")
+            .toString()
+            .contains("graphReviewedRevision"),
+        raw(submitUnreviewed));
+    assertEquals(afterRefresh, store.snapshot(), "刷新未核查提交拒绝须零写入");
+
+    // 刷新后核查成功 → 提交成功
+    MvcResult reviewed =
+        postJson(
+            "/api/v1/annotation/works/w_empty/drafts/" + draftId + "/graph-review",
+            "r1",
+            "empty-review-ok",
+            store.draft(draftId).etag(),
+            "{\"graphRevision\":0,\"reviewed\":true}");
+    assertEquals(200, reviewed.getResponse().getStatus(), raw(reviewed));
+    assertEquals(0, json(reviewed).path("graphReviewedRevision").asInt());
+    MvcResult submitted =
+        postJson(
+            "/api/v1/annotation/works/w_empty/submissions",
+            "r1",
+            "empty-sub-ok",
+            store.draft(draftId).etag(),
+            "{\"draftId\":\"" + draftId + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}");
+    assertEquals(200, submitted.getResponse().getStatus(), raw(submitted));
+    assertEquals(1, json(submitted).path("submitted").asInt());
+    assertTrue(store.draft(draftId).submitted);
+  }
+
+  @Test
+  void unifiedBindingAndActiveFrozenGuardRejectsMismatchAcrossReadPreviewReviewSubmitAndWrite()
+      throws Exception {
+    String addS =
+        "{\"pRev\":\"P-03\",\"kind\":\"S\",\"operands\":[{\"role\":\"SOURCE\",\"kind\":\"PROPOSITION\",\"id\":\"p1\"},{\"role\":\"TARGET\",\"kind\":\"PROPOSITION\",\"id\":\"p2\"}]}";
+
+    // 场景 A：绑定 docId/cRev 与工作项不一致
+    WorkItem workA = relationWork("w_guard_a");
+    JsonNode openedA = openRelationDraft("w_guard_a");
+    String draftA = openedA.path("draftId").asText();
+    MvcResult refreshedA =
+        postJson(
+            "/api/v1/annotation/works/w_guard_a/drafts/" + draftA + "/graph-refresh",
+            "r1",
+            "ga-refresh",
+            store.draft(draftA).etag(),
+            "{\"graphRevision\":0}");
+    assertEquals(200, refreshedA.getResponse().getStatus(), raw(refreshedA));
+    replaceBinding(workA, "another-doc", "another-cut");
+    var beforeA = store.snapshot();
+    assertBaseChanged(getReq("/api/v1/annotation/works/w_guard_a/frozen-propositions?rev=P-03", "r1"));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_a/drafts/" + draftA + "/graph-refresh",
+            "r1",
+            "ga-refresh-2",
+            store.draft(draftA).etag(),
+            "{\"graphRevision\":0}"));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_a/drafts/" + draftA + "/graph-review",
+            "r1",
+            "ga-review",
+            store.draft(draftA).etag(),
+            "{\"graphRevision\":0,\"reviewed\":true}"));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_a/submissions",
+            "r1",
+            "ga-submit",
+            store.draft(draftA).etag(),
+            "{\"draftId\":\"" + draftA + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}"));
+    assertBaseChanged(
+        addRelation("w_guard_a", draftA, "ga-add", store.draft(draftA).etag(), addS));
+    assertEquals(beforeA, store.snapshot(), "场景 A 绑定不一致拒绝须零写入");
+
+    // 场景 B：仅绑定 cRev 与活跃冻结快照不一致
+    WorkItem workB = relationWork("w_guard_b");
+    JsonNode openedB = openRelationDraft("w_guard_b");
+    String draftB = openedB.path("draftId").asText();
+    MvcResult refreshedB =
+        postJson(
+            "/api/v1/annotation/works/w_guard_b/drafts/" + draftB + "/graph-refresh",
+            "r1",
+            "gb-refresh",
+            store.draft(draftB).etag(),
+            "{\"graphRevision\":0}");
+    assertEquals(200, refreshedB.getResponse().getStatus(), raw(refreshedB));
+    replaceBinding(workB, "doc_001", "cRev_other");
+    var beforeB = store.snapshot();
+    MvcResult frozenB = getReq("/api/v1/annotation/works/w_guard_b/frozen-propositions?rev=P-03", "r1");
+    assertBaseChanged(frozenB);
+    assertTrue(
+        json(frozenB).path("error").path("details").toString().contains("cRev"), raw(frozenB));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_b/drafts/" + draftB + "/graph-refresh",
+            "r1",
+            "gb-refresh-2",
+            store.draft(draftB).etag(),
+            "{\"graphRevision\":0}"));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_b/drafts/" + draftB + "/graph-review",
+            "r1",
+            "gb-review",
+            store.draft(draftB).etag(),
+            "{\"graphRevision\":0,\"reviewed\":true}"));
+    assertBaseChanged(
+        postJson(
+            "/api/v1/annotation/works/w_guard_b/submissions",
+            "r1",
+            "gb-submit",
+            store.draft(draftB).etag(),
+            "{\"draftId\":\"" + draftB + "\",\"noRelationConfirmed\":true,\"graphRevision\":0}"));
+    assertBaseChanged(
+        addRelation("w_guard_b", draftB, "gb-add", store.draft(draftB).etag(), addS));
+    assertEquals(beforeB, store.snapshot(), "场景 B cRev 不一致拒绝须零写入");
   }
 }
