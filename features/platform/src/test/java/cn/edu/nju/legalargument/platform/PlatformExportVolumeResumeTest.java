@@ -175,6 +175,9 @@ class PlatformExportVolumeResumeTest {
     if (pRev != null) {
       d.boundPRev = pRev;
     }
+    if ("RELATION".equals(kind)) {
+      PropositionTestSupport.markGraphReviewed(d);
+    }
     store.putDraft(d);
   }
 
@@ -184,7 +187,7 @@ class PlatformExportVolumeResumeTest {
         actor,
         key,
         store.draft(draftId).etag(),
-        "{\"draftId\":\"" + draftId + "\"}");
+        PropositionTestSupport.submissionBody(store.draft(draftId)));
   }
 
   private String relationDigest(String workId, String actor) throws Exception {

@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.21",
+  "contractVersion": "v1.22",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -147,7 +147,7 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/submissions",
-      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key） v1.7：关系草稿以服务端绑定 pRev（boundPRev）与当前活跃 pRev 校验，请求 basePRev 不足以证明；旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED，不写入/不标记已提交/不计入人数，旧轮提交保留历史（NC-30/31，正向 NC-33）。 v1.13（issue #15）：裁定阶段（待命题裁定 / 待关系裁定）任何补交（含同一标注员另一份草稿）均使提交集合变化并置 PENDING_RECHECK，不重复计数、不写 T05/T07 自环。 v1.15（FR-F16-05 / FR-F15-11）：AUTO 自动推进产生 T05/T07 状态迁移时向目标状态受影响的当前有效角色写 STAGE_ADVANCED 站内通知；被拒提交/重放零通知。"
+      "note": "提交个人草稿修订（生成回执）：仅草稿所有者本人可提交；按工作项 + 轮次（关系轮另绑当前 pRev）+ 有效标注员去重归集最新可靠提交——同一标注员多份草稿/不同幂等键只计 1 人，补交保留提交草稿历史但不增加人数、不触发 AUTO 推进（v1.6）；命题轮/关系轮首份可靠提交设置子标记 ADJUDICATION_DRAFT；全部有效标注员提交后，自动推进（AUTO）立即走 T05/T07，人工确认后推进（MANUAL，默认）等待 POST /works/{w}/advance-confirm（需 If-Match + Idempotency-Key） v1.7：关系草稿以服务端绑定 pRev（boundPRev）与当前活跃 pRev 校验，请求 basePRev 不足以证明；旧 pRev 草稿即使省略或改写请求 basePRev 亦 409 BASE_CHANGED，不写入/不标记已提交/不计入人数，旧轮提交保留历史（NC-30/31，正向 NC-33）。 v1.13（issue #15）：裁定阶段（待命题裁定 / 待关系裁定）任何补交（含同一标注员另一份草稿）均使提交集合变化并置 PENDING_RECHECK，不重复计数、不写 T05/T07 自环。 v1.15（FR-F16-05 / FR-F15-11）：AUTO 自动推进产生 T05/T07 状态迁移时向目标状态受影响的当前有效角色写 STAGE_ADVANCED 站内通知；被拒提交/重放零通知。 v1.22（issue #66 / UC18）：关系草稿提交前置复验在任何写入前执行——（1）可选 `noRelationConfirmed` 须为布尔，可选 `graphRevision` 须为非负整数且等于草稿当前 graphRevision（非整数 422 `INVALID_OPERAND`、不等于 412 `REV_CONFLICT`）；（2）草稿绑定 pRev 须等于当前活跃 pRev（旧 pRev 仍 409 `BASE_CHANGED`）、当前活跃 pRev 须有 ACTIVE 冻结命题快照（缺失/不一致 409 `BASE_CHANGED`）；（3）以冻结快照 elements + 草稿 relations 调用 `RelationFinalizeCheck`（FN-03~08），未通过 422 `VALIDATION_FAILED` 并逐项定位；（4）关系集为空时须显式 `noRelationConfirmed=true`，否则 422 `VALIDATION_FAILED`（details.field=noRelationConfirmed）；（5）`graphDirty=true` 或 `graphReviewedRevision` 缺失/不等于当前 graphRevision（未核查或关系修改后旧核查失效）→ 409 `STAGE_CLOSED`（details.field=graphDirty/graphReviewedRevision）；全部通过后才置 submitted=true 并锁草稿；同键同摘要重放返回原回执，不重复计数/审计/推进；任一拒绝零写入。"
     },
     {
       "domain": "annotation",
@@ -189,13 +189,13 @@
       "domain": "annotation",
       "method": "POST",
       "path": "/works/{w}/drafts/{d}/relations",
-      "note": "新增关系（关系草稿写接口）：仅草稿所有者本人可写；已提交的关系草稿只读，再写 → 409 STAGE_CLOSED（FR-F6-12、UC18；v1.6）；首次写入服务端绑定当前活跃 pRev，旧 pRev 绑定草稿再新增关系 → 409 BASE_CHANGED（请求字段不能替代草稿绑定，NC-32；v1.7） v1.11（issue #12）：请求体 `{pRev, kind: S|A|J|M|I, operands: [{role: SOURCE|TARGET|MEMBER, kind: PROPOSITION|RELATION, id}], relationId?, exceptionReason?, confirmationReason?}`（J/I 另接受 `members` 简写：字符串=命题 MEMBER，`{kind,id}` 可指定关系引用）；未知字段、缺 kind、操作数角色/类型/位次非法 → 422 INVALID_OPERAND；`pRev` 须等于当前活跃 pRev，否则 409 BASE_CHANGED。权限/幂等/门禁/If-Match 之后、首次绑定与任何写入之前：平台按 WorkItem.docId 与 WorkItem.dRev 校验命题绑定（绑定 workId/taskId/docId/dRev/gRev 与工作项一致；docId 只取 WorkItem.docId，不取自 workId 或 dRev），以 `findFrozenVersion(workId, activePRev)` 精确读取当前 ACTIVE 冻结快照（缺失、非 ACTIVE 或 dRev 不一致 → 409 BASE_CHANGED，不得退回其他版本继续新增）；由冻结快照 elements 映射 `Proposition(elementId, Scope(docId, pRev), typeCode, displayNo)`，装配本关系草稿已有关系，调用 `RelationValidator.validateCreate`：Rejected 按 `INVALID_OPERAND` / `VALIDATION_FAILED` 映射 422（details 定位关系 id、操作数成员 id、引用路径与直接/传递依赖），Pending 视为 422 VALIDATION_FAILED；Accepted 后：告警 `CROSS_TYPE_ATTACK` / `UNUSUAL_SUPPORT` 须随 `confirmationReason` 提交（缺理由 → 422 VALIDATION_FAILED，不保存），`NESTING_TOO_DEEP` 仅回告警不阻断；全部通过后同一事务完成首次绑定、生成/校验稳定 `relationId`（省略时按草稿内最大 R 序号 +1，形如 R-01）、按稳定结构生成并持久化表达式（命题用显示序号 pN、内层关系展开为其已存表达式、J/I 成员按显示序号升序）、追加关系内容与 seq、`draftRevision`（草稿 ETag 修订）+1、`graphRevision`+1、`graphDirty=true`（P-01）、写成功回执与审计；被拒请求（非法端点、重复同型、S/A 冲突、需确认未确认等）零写入（关系内容、首次绑定、修订、图版本、回执、审计均不变）。响应含 draftId、relationId、kind、pRev、operands、expression、warnings[{code,message}]、draftRevision（=revision）、etag、graphRevision、graphDirty、boundPRev。 v1.12：校验失败时 details 的 `operands[i]` 保留请求当时的规范位次（`operands` 数组按请求顺序自 1 计；`members` 简写同序映射为 1 起，例如成员数组第 2 项非法定位为 `operands[2]`、objectId 为该成员 id）；校验通过后 J/I 操作数按规范顺序重排并自 1 连续重编号保存与回显——命题成员按显示序号升序在前、关系引用（按 id 升序）在后——表达式由该规范顺序生成（如 `J(p1, p2)`；混排 J 命题在前，如 `J(p2, M(p1, p3))`）；S/A/M 保持 SOURCE/TARGET 角色与请求位次。 v1.17：当前唯一有效关系裁定者本人的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）经本接口保存其最终关系选择，该草稿 relations[] 直接作为 T08 权威关系集进入 `RelationFinalizeCheck`（显示号=持久化 seq，1 起；每条 Entry 携带已持久化 expression 原串）；草稿缺失或 relations 为空视为零关系（定稿仍须 confirm=true 人工确认）。"
+      "note": "新增关系（关系草稿写接口）：仅草稿所有者本人可写；已提交的关系草稿只读，再写 → 409 STAGE_CLOSED（FR-F6-12、UC18；v1.6）；首次写入服务端绑定当前活跃 pRev，旧 pRev 绑定草稿再新增关系 → 409 BASE_CHANGED（请求字段不能替代草稿绑定，NC-32；v1.7） v1.11（issue #12）：请求体 `{pRev, kind: S|A|J|M|I, operands: [{role: SOURCE|TARGET|MEMBER, kind: PROPOSITION|RELATION, id}], relationId?, exceptionReason?, confirmationReason?}`（J/I 另接受 `members` 简写：字符串=命题 MEMBER，`{kind,id}` 可指定关系引用）；未知字段、缺 kind、操作数角色/类型/位次非法 → 422 INVALID_OPERAND；`pRev` 须等于当前活跃 pRev，否则 409 BASE_CHANGED。权限/幂等/门禁/If-Match 之后、首次绑定与任何写入之前：平台按 WorkItem.docId 与 WorkItem.dRev 校验命题绑定（绑定 workId/taskId/docId/dRev/gRev 与工作项一致；docId 只取 WorkItem.docId，不取自 workId 或 dRev），以 `findFrozenVersion(workId, activePRev)` 精确读取当前 ACTIVE 冻结快照（缺失、非 ACTIVE 或 dRev 不一致 → 409 BASE_CHANGED，不得退回其他版本继续新增）；由冻结快照 elements 映射 `Proposition(elementId, Scope(docId, pRev), typeCode, displayNo)`，装配本关系草稿已有关系，调用 `RelationValidator.validateCreate`：Rejected 按 `INVALID_OPERAND` / `VALIDATION_FAILED` 映射 422（details 定位关系 id、操作数成员 id、引用路径与直接/传递依赖），Pending 视为 422 VALIDATION_FAILED；Accepted 后：告警 `CROSS_TYPE_ATTACK` / `UNUSUAL_SUPPORT` 须随 `confirmationReason` 提交（缺理由 → 422 VALIDATION_FAILED，不保存），`NESTING_TOO_DEEP` 仅回告警不阻断；全部通过后同一事务完成首次绑定、生成/校验稳定 `relationId`（省略时按草稿内最大 R 序号 +1，形如 R-01）、按稳定结构生成并持久化表达式（命题用显示序号 pN、内层关系展开为其已存表达式、J/I 成员按显示序号升序）、追加关系内容与 seq、`draftRevision`（草稿 ETag 修订）+1、`graphRevision`+1、`graphDirty=true`（P-01）、写成功回执与审计；被拒请求（非法端点、重复同型、S/A 冲突、需确认未确认等）零写入（关系内容、首次绑定、修订、图版本、回执、审计均不变）。响应含 draftId、relationId、kind、pRev、operands、expression、warnings[{code,message}]、draftRevision（=revision）、etag、graphRevision、graphDirty、boundPRev。 v1.12：校验失败时 details 的 `operands[i]` 保留请求当时的规范位次（`operands` 数组按请求顺序自 1 计；`members` 简写同序映射为 1 起，例如成员数组第 2 项非法定位为 `operands[2]`、objectId 为该成员 id）；校验通过后 J/I 操作数按规范顺序重排并自 1 连续重编号保存与回显——命题成员按显示序号升序在前、关系引用（按 id 升序）在后——表达式由该规范顺序生成（如 `J(p1, p2)`；混排 J 命题在前，如 `J(p2, M(p1, p3))`）；S/A/M 保持 SOURCE/TARGET 角色与请求位次。 v1.17：当前唯一有效关系裁定者本人的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）经本接口保存其最终关系选择，该草稿 relations[] 直接作为 T08 权威关系集进入 `RelationFinalizeCheck`（显示号=持久化 seq，1 起；每条 Entry 携带已持久化 expression 原串）；草稿缺失或 relations 为空视为零关系（定稿仍须 confirm=true 人工确认）。 v1.22（issue #66 / FR-F6-03 警告口径，不新增 warningCode）：服务端不按命题标签推断结论、不自动交换 SOURCE/TARGET；沿用既有告警码——`UNUSUAL_SUPPORT` / `CROSS_TYPE_ATTACK` 须附 `confirmationReason` 方可保存（缺理由 422），`NESTING_TOO_DEEP` 仅回告警不阻断；M 关系方向错误（角色/方向与冻结命题快照不匹配）→ 422 `INVALID_OPERAND`。新增关系成功使旧图示核查失效（清空 graphReviewed*）。"
     },
     {
       "domain": "annotation",
       "method": "GET",
       "path": "/works/{w}/drafts/{d}",
-      "note": "读取个人草稿（v1.11；FR-F4-10、FR-F6-12、P-01）：仅草稿所有者本人可见（同轮他人与不存在同为 404 NOT_VISIBLE，不泄露存在性）；返回 draftId、workId、ownerId、kind、operation、revision、etag、submitted、boundPRev、graphRevision、graphDirty、content 与 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）；用于新增关系后回读关系内容与图示待刷新状态。"
+      "note": "读取个人草稿（v1.11；FR-F4-10、FR-F6-12、P-01）：仅草稿所有者本人可见（同轮他人与不存在同为 404 NOT_VISIBLE，不泄露存在性）；返回 draftId、workId、ownerId、kind、operation、revision、etag、submitted、boundPRev、graphRevision、graphDirty、content 与 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）；用于新增关系后回读关系内容与图示待刷新状态。 v1.22：额外返回 graphReviewedRevision、graphReviewedBy、graphReviewedAt（当前 graphRevision 图示人工核查状态；任何关系增删或刷新图示使其失效）。"
     },
     {
       "domain": "annotation",
@@ -292,6 +292,42 @@
       "method": "GET",
       "path": "/works/{w}/relation-compare-reports",
       "note": "关系轮正式比对报告回读（v1.19；FR-F7-13、设计 §7.5.3）：只读。认证 401 → 可见性 404 → 写权限（`ADJUDICATE_RELATION`，仅当前有效关系裁定者；其他主体 403 `SCOPE_DENIED`）→ 200。返回 `{workId, round:\"RELATION\", reports:[...报告完整字段 + current], total}`，按报告写入顺序排列；不要求 `Idempotency-Key` / `If-Match`，不写状态/审计/回执。`current` 由服务端实时计算：仅当工作项仍处于 `PENDING_RELATION_ADJUDICATION`、活跃 pRev 与报告 `pRev` 一致且绑定/工作项 dRev/gRev/cRev 一致、当前有效关系标注员最新已提交草稿集合摘要等于报告 `submissionSetDigest` 时为 true；任何有效新提交使旧报告变为 `current=false`（历史报告仍保留可回读）。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/drafts",
+      "note": "开通或复用当前主体个人草稿（v1.22，issue #66 / FR-F6-12 / UC06、UC18）：判定顺序 认证 401 `UNAUTHENTICATED` → 可见性 404 `NOT_VISIBLE` → 幂等（须 `Idempotency-Key`；缺键 400、同键同摘要重放原回执、异摘要 409 `KEY_REUSED`）→ 写权限 403 `SCOPE_DENIED` → 归档/状态门禁 409 `STAGE_CLOSED` → 载荷 422 `INVALID_OPERAND`；请求体 `{kind: \"PROPOSITION\"|\"RELATION\", operation?}`：`operation` 省略时按当前有效分配推导（裁定者身份优先，否则标注员；既非标注员也非裁定者仍按标注员校验并由写权限 403 拒绝），给出时须与 kind 对应（ANNOTATE_* / ADJUDICATE_*）否则 422 `INVALID_OPERAND`；同 workId+ownerId+kind+operation 已有草稿则复用最新一份（`created=false,reused=true`，不新增草稿、不写审计），否则新建（关系草稿前缀 d_rel，命题草稿前缀 d_prop；`created=true,reused=false`）；关系草稿创建即绑定当前活跃 pRev（无活跃 pRev → 409 `STAGE_CLOSED`），此后按旧基准草稿规则处理；命题轮须可编辑（冻结后只读 409）、关系轮须已开放且可编辑；成功返回草稿视图（draftId/workId/ownerId/kind/operation/revision/etag/submitted/boundPRev/graphRevision/graphDirty/graphReviewedRevision/graphReviewedBy/graphReviewedAt/relationCount）及 created/reused；仅创建/复用本人草稿，不读取或修改他人草稿；新建成功写 `OPEN_DRAFT` 审计。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/drafts",
+      "note": "发现当前主体在本工作项的个人草稿（v1.22，issue #66 / FR-F4-10 / FR-F6-12）：须认证，不要求 `Idempotency-Key` / `If-Match`，只读不写审计不改状态；仅返回 `workId` 下 `ownerId`=当前认证主体的草稿（同轮其他标注员草稿不可见、不泄露存在性）；按草稿 ID 降序（新→旧）；返回 `{workId, actorId, drafts:[{draftId,workId,ownerId,kind,operation,revision,etag,submitted,boundPRev,graphRevision,graphDirty,graphReviewedRevision,graphReviewedBy,graphReviewedAt,relationCount}]}`；不可见工作项 404 `NOT_VISIBLE`。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/frozen-propositions?rev=…",
+      "note": "读取当前 ACTIVE 冻结命题快照元素（v1.22，issue #66 / FR-F6-12 / UC06 关系编辑器只读端点依赖）：仅 `rev` 等于当前活跃 pRev 且状态 ACTIVE 的冻结版本可读（只读、不写审计）；判定顺序：认证 401 → 可见性 404 `NOT_VISIBLE` → 写权限 `VIEW_GRAPH` 403 `SCOPE_DENIED` → 参数/版本/快照：缺 rev 422 `INVALID_OPERAND`；rev 不等于当前 activePRev 或未冻结 409 `BASE_CHANGED`；未绑定命题工作区 409 `STAGE_CLOSED`；缺少与工作项 dRev/gRev 一致的 ACTIVE 冻结快照 409 `BASE_CHANGED`（不回退其他版本）；返回 `{workId,pRev,status:\"ACTIVE\",docId,dRev,gRev,cRev,frozenAt,coordinateBasis:\"REASONING_LOCAL\",elements:[{elementId,displayNo,start16,end16,typeCode,quoteHash,flags,sourceSubmissionIds}]}`；elements 按 displayNo、elementId 升序；已冻结命题只读，不提供任何修改入口（L1）。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/drafts/{d}/graph-refresh",
+      "note": "刷新关系草稿预览图示（v1.22，issue #66 / UC06、UC18）：仅草稿所有者本人可写；须 `If-Match`（草稿 ETag）+ `Idempotency-Key` + 可选 `basePRev`；判定顺序 认证 401 → 可见性/草稿归属 404 `NOT_VISIBLE` → 幂等 → 写权限 403 → 归档/关系轮门禁 409 → 仅 RELATION 草稿（否则 422 `INVALID_OPERAND`）→ 已提交只读 409 `STAGE_CLOSED` → If-Match 428/412 → 载荷：`basePRev` 不符 409 `BASE_CHANGED`；`graphRevision` 缺失/非整数/负数 422 `INVALID_OPERAND`，与草稿当前值不符 412 `REV_CONFLICT`；旧 pRev 草稿拒绝（409 `BASE_CHANGED`）；以草稿 relations[] 经 `RenderInputProjection.project`（`finalized=false`、`meta.preview=true`）与服务端确定性布局（默认 1280×720）派生预览，布局随响应返回、不落库；成功置 `graphDirty=false`、清空旧核查（graphReviewedRevision/By/At=null）、草稿 revision+1，响应为草稿视图 + `draftRevision` + `preview:true`、`renderInput`、`layout`；写 `REFRESH_DRAFT_GRAPH` 审计；不改变正式图示 `GET /works/{w}/graph?rev=formal`；重放按幂等回执。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/works/{w}/drafts/{d}/graph-review",
+      "note": "确认已核查关系草稿预览图示（v1.22，issue #66 / UC06 步骤 5、UC18 步骤 2）：仅草稿所有者本人；须 `If-Match`（草稿 ETag）+ `Idempotency-Key`；判定顺序同 graph-refresh；载荷 `graphRevision` 须等于当前值（否则 412 `REV_CONFLICT`），且须显式布尔 `reviewed=true`（缺失/null/false/非布尔 → 422 `VALIDATION_FAILED`）；`graphDirty=true` → 409 `STAGE_CLOSED`（须先刷新预览）；预览须可投影成功；成功记录 `graphReviewedRevision=graphRevision`、`graphReviewedBy=actorId`、`graphReviewedAt`（UTC ISO-8601）、revision+1，响应草稿视图 + `draftRevision` + `graphReviewed:true`；写 `REVIEW_DRAFT_GRAPH` 审计；任何后续关系新增/删除/刷新图示使旧核查失效，须重新核查后再提交。"
+    },
+    {
+      "domain": "annotation",
+      "method": "DELETE",
+      "path": "/works/{w}/drafts/{d}/relations/{rel}",
+      "note": "删除关系草稿中的误录关系（v1.22，issue #66 / UC06 分支 3b / N-08）：仅草稿所有者本人；须 `If-Match`（草稿 ETag）+ `Idempotency-Key`；判定顺序 认证 401 → 可见性/草稿归属 404 `NOT_VISIBLE` → 幂等 → 写权限 403 → 归档/关系轮门禁 409 → 仅 RELATION 草稿（否则 422 `INVALID_OPERAND`）→ 已提交只读 409 `STAGE_CLOSED` → If-Match 428/412 → `basePRev` 不符 409 `BASE_CHANGED`、旧 pRev 草稿 409 `BASE_CHANGED` → 目标关系不存在 404 `NOT_VISIBLE` → 依赖检查：若存在其他关系直接或传递引用目标关系（N-08），422 `VALIDATION_FAILED` 并零写入，details 逐项列出被依赖关系（field=relations[seq]、objectId=被依赖 relationId、直接/传递说明与引用路径 `R-01 -> R-02 -> R-03`、expected=目标 ID）；无依赖则删除并从 1 起重新编号剩余关系 seq，`graphRevision+1`、`graphDirty=true`、清空图示核查、草稿 revision+1；响应草稿视图 + `deletedRelationId`、`remainingRelations`、`draftRevision`；写 `DELETE_RELATION` 审计；重放按幂等回执。"
     },
     {
       "domain": "teaching",

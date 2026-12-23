@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.21",
+  "contractVersion": "v1.22",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
@@ -115,7 +115,7 @@
       "name": "RelationDraft / DraftChange",
       "key": "draftId / (draftId, seq)",
       "ownerDomain": "relation-render",
-      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）；v1.11：草稿持久化关系内容 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）与图示修订字段 graphRevision / graphDirty（新增关系成功 graphRevision+1 且 graphDirty=true，P-01）；仅所有者可经 GET /works/{w}/drafts/{d} 回读；v1.17：当前唯一有效关系裁定者所有、operation=ADJUDICATE_RELATION、boundPRev=activePRev 的 RELATION 草稿为 T08 权威关系草稿，其 relations[] 按持久化 seq（1 起）作为显示号进入 RelationFinalizeCheck（缺失或为空视为零关系；同裁定者同 pRev 多于一份 → 409 STAGE_CLOSED）",
+      "fieldsSummary": "所属工作项、编辑者、服务端绑定的 pRev（boundPRev，首次写入时绑定）与 ETag；每次可靠写入按 seq 保存结构增量；旧 pRev 草稿不得在新基准写入/提交（v1.7）；v1.11：草稿持久化关系内容 relations[]（relationId、kind、pRev、operands[{role,kind,id,ordinal}]、expression、warnings、exceptionReason、confirmationReason、seq）与图示修订字段 graphRevision / graphDirty（新增关系成功 graphRevision+1 且 graphDirty=true，P-01）；仅所有者可经 GET /works/{w}/drafts/{d} 回读；v1.17：当前唯一有效关系裁定者所有、operation=ADJUDICATE_RELATION、boundPRev=activePRev 的 RELATION 草稿为 T08 权威关系草稿，其 relations[] 按持久化 seq（1 起）作为显示号进入 RelationFinalizeCheck（缺失或为空视为零关系；同裁定者同 pRev 多于一份 → 409 STAGE_CLOSED）；v1.22（issue #66）：草稿增图示核查字段 graphReviewedRevision / graphReviewedBy / graphReviewedAt（记录已人工核查的 graphRevision；新增/删除关系或刷新图示即清空使旧核查失效）；删除无依赖关系后剩余关系 seq 自 1 重新编号；预览图示与布局由服务端确定性算法只读派生、不落库；关系草稿提交前置复验当前 ACTIVE 冻结命题快照/结构完整性 FN-03~08、空关系须显式 noRelationConfirmed=true、graphDirty=false 且 graphReviewedRevision=graphRevision",
       "sources": [
         "设计表 6-2",
         "设计 §6.1.2"
@@ -369,6 +369,11 @@
       "id": "INV-21",
       "ownerDomain": "platform",
       "text": "（v1.17，FR-F7-08 / 设计 §3.5.2）T08 定稿前：① 请求须显式 confirm=true 并携带与当前一致的 relationSubmissionDigest（缺失/非法摘要 422 INVALID_OPERAND、摘要过期 409 BASE_CHANGED、未确认 422 VALIDATION_FAILED），被拒零副作用；② 权威关系集 = 当前活跃 pRev 上当前唯一有效关系裁定者的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）的 relations[]，缺失或为空 → 零关系（manualConfirmationRequired=true，仍须确认），多于一份 → 409 STAGE_CLOSED；③ 以当前 ACTIVE 冻结命题快照为权威命题集调用 RelationFinalizeCheck（显示号=持久化 seq、编号起点 1，混排命题按显示号在前、子关系按 relationId 字典序，Entries 传已持久化 expression），任一阻断 → 422 VALIDATION_FAILED 并逐项定位，不签发 rRev/finalId、不写迁移/审计/回执/通知；通过后同事务写 FINALIZED、rRev、T08、FINALIZE 审计与通知，响应附 relationCount / manualConfirmationRequired / warnings。"
+    },
+    {
+      "id": "INV-22",
+      "ownerDomain": "platform",
+      "text": "（v1.22，issue #66 / UC06、UC18 / FR-F6-12、FR-F6-03）关系编辑器与提交前置约束：① 个人草稿开通/发现仅归属当前主体（同轮他人不可见）；读取冻结命题端点仅返回当前活跃 pRev 且 ACTIVE、dRev/gRev 一致的冻结快照元素，不提供写入，不回退其他版本；② 删除关系仅当无其他关系直接或传递引用（N-08），存在依赖 422 VALIDATION_FAILED 逐项定位且零写入；删除成功后剩余关系 seq 自 1 重新编号并递增 graphRevision、置 graphDirty=true；③ 预览图示由服务端确定性布局派生（meta.preview=true）随响应返回、不落库，刷新清 graphDirty，任何关系增删使旧核查状态失效；正式图示 GET /works/{w}/graph?rev=formal 不受影响；④ 关系草稿提交（UC18）在任何写入前复验：绑定 pRev 与当前活跃 pRev 一致且存在 ACTIVE 冻结命题快照、RelationFinalizeCheck（FN-03~08）通过、空关系须显式 noRelationConfirmed=true、graphDirty=false、graphReviewedRevision=graphRevision 且 graphRevision 一致；任一不满足拒绝且零写入；成功锁草稿，同键同摘要幂等重放原回执、不重复计数/审计/推进。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

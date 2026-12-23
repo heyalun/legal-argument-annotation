@@ -34,6 +34,15 @@ public class Draft {
   /** 图示待刷新标记（P-01）：新增关系成功后置 true。 */
   public boolean graphDirty;
 
+  /**
+   * 图示人工核查状态（v1.22，UC06/UC18）：记录已核查的图示修订号、核查人与时间。
+   * 任何关系结构修改（新增/删除）或重新刷新图示都会清空核查状态，使旧核查失效。
+   */
+  public Long graphReviewedRevision;
+
+  public String graphReviewedBy;
+  public String graphReviewedAt;
+
   public Draft(String id, String workId, String ownerId, String kind, String operation) {
     this.id = id;
     this.workId = workId;

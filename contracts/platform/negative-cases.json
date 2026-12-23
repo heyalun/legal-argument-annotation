@@ -1,10 +1,10 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.21",
+  "contractVersion": "v1.22",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-22",
-  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。",
+  "updatedAt": "2026-12-23",
+  "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。 v1.22 新增 NC-82~86（关系草稿严格提交前置与 N-08 删除依赖拒绝），共 86 条。",
   "cases": [
     {
       "id": "NC-01",
@@ -1191,7 +1191,8 @@
         ],
         "draftBoundPRev": "P-04",
         "draftOwner": "u_actor",
-        "draftSubmitted": false
+        "draftSubmitted": false,
+        "draftGraphReviewed": true
       },
       "when": {
         "method": "POST",
@@ -1202,7 +1203,9 @@
         ],
         "body": {
           "draftId": "d_rel_new",
-          "basePRev": "P-04"
+          "basePRev": "P-04",
+          "graphRevision": 0,
+          "noRelationConfirmed": true
         }
       },
       "expect": {
@@ -3699,6 +3702,310 @@
         "FR-F7-08",
         "设计 V5.0 §3.5.2",
         "INV-21"
+      ]
+    },
+    {
+      "id": "NC-82",
+      "kind": "NEGATIVE",
+      "title": "关系草稿为空集提交但未显式确认无关系（noRelationConfirmed 缺失）",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false,
+        "draftGraphReviewed": true
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_empty",
+          "graphRevision": 0
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false,
+        "detailsContain": [
+          "noRelationConfirmed"
+        ]
+      },
+      "basis": "v1.22（issue #66 / UC18）：关系集为空时须显式 noRelationConfirmed=true 人工确认确实无关系；缺失视为未确认。",
+      "note": "空关系草稿提交省略 noRelationConfirmed → 422 VALIDATION_FAILED，details.field=noRelationConfirmed；不置 submitted、不计人数、不写审计/回执/迁移。",
+      "sources": [
+        "FR-F6-12",
+        "UC V1.1 UC18",
+        "data-model.json INV-22",
+        "api-conventions.json submissions"
+      ]
+    },
+    {
+      "id": "NC-83",
+      "kind": "NEGATIVE",
+      "title": "关系草稿图示未刷新（graphDirty=true）时提交",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false,
+        "draftGraphRevision": 1,
+        "draftGraphDirty": true,
+        "draftGraphReviewedRevision": 1
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_dirty",
+          "graphRevision": 1,
+          "noRelationConfirmed": true
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false,
+        "detailsContain": [
+          "graphDirty"
+        ]
+      },
+      "basis": "v1.22（issue #66 / UC18）：关系增删后图示须先刷新（清 graphDirty）并人工核查方可提交。",
+      "note": "graphDirty=true 提交 → 409 STAGE_CLOSED 且 details.field=graphDirty，零写入。",
+      "sources": [
+        "UC V1.1 UC18",
+        "data-model.json INV-22",
+        "api-conventions.json submissions"
+      ]
+    },
+    {
+      "id": "NC-84",
+      "kind": "NEGATIVE",
+      "title": "关系草稿当前 graphRevision 未完成人工核查（或关系修改后旧核查失效）时提交",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false,
+        "draftGraphRevision": 2,
+        "draftGraphReviewedRevision": 1
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_stale_review",
+          "graphRevision": 2,
+          "noRelationConfirmed": true
+        }
+      },
+      "expect": {
+        "httpStatus": 409,
+        "errorCode": "STAGE_CLOSED",
+        "mustReport": [
+          "当前状态",
+          "缺失的前置条件",
+          "可执行的下一步"
+        ],
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false,
+        "detailsContain": [
+          "graphReviewedRevision"
+        ]
+      },
+      "basis": "v1.22（issue #66 / UC18）：任何关系增删使旧核查失效，提交须 graphReviewedRevision 等于当前 graphRevision。",
+      "note": "graphReviewedRevision=1 而 graphRevision=2 → 409 STAGE_CLOSED，details 定位 graphReviewedRevision，零写入。",
+      "sources": [
+        "UC V1.1 UC18",
+        "data-model.json INV-22",
+        "api-conventions.json submissions"
+      ]
+    },
+    {
+      "id": "NC-85",
+      "kind": "NEGATIVE",
+      "title": "关系草稿提交携带过期的 graphRevision",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "required": 2,
+        "submitted": 0,
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false,
+        "draftGraphRevision": 2,
+        "draftGraphReviewedRevision": 2
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/submissions",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "draftId": "d_rel_stale_graph",
+          "graphRevision": 1,
+          "noRelationConfirmed": true
+        }
+      },
+      "expect": {
+        "httpStatus": 412,
+        "errorCode": "REV_CONFLICT",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false,
+        "detailsContain": [
+          "graphRevision"
+        ]
+      },
+      "basis": "v1.22（issue #66 / UC18）：提交时提供的 graphRevision 须与草稿当前值一致，否则按版本冲突 REV_CONFLICT（HTTP 412）拒绝。",
+      "note": "请求 graphRevision=1 而草稿当前为 2 → 412 REV_CONFLICT，details 定位 graphRevision，零写入。",
+      "sources": [
+        "UC V1.1 UC18",
+        "data-model.json INV-22",
+        "api-conventions.json submissions",
+        "errors.json REV_CONFLICT"
+      ]
+    },
+    {
+      "id": "NC-86",
+      "kind": "NEGATIVE",
+      "title": "删除被其他关系直接或传递引用的关系（N-08 拒绝并零写入）",
+      "given": {
+        "state": "PENDING_RELATION_ANNOTATION",
+        "activePRev": "P-03",
+        "actorRoles": [
+          "RELATION_ANNOTATOR"
+        ],
+        "draftBoundPRev": "P-03",
+        "draftOwner": "u_actor",
+        "draftSubmitted": false,
+        "draftRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p2"
+              }
+            ],
+            "expression": "S(p1, p2)"
+          },
+          {
+            "relationId": "R-02",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "RELATION",
+                "id": "R-01"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p3"
+              }
+            ],
+            "expression": "S(R-01, p3)"
+          },
+          {
+            "relationId": "R-03",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "RELATION",
+                "id": "R-02"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              }
+            ],
+            "expression": "S(R-02, p1)"
+          }
+        ]
+      },
+      "when": {
+        "method": "DELETE",
+        "path": "/works/w_2026_001/drafts/d_rel_1/relations/R-01",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "basePRev": "P-03"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ANNOTATION",
+        "persisted": false,
+        "detailsContain": [
+          "N-08",
+          "R-01",
+          "R-02",
+          "R-03",
+          "relations[2]",
+          "relations[3]"
+        ]
+      },
+      "basis": "v1.22（issue #66 / N-08）：待删除关系若被其他关系直接或传递引用，须先处理外层关系，拒绝删除并逐项定位。",
+      "note": "R-02 直接引用 R-01、R-03 经 R-02 传递引用 R-01；删除 R-01 → 422 VALIDATION_FAILED，details 含直接/传递说明与路径，草稿关系与 seq、graphRevision/graphDirty/graphReviewed 均不变。",
+      "sources": [
+        "FR-F6-12",
+        "UC V1.1 UC06",
+        "data-model.json INV-22",
+        "api-conventions.json DELETE relations/{rel}"
       ]
     }
   ]

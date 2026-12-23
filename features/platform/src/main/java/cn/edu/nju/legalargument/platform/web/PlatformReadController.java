@@ -12,11 +12,14 @@ import cn.edu.nju.legalargument.platform.kernel.GraphBridge;
 import cn.edu.nju.legalargument.platform.kernel.Notification;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.TaskConfigCodec;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import cn.edu.nju.legalargument.proposition.PropositionElement;
+import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -263,6 +266,140 @@ public class PlatformReadController {
     }
   }
 
+  /**
+   * 列出当前主体在本工作项的个人草稿（v1.22，issue #66 / UC06 入口）：仅返回当前 actor 自己的草稿，
+   * 同轮标注员互不可见；只读、不写审计；按草稿 ID 降序（新→旧）。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/drafts")
+  public ResponseEntity<?> listDrafts(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    List<Draft> own = new ArrayList<>();
+    for (Draft draft : store.drafts().values()) {
+      if (draft.workId.equals(work.id) && draft.ownerId.equals(actor.id())) {
+        own.add(draft);
+      }
+    }
+    own.sort((a, b) -> b.id.compareTo(a.id));
+    List<Map<String, Object>> items = new ArrayList<>();
+    for (Draft draft : own) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("draftId", draft.id);
+      m.put("workId", draft.workId);
+      m.put("ownerId", draft.ownerId);
+      m.put("kind", draft.kind);
+      m.put("operation", draft.operation);
+      m.put("revision", draft.revision);
+      m.put("etag", draft.etag());
+      m.put("submitted", draft.submitted);
+      m.put("boundPRev", draft.boundPRev);
+      m.put("graphRevision", draft.graphRevision);
+      m.put("graphDirty", draft.graphDirty);
+      m.put("graphReviewedRevision", draft.graphReviewedRevision);
+      m.put("graphReviewedBy", draft.graphReviewedBy);
+      m.put("graphReviewedAt", draft.graphReviewedAt);
+      m.put("relationCount", draft.relations.size());
+      items.add(m);
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("actorId", actor.id());
+    body.put("drafts", items);
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 读取当前 ACTIVE 冻结命题快照的元素（v1.22，issue #66 / UC06 关系编辑器依赖）：只读、不写审计；
+   * 仅允许读取本工作项当前活跃 pRev 且状态 ACTIVE 的冻结版本；坐标基准与命题域一致（UTF-16 相对
+   * 裁判理由局部文本 [start16, end16)）。版本不一致或非 ACTIVE 拒绝，不回退其他版本。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/frozen-propositions")
+  public ResponseEntity<?> frozenPropositions(
+      @PathVariable String workId,
+      @RequestParam(value = "rev", required = false) String rev,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    kernel.requireWriteScope(actor, work, "VIEW_GRAPH");
+    if (rev == null || rev.isBlank()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "rev", work.id, "须携带当前活跃冻结命题版本 pRev", work.activePRev)),
+          "缺少冻结命题版本参数 rev");
+    }
+    if (work.activePRev == null || !work.activePRev.equals(rev)) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev", work.id, "指定 pRev 不是本工作项当前活跃冻结命题版本", work.activePRev)),
+          "冻结命题版本与当前活跃 pRev 不一致");
+    }
+    PropositionBinding binding = kernel.propositionBinding(work.id);
+    if (binding == null) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev", work.id, "本工作项尚未绑定命题工作区，无冻结命题快照", work.activePRev)),
+          "尚未绑定命题工作区，无法读取冻结命题");
+    }
+    PropositionWorkspace.FrozenVersion frozen = null;
+    for (PropositionWorkspace.FrozenVersion version : binding.versions) {
+      if (Objects.equals(rev, version.pRev())
+          && "ACTIVE".equals(version.status())
+          && Objects.equals(work.dRev, version.dRev())
+          && Objects.equals(work.gRev, version.gRev())) {
+        frozen = version;
+        break;
+      }
+    }
+    if (frozen == null) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "pRev",
+                  work.id,
+                  "当前活跃 pRev 缺少 ACTIVE 冻结命题快照或文书/指南版本不一致",
+                  work.activePRev)),
+          "当前活跃 pRev 缺少 ACTIVE 冻结命题快照");
+    }
+    List<PropositionElement> ordered = new ArrayList<>(frozen.elements());
+    ordered.sort(
+        java.util.Comparator.comparingInt(PropositionElement::displayNo)
+            .thenComparing(PropositionElement::elementId));
+    List<Map<String, Object>> elements = new ArrayList<>();
+    for (PropositionElement e : ordered) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("elementId", e.elementId());
+      m.put("displayNo", e.displayNo());
+      m.put("start16", e.start16());
+      m.put("end16", e.end16());
+      m.put("typeCode", e.typeCode());
+      m.put("quoteHash", e.quoteHash());
+      m.put("flags", new ArrayList<>(e.flags()));
+      m.put("sourceSubmissionIds", new ArrayList<>(e.sourceSubmissionIds()));
+      elements.add(m);
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("pRev", frozen.pRev());
+    body.put("status", frozen.status());
+    body.put("docId", binding.docId);
+    body.put("dRev", frozen.dRev());
+    body.put("gRev", frozen.gRev());
+    body.put("cRev", frozen.cRev());
+    body.put("frozenAt", frozen.frozenAt());
+    body.put("coordinateBasis", "REASONING_LOCAL");
+    body.put("elements", elements);
+    return kernel.jsonOk(body);
+  }
+
   @GetMapping("/api/v1/annotation/works/{workId}/drafts/{draftId}")
   public ResponseEntity<?> getDraft(
       @PathVariable String workId,
@@ -283,6 +420,9 @@ public class PlatformReadController {
     body.put("boundPRev", draft.boundPRev);
     body.put("graphRevision", draft.graphRevision);
     body.put("graphDirty", draft.graphDirty);
+    body.put("graphReviewedRevision", draft.graphReviewedRevision);
+    body.put("graphReviewedBy", draft.graphReviewedBy);
+    body.put("graphReviewedAt", draft.graphReviewedAt);
     body.put("content", draft.content == null ? "" : draft.content);
     List<Map<String, Object>> relations = new ArrayList<>();
     for (StoredRelation relation : draft.relations) {

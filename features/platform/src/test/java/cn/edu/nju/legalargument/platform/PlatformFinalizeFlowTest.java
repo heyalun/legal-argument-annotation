@@ -159,6 +159,9 @@ class PlatformFinalizeFlowTest {
     if (pRev != null) {
       d.boundPRev = pRev;
     }
+    if ("RELATION".equals(kind)) {
+      PropositionTestSupport.markGraphReviewed(d);
+    }
     store.putDraft(d);
   }
 
@@ -168,7 +171,7 @@ class PlatformFinalizeFlowTest {
         actor,
         key,
         store.draft(draftId).etag(),
-        "{\"draftId\":\"" + draftId + "\"}");
+        PropositionTestSupport.submissionBody(store.draft(draftId)));
   }
 
   private MvcResult freeze(String workId, String actor, String key) throws Exception {

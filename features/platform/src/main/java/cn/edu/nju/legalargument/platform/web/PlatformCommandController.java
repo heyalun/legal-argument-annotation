@@ -8,6 +8,7 @@ import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
 import cn.edu.nju.legalargument.platform.kernel.ExportJob;
 import cn.edu.nju.legalargument.platform.kernel.FinalSnapshot;
+import cn.edu.nju.legalargument.platform.kernel.GraphBridge;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
@@ -30,6 +31,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -39,6 +41,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.springframework.core.env.Environment;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -68,6 +71,135 @@ public class PlatformCommandController {
     this.store = store;
     this.mapper = mapper;
     this.environment = environment;
+  }
+
+  /**
+   * 开通或复用当前主体在本工作项当前轮次的个人草稿（v1.22，issue #66）：
+   * 同一 owner/work/kind/operation 已存在草稿时原样返回（created=false），不产生第二份权威草稿；
+   * 新建关系草稿时即绑定当前活跃 pRev，后续换基准按旧草稿只读规则拒绝（BASE_CHANGED）。
+   */
+  @PostMapping("/works/{workId}/drafts")
+  public ResponseEntity<?> openDraft(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    String action = "OPEN_DRAFT";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    JsonNode payload = kernel.validatePayload(rawBody);
+    String kind =
+        payload != null && payload.hasNonNull("kind") ? payload.get("kind").asText() : null;
+    if (!"PROPOSITION".equals(kind) && !"RELATION".equals(kind)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "kind", work.id, "草稿类型只允许 PROPOSITION 或 RELATION", "PROPOSITION|RELATION")));
+    }
+    boolean relationDraft = "RELATION".equals(kind);
+    String operation =
+        payload.hasNonNull("operation") ? payload.get("operation").asText() : null;
+    Set<String> allowedOperations =
+        relationDraft
+            ? Set.of("ANNOTATE_RELATION", "ADJUDICATE_RELATION")
+            : Set.of("ANNOTATE_PROPOSITION", "ADJUDICATE_PROPOSITION");
+    if (operation == null || operation.isBlank()) {
+      String adjudicatorRole =
+          relationDraft
+              ? PlatformKernel.RELATION_ADJUDICATOR_ROLE
+              : PlatformKernel.PROPOSITION_ADJUDICATOR_ROLE;
+      String annotatorRole =
+          relationDraft
+              ? PlatformKernel.RELATION_ANNOTATOR_ROLE
+              : PlatformKernel.PROPOSITION_ANNOTATOR_ROLE;
+      operation =
+          kernel.effectiveAssigned(work, adjudicatorRole).contains(actor.id())
+              ? (relationDraft ? "ADJUDICATE_RELATION" : "ADJUDICATE_PROPOSITION")
+              : (relationDraft ? "ANNOTATE_RELATION" : "ANNOTATE_PROPOSITION");
+      if (!kernel.effectiveAssigned(work, annotatorRole).contains(actor.id())
+          && !kernel.effectiveAssigned(work, adjudicatorRole).contains(actor.id())) {
+        operation = relationDraft ? "ANNOTATE_RELATION" : "ANNOTATE_PROPOSITION";
+      }
+    }
+    if (!allowedOperations.contains(operation)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "operation",
+                  work.id,
+                  "草稿操作与类型不匹配",
+                  relationDraft ? "ANNOTATE_RELATION|ADJUDICATE_RELATION" : "ANNOTATE_PROPOSITION|ADJUDICATE_PROPOSITION")));
+    }
+    kernel.requireWriteScope(actor, work, operation);
+    kernel.requireNotArchived(work);
+    if (relationDraft) {
+      kernel.requireRelationOpen(work);
+      kernel.requireRelationEditable(work);
+    } else {
+      kernel.requirePropositionEditable(work);
+    }
+
+    Draft existing = null;
+    for (Draft candidate : store.drafts().values()) {
+      if (work.id.equals(candidate.workId)
+          && actor.id().equals(candidate.ownerId)
+          && kind.equals(candidate.kind)
+          && operation.equals(candidate.operation)) {
+        if (existing == null || candidate.id.compareTo(existing.id) > 0) {
+          existing = candidate;
+        }
+      }
+    }
+    boolean created = false;
+    Draft draft = existing;
+    if (draft == null) {
+      draft =
+          new Draft(
+              kernel.nextId(relationDraft ? "d_rel" : "d_prop"),
+              work.id,
+              actor.id(),
+              kind,
+              operation);
+      if (relationDraft) {
+        draft.boundPRev = work.activePRev;
+      }
+      store.putDraft(draft);
+      created = true;
+      kernel.recordAudit(actor, action, draft.id, "开通个人草稿（" + kind + "/" + operation + "）");
+    }
+    Map<String, Object> resp = draftView(draft);
+    resp.put("created", created);
+    resp.put("reused", !created);
+    kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, draft.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  private static Map<String, Object> draftView(Draft draft) {
+    Map<String, Object> resp = new LinkedHashMap<>();
+    resp.put("draftId", draft.id);
+    resp.put("workId", draft.workId);
+    resp.put("ownerId", draft.ownerId);
+    resp.put("kind", draft.kind);
+    resp.put("operation", draft.operation);
+    resp.put("revision", draft.revision);
+    resp.put("etag", draft.etag());
+    resp.put("submitted", draft.submitted);
+    resp.put("boundPRev", draft.boundPRev);
+    resp.put("graphRevision", draft.graphRevision);
+    resp.put("graphDirty", draft.graphDirty);
+    resp.put("graphReviewedRevision", draft.graphReviewedRevision);
+    resp.put("graphReviewedBy", draft.graphReviewedBy);
+    resp.put("graphReviewedAt", draft.graphReviewedAt);
+    resp.put("relationCount", draft.relations.size());
+    return resp;
   }
 
   /** 保存个人草稿（命题轮或关系轮）：步骤 4 写权限 → 步骤 5 门禁/只读锁 → 步骤 6 If-Match → 步骤 7 载荷。 */
@@ -259,6 +391,7 @@ public class PlatformCommandController {
     draft.revision++;
     draft.graphRevision++;
     draft.graphDirty = true;
+    clearGraphReview(draft);
 
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("draftId", draft.id);
@@ -299,6 +432,456 @@ public class PlatformCommandController {
     kernel.recordAudit(actor, action, draftId, "新增关系 " + relationId + " " + expression);
     kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
     return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 刷新关系草稿预览图示（v1.22，issue #66 / UC06 步骤 4 / P-01）：仅关系草稿所有者本人；请求体
+   * {graphRevision} 须与当前草稿 graphRevision 一致（否则 409 REV_CONFLICT）；以当前 ACTIVE 冻结命题快照
+   * 与本人草稿 relations[] 重建预览（meta.preview=true），成功后清理 graphDirty 并清空旧核查状态。
+   * 布局由服务端按确定性算法派生随响应回显，不单独持久化；正式图接口不参与预览。
+   */
+  @PostMapping("/works/{workId}/drafts/{draftId}/graph-refresh")
+  public ResponseEntity<?> refreshDraftGraph(
+      @PathVariable String workId,
+      @PathVariable String draftId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
+    String action = "REFRESH_DRAFT_GRAPH";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, draftId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
+    if (!"RELATION".equals(draft.kind)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "draftId", draft.id, "仅关系草稿支持预览图示刷新", "RELATION")));
+    }
+    kernel.requireRelationOpen(work);
+    kernel.requireRelationEditable(work);
+    if (draft.submitted) {
+      throw kernel.rejectStage(
+          work, "草稿处于未提交状态", "已提交的关系草稿只读，如需修改请重新起草或按流程处理");
+    }
+    kernel.requireIfMatch(ifMatch, draft.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    requireCurrentGraphRevision(payload, draft);
+    boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
+    Map<String, Object> preview = GraphBridge.previewGraph(kernel, store, work, draft);
+
+    if (bindRelationDraft) {
+      draft.boundPRev = work.activePRev;
+    }
+    draft.graphDirty = false;
+    clearGraphReview(draft);
+    draft.revision++;
+    Map<String, Object> resp = draftView(draft);
+    resp.put("draftRevision", draft.revision);
+    resp.putAll(preview);
+    kernel.recordAudit(
+        actor,
+        action,
+        draft.id,
+        "刷新关系草稿预览图示（graphRevision=" + draft.graphRevision + "）");
+    kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 保存当前 graphRevision 的图示人工核查状态（v1.22，issue #66 / UC06 步骤 5 / UC18 步骤 2）：
+   * 须显式 reviewed=true、graphRevision 与当前一致、graphDirty=false 且预览可投影；成功后记录核查人/时间。
+   */
+  @PostMapping("/works/{workId}/drafts/{draftId}/graph-review")
+  public ResponseEntity<?> reviewDraftGraph(
+      @PathVariable String workId,
+      @PathVariable String draftId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
+    String action = "REVIEW_DRAFT_GRAPH";
+    String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, draftId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
+    if (!"RELATION".equals(draft.kind)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "draftId", draft.id, "仅关系草稿支持图示核查", "RELATION")));
+    }
+    kernel.requireRelationOpen(work);
+    kernel.requireRelationEditable(work);
+    if (draft.submitted) {
+      throw kernel.rejectStage(
+          work, "草稿处于未提交状态", "已提交的关系草稿只读，如需修改请重新起草或按流程处理");
+    }
+    kernel.requireIfMatch(ifMatch, draft.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    requireCurrentGraphRevision(payload, draft);
+    requireReviewedFlag(payload);
+    boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
+    if (draft.graphDirty) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphDirty",
+                  draft.id,
+                  "图示待刷新，须先刷新预览图示再确认核查（graphDirty=true）",
+                  "false")),
+          "当前状态：关系草稿图示待刷新（graphDirty=true）；缺失的前置条件：已完成预览刷新（graphDirty=false）；可执行的下一步：先刷新预览图示再确认核查。");
+    }
+    GraphBridge.previewGraph(kernel, store, work, draft);
+
+    if (bindRelationDraft) {
+      draft.boundPRev = work.activePRev;
+    }
+    draft.graphReviewedRevision = draft.graphRevision;
+    draft.graphReviewedBy = actor.id();
+    draft.graphReviewedAt = Instant.now().toString();
+    draft.revision++;
+    Map<String, Object> resp = draftView(draft);
+    resp.put("draftRevision", draft.revision);
+    resp.put("graphReviewed", true);
+    kernel.recordAudit(
+        actor,
+        action,
+        draft.id,
+        "确认核查关系草稿预览图示（graphRevision=" + draft.graphRevision + "）");
+    kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 删除关系草稿中的关系（v1.22，issue #66 / UC06 分支 3b / N-08）：仅无其他关系直接或传递引用的
+   * 关系允许删除并重建；存在直接/传递依赖时 422 VALIDATION_FAILED 列出依赖路径且零写入，须先处理外层。
+   */
+  @DeleteMapping("/works/{workId}/drafts/{draftId}/relations/{relationId}")
+  public ResponseEntity<?> deleteRelation(
+      @PathVariable String workId,
+      @PathVariable String draftId,
+      @PathVariable String relationId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
+      @RequestBody(required = false) String rawBody,
+      HttpServletRequest request) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    Draft draft = kernel.visibleDraft(actor, work, draftId);
+    String action = "DELETE_RELATION";
+    String requestHash = RequestHasher.hash("DELETE", request.getRequestURI(), rawBody);
+    Receipt prior = kernel.checkIdempotency(actor, action, draftId, idemKey, requestHash);
+    if (prior != null) {
+      return kernel.replay(prior);
+    }
+    kernel.requireWriteScope(actor, work, draft.operation);
+    kernel.requireNotArchived(work);
+    if (!"RELATION".equals(draft.kind)) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "draftId", draft.id, "仅关系草稿支持删除关系", "RELATION")));
+    }
+    kernel.requireRelationOpen(work);
+    kernel.requireRelationEditable(work);
+    if (draft.submitted) {
+      throw kernel.rejectStage(
+          work, "草稿处于未提交状态", "已提交的关系草稿只读，如需修改请重新起草或按流程处理");
+    }
+    kernel.requireIfMatch(ifMatch, draft.etag());
+    JsonNode payload = kernel.validatePayload(rawBody);
+    kernel.requireBasePRev(payload, work);
+    kernel.relationDraftNeedsBinding(work, draft);
+
+    StoredRelation target = null;
+    for (StoredRelation relation : draft.relations) {
+      if (relationId.equals(relation.relationId)) {
+        target = relation;
+        break;
+      }
+    }
+    if (target == null) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    List<Dependent> dependents = dependentsOf(draft.relations, relationId);
+    if (!dependents.isEmpty()) {
+      List<ErrorResponse.Detail> details = new ArrayList<>();
+      for (Dependent dep : dependents) {
+        details.add(
+            new ErrorResponse.Detail(
+                "relations[" + dep.seq + "]",
+                dep.relationId,
+                "N-08 被删除关系 "
+                    + relationId
+                    + " 被该关系"
+                    + (dep.direct ? "直接" : "传递")
+                    + "引用（路径："
+                    + String.join(" -> ", dep.path)
+                    + "）；请先删除或替换外层关系",
+                relationId));
+      }
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          details,
+          "被引用关系不能直接删除（N-08）：请先处理外层关系");
+    }
+    draft.relations.remove(target);
+    List<StoredRelation> renumbered = new ArrayList<>();
+    for (int i = 0; i < draft.relations.size(); i++) {
+      StoredRelation old = draft.relations.get(i);
+      renumbered.add(
+          new StoredRelation(
+              old.relationId,
+              old.kind,
+              old.pRev,
+              old.operands,
+              old.expression,
+              old.warnings,
+              old.exceptionReason,
+              old.confirmationReason,
+              i + 1));
+    }
+    draft.relations.clear();
+    draft.relations.addAll(renumbered);
+    draft.revision++;
+    draft.graphRevision++;
+    draft.graphDirty = true;
+    clearGraphReview(draft);
+    Map<String, Object> resp = draftView(draft);
+    resp.put("deletedRelationId", relationId);
+    resp.put("remainingRelations", draft.relations.size());
+    resp.put("draftRevision", draft.revision);
+    kernel.recordAudit(actor, action, draft.id, "删除关系 " + relationId + "（无依赖误录纠错）");
+    kernel.recordSuccess(actor, action, draftId, idemKey, requestHash, 200, resp, draft.revision);
+    return kernel.jsonOk(resp);
+  }
+
+  private record Dependent(String relationId, int seq, boolean direct, List<String> path) {}
+
+  private static List<Dependent> dependentsOf(List<StoredRelation> relations, String targetId) {
+    Map<String, List<StoredRelation>> parentsByChild = new LinkedHashMap<>();
+    for (StoredRelation relation : relations) {
+      for (StoredRelation.Operand operand : relation.operands) {
+        if ("RELATION".equals(operand.kind())) {
+          parentsByChild
+              .computeIfAbsent(operand.id(), key -> new ArrayList<>())
+              .add(relation);
+        }
+      }
+    }
+    List<Dependent> out = new ArrayList<>();
+    Set<String> visited = new java.util.LinkedHashSet<>();
+    visited.add(targetId);
+    List<List<String>> queue = new ArrayList<>();
+    queue.add(List.of(targetId));
+    int head = 0;
+    while (head < queue.size()) {
+      List<String> path = queue.get(head++);
+      String child = path.get(path.size() - 1);
+      for (StoredRelation parent : parentsByChild.getOrDefault(child, List.of())) {
+        if (!visited.add(parent.relationId)) {
+          continue;
+        }
+        List<String> nextPath = new ArrayList<>(path);
+        nextPath.add(parent.relationId);
+        out.add(
+            new Dependent(parent.relationId, parent.seq, path.size() == 1, List.copyOf(nextPath)));
+        queue.add(nextPath);
+      }
+    }
+    out.sort(
+        java.util.Comparator.comparingInt(Dependent::seq).thenComparing(Dependent::relationId));
+    return out;
+  }
+
+  private static void clearGraphReview(Draft draft) {
+    draft.graphReviewedRevision = null;
+    draft.graphReviewedBy = null;
+    draft.graphReviewedAt = null;
+  }
+
+  private static void requireCurrentGraphRevision(JsonNode payload, Draft draft) {
+    if (payload == null
+        || !payload.isObject()
+        || !payload.has("graphRevision")
+        || !payload.get("graphRevision").isIntegralNumber()) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphRevision",
+                  draft.id,
+                  "须携带整数 graphRevision（当前草稿图示修订号）",
+                  String.valueOf(draft.graphRevision))));
+    }
+    long requested = payload.get("graphRevision").asLong();
+    if (requested < 0) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphRevision",
+                  draft.id,
+                  "graphRevision 不能为负数",
+                  String.valueOf(draft.graphRevision))));
+    }
+    if (requested != draft.graphRevision) {
+      throw new ApiException(
+          "REV_CONFLICT",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphRevision",
+                  draft.id,
+                  "请求 graphRevision 已过期，当前草稿图示修订号为 " + draft.graphRevision,
+                  String.valueOf(draft.graphRevision))),
+          "图示修订号已过期，请按最新 graphRevision 重新刷新");
+    }
+  }
+
+  private static void requireReviewedFlag(JsonNode payload) {
+    if (payload == null
+        || !payload.isObject()
+        || !payload.has("reviewed")
+        || !payload.get("reviewed").isBoolean()
+        || !payload.get("reviewed").asBoolean()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "reviewed", null, "须显式人工确认核查（reviewed=true）", "true")),
+          "须显式人工确认核查图示（reviewed=true）");
+    }
+  }
+
+  /**
+   * UC18 关系草稿提交前置校验（v1.22，issue #66）：服务端复验 ACTIVE 冻结命题快照与当前 pRev、
+   * 关系结构完整性（FN-03~08）、无关系时显式 noRelationConfirmed=true、图示无待刷新且已对当前
+   * graphRevision 完成人工核查；可选请求字段 graphRevision 与当前不一致时 409 REV_CONFLICT。
+   * 全部在任何状态写入之前执行，拒绝零写入。
+   */
+  private void requireRelationSubmissionReady(WorkItem work, Draft draft, JsonNode payload) {
+    if (payload != null && payload.isObject()) {
+      if (payload.has("noRelationConfirmed")
+          && !payload.get("noRelationConfirmed").isBoolean()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "noRelationConfirmed",
+                    draft.id,
+                    "noRelationConfirmed 须为布尔值",
+                    "true|false")));
+      }
+      if (payload.has("graphRevision") && !payload.get("graphRevision").isIntegralNumber()) {
+        throw new ApiException(
+            "INVALID_OPERAND",
+            List.of(
+                new ErrorResponse.Detail(
+                    "graphRevision",
+                    draft.id,
+                    "graphRevision 须为整数",
+                    String.valueOf(draft.graphRevision))));
+      }
+      if (payload.has("graphRevision")) {
+        long requested = payload.get("graphRevision").asLong();
+        if (requested != draft.graphRevision) {
+          throw new ApiException(
+              "REV_CONFLICT",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "graphRevision",
+                      draft.id,
+                      "请求 graphRevision 与当前草稿不一致（当前 " + draft.graphRevision + "）",
+                      String.valueOf(draft.graphRevision))),
+              "图示修订号已过期，请刷新并重新核查后再提交");
+        }
+      }
+    }
+
+    PropositionBinding binding = kernel.propositionBinding(work.id);
+    requirePropositionBinding(work, binding, "提交关系草稿");
+    PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    RelationValidator.Scope scope = new RelationValidator.Scope(work.docId, work.activePRev);
+    List<RelationValidator.Proposition> propositions = new ArrayList<>();
+    for (PropositionElement e : frozen.elements()) {
+      propositions.add(
+          new RelationValidator.Proposition(e.elementId(), scope, e.typeCode(), e.displayNo()));
+    }
+    List<RelationFinalizeCheck.Entry> entries =
+        RelationBridge.entries(draft.relations, work.docId, work.activePRev);
+    RelationFinalizeCheck.Numbering numbering = RelationBridge.numbering(draft.relations);
+    RelationFinalizeCheck.Result check =
+        RelationFinalizeCheck.check(scope, propositions, entries, numbering);
+    if (!check.passed()) {
+      throw RelationBridge.structureRejected(check);
+    }
+    boolean noRelationConfirmed =
+        payload != null
+            && payload.isObject()
+            && payload.has("noRelationConfirmed")
+            && payload.get("noRelationConfirmed").isBoolean()
+            && payload.get("noRelationConfirmed").asBoolean();
+    if (draft.relations.isEmpty() && !noRelationConfirmed) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "noRelationConfirmed",
+                  draft.id,
+                  "关系集为空时须人工明确确认无关系（noRelationConfirmed=true）",
+                  "true")),
+          "关系集为空时须人工确认确实无关系（noRelationConfirmed=true）");
+    }
+    if (draft.graphDirty) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphDirty",
+                  draft.id,
+                  "图示待刷新（graphDirty=true），须刷新预览图示并人工核查",
+                  "false")),
+          "当前状态：关系草稿图示待刷新（graphDirty=true）；缺失的前置条件：图示已刷新（graphDirty=false）并完成人工核查；可执行的下一步：先刷新预览图示并确认核查后再提交。");
+    }
+    if (draft.graphReviewedRevision == null
+        || !draft.graphReviewedRevision.equals(draft.graphRevision)) {
+      throw new ApiException(
+          "STAGE_CLOSED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "graphReviewedRevision",
+                  draft.id,
+                  "当前 graphRevision="
+                      + draft.graphRevision
+                      + " 的图示尚未人工核查，或关系修改后旧核查已失效",
+                  String.valueOf(draft.graphRevision))),
+          "当前状态：当前 graphRevision="
+              + draft.graphRevision
+              + " 的图示未完成人工核查；缺失的前置条件：graphReviewedRevision 等于当前 graphRevision；可执行的下一步：刷新预览图示并确认核查后再提交。");
+    }
   }
 
   private record OperandSpec(String role, String kind, String id) {}
@@ -1500,6 +2083,8 @@ public class PlatformCommandController {
     if (!propositionRound) {
       // 关系草稿以服务端绑定 pRev 校验当前活跃 pRev（请求 basePRev 不足以证明，v1.7 / NC-30/31）
       kernel.requireRelationDraftBound(work, draft);
+      // v1.22（issue #66）：服务端复验冻结快照、结构完整性、无关系确认、图示刷新与人工核查，拒绝零写入
+      requireRelationSubmissionReady(work, draft, payload);
     }
 
     draft.submitted = true;

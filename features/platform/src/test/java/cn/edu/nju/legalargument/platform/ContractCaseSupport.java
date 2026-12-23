@@ -820,6 +820,50 @@ final class ContractCaseSupport {
               ? g.get("draftBoundPRev").asText()
               : work.activePRev;
     }
+    draft.graphRevision = g.has("draftGraphRevision") ? g.get("draftGraphRevision").asLong() : 0L;
+    draft.graphDirty = g.path("draftGraphDirty").asBoolean(false);
+    if (g.path("draftGraphReviewed").asBoolean(false)
+        || g.has("draftGraphReviewedRevision")) {
+      draft.graphReviewedRevision =
+          g.has("draftGraphReviewedRevision")
+              ? g.get("draftGraphReviewedRevision").asLong()
+              : draft.graphRevision;
+      draft.graphReviewedBy = ACTOR_ID;
+      draft.graphReviewedAt = "2026-12-22T00:00:00Z";
+    }
+    if ("RELATION".equals(kind) && g.path("draftRelations").isArray()) {
+      int seq = 0;
+      for (JsonNode r : g.path("draftRelations")) {
+        seq++;
+        String relationId =
+            r.hasNonNull("relationId") ? r.get("relationId").asText() : String.format("R-%02d", seq);
+        List<StoredRelation.Operand> ops = new ArrayList<>();
+        int ordinal = 0;
+        for (JsonNode op : r.path("operands")) {
+          ordinal++;
+          ops.add(
+              new StoredRelation.Operand(
+                  op.path("role").asText(),
+                  op.path("kind").asText(),
+                  op.path("id").asText(),
+                  ordinal));
+        }
+        draft.relations.add(
+            new StoredRelation(
+                relationId,
+                r.path("kind").asText(),
+                draft.boundPRev,
+                ops,
+                r.path("expression").asText(""),
+                List.of(),
+                r.hasNonNull("exceptionReason") ? r.get("exceptionReason").asText() : null,
+                r.hasNonNull("confirmationReason") ? r.get("confirmationReason").asText() : null,
+                seq));
+      }
+      if (!g.has("draftGraphRevision")) {
+        draft.graphRevision = draft.relations.size();
+      }
+    }
     draft.content = "seed";
     store.putDraft(draft);
   }
