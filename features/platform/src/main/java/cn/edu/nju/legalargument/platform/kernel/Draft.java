@@ -18,6 +18,8 @@ public class Draft {
   public long revision = 1;
   public String content = "";
   public boolean submitted = false;
+  /** 经 POST /drafts 正式开通的命题草稿：结构化 elements 保存/提交须绑定命题上下文并经领域校验。 */
+  public boolean formalContext;
 
   /**
    * 提交成功时服务端持久化的真实提交 ID（v1.24）：供裁定认定记录引用来源提交（ADOPT_ANNOTATOR）与正式比对报告 versions[] 回显。

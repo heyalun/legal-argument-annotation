@@ -15,6 +15,7 @@ import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
 import cn.edu.nju.legalargument.platform.kernel.PropositionSnapshotGuard;
+import cn.edu.nju.legalargument.platform.kernel.PropositionWriteBridge;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.RelationBridge;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
@@ -174,6 +175,8 @@ public class PlatformCommandController {
       if (relationDraft) {
         draft.boundPRev = work.activePRev;
         draft.graphDirty = true;
+      } else {
+        draft.formalContext = true;
       }
       store.putDraft(draft);
       created = true;
@@ -242,6 +245,28 @@ public class PlatformCommandController {
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
     boolean bindRelationDraft = kernel.relationDraftNeedsBinding(work, draft);
+
+    if ("PROPOSITION".equals(draft.kind) && draft.formalContext) {
+      try {
+        PropositionWriteBridge.DraftPayload command =
+            PropositionWriteBridge.parse(payload, work.id);
+        if (command != null) {
+          PropositionBinding binding =
+              PropositionSnapshotGuard.requireBinding(
+                  kernel, work, "保存命题草稿", "待统一切割版与命题草稿接入后再保存");
+          PropositionWriteBridge.saveDraft(
+              binding,
+              work,
+              actor,
+              draft,
+              command,
+              kernel.propositionPrerequisites(work, false),
+              Clock.systemUTC());
+        }
+      } catch (PropositionViolation ex) {
+        throw PropositionBridge.toApiException(ex);
+      }
+    }
 
     if (bindRelationDraft) {
       draft.boundPRev = work.activePRev;
@@ -2069,6 +2094,21 @@ public class PlatformCommandController {
       kernel.requireRelationDraftBound(work, draft);
       // v1.22（issue #66）：服务端复验冻结快照、结构完整性、无关系确认、图示刷新与人工核查，拒绝零写入
       requireRelationSubmissionReady(work, draft, payload);
+    } else if (draft.formalContext && "ANNOTATE_PROPOSITION".equals(draft.operation)) {
+      PropositionBinding binding =
+          PropositionSnapshotGuard.requireBinding(
+              kernel, work, "提交命题草稿", "待统一切割版与命题草稿接入后再提交");
+      try {
+        PropositionWriteBridge.submitDraft(
+            binding,
+            work,
+            actor,
+            draft,
+            kernel.propositionPrerequisites(work, false),
+            Clock.systemUTC());
+      } catch (PropositionViolation ex) {
+        throw PropositionBridge.toApiException(ex);
+      }
     }
 
     draft.submitted = true;
