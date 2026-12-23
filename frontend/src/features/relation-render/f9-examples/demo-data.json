@@ -1,0 +1,1251 @@
+{
+  "contract": "f9-demo-examples",
+  "generatedFrom": "candidates.json + features/input/src/test/resources/demo（只读）",
+  "note": "候选关系快照仅用于只读学习预览与人工审定；不是正式 rRev/finalId，不含授权、审定结论或教学发布。",
+  "guideRevision": "gRev-v1.2",
+  "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
+  "coordinateBasis": "REASONING_LOCAL",
+  "coverage": {
+    "documents": 3,
+    "elements": 36,
+    "relationCandidates": 24,
+    "elementTypes": {
+      "IS": 3,
+      "GM-L": 7,
+      "SM-C": 3,
+      "SM": 12,
+      "SF": 9,
+      "GM-I": 1,
+      "GF": 1
+    },
+    "missingElementTypes": [
+      "AS",
+      "SS",
+      "JG",
+      "JD",
+      "Non-O",
+      "GM-U",
+      "GM-M",
+      "GM-O"
+    ],
+    "relationKinds": {
+      "S": 12,
+      "A": 1,
+      "J": 4,
+      "M": 7,
+      "I": 0
+    },
+    "missingRelationKinds": [
+      "I"
+    ],
+    "requiredElementTypesPresent": [
+      "SF",
+      "GF",
+      "SM",
+      "GM-L",
+      "GM-I"
+    ],
+    "requiredRelationKindsPresent": [
+      "S",
+      "A",
+      "J",
+      "M"
+    ],
+    "iGroups": 0,
+    "nonPropositionEndpoints": 0
+  },
+  "documents": [
+    {
+      "documentId": "doc_demo_01",
+      "demoId": "demo-01",
+      "docId": "doc_demo_01",
+      "workId": "w_demo_01",
+      "taskId": "t_demo_01",
+      "dRev": "dRev-demo-01",
+      "gRev": "gRev-v1.2",
+      "cRev": "cRev-demo01-unified",
+      "pRev": "P-01",
+      "pRevSequence": 1,
+      "pRevStatus": "ACTIVE",
+      "frozenAt": "2026-12-22T03:00:00Z",
+      "documentType": "ORDINARY_JUDGMENT",
+      "caseNo": "(2026)苏0106民初9001号",
+      "sourceFile": "demo-01-ordinary-judgment.txt",
+      "goldCutFile": "demo-01-gold-cut.json",
+      "frozenPRevFile": "demo-01-frozen-pRev.json",
+      "svgFile": "demo-01.svg",
+      "title": "某市某区人民法院民事判决书（劳务合同纠纷）",
+      "question": "被告是否应支付剩余劳务报酬及额外搬运费？",
+      "revision": "候选快照 1（未定稿）",
+      "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
+      "coordinateBasis": "REASONING_LOCAL",
+      "reasoningRange": {
+        "start16": 310,
+        "end16": 641
+      },
+      "reasoningLength16": 331,
+      "documentContentHash": "aaadcd1d624e889b2bba75f5b8c867bac1aed428e815eba9f044814d7ecc2578",
+      "text": "本案的争议焦点在于，被告是否应当向原告支付剩余劳务报酬及额外搬运费。依法成立的合同，自成立时生效。当事人应当按照约定全面履行自己的义务。当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，对方可以请求其支付。双方在书面结算单中明确约定“工程完工后三十日内结清全部劳务费，逾期按日万分之三计息”，该约定系双方真实意思表示，对双方具有法律约束力。本案中，原、被告之间系劳务合同关系，原告已依约提供劳务，被告应按照双方约定给付劳务报酬。根据原告提交的欠条和转账记录可以认定，被告尚欠原告劳务报酬11000元，被告应向原告支付该11000元。原告主张另有搬运费600元，但其提供的证据不足以证明其主张，对其主张被告支付该600元搬运费的请求，本院不予支持。",
+      "items": [
+        {
+          "id": "p_demo01_0001",
+          "typeCode": "IS",
+          "displayNo": 1,
+          "start16": 0,
+          "end16": 34,
+          "quoteHash": "d938095e96401158117faa0a2a0445c2673f41813d8c8a946de04eab57b1a673",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0002",
+          "typeCode": "GM-L",
+          "displayNo": 2,
+          "start16": 34,
+          "end16": 49,
+          "quoteHash": "6db7cb43ebc8918272b2b31b70ed7e9da4279f3f1a6f014a35a2afdd06f37486",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0003",
+          "typeCode": "GM-L",
+          "displayNo": 3,
+          "start16": 49,
+          "end16": 68,
+          "quoteHash": "0ac6648013b54a3bc174516a4c4a12216053afd666168e6e207f6b3182c26b1b",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0004",
+          "typeCode": "GM-L",
+          "displayNo": 4,
+          "start16": 68,
+          "end16": 111,
+          "quoteHash": "0c730d3f4512655a299752d4c444efa53f0b7a55573b44e6c9fde013d7358ce8",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0005",
+          "typeCode": "SM-C",
+          "displayNo": 5,
+          "start16": 111,
+          "end16": 154,
+          "quoteHash": "2796423926a239a9c3e879b67e467d84361a6625a2ee4308a06f4e3fbc8ae9c7",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0006",
+          "typeCode": "SM",
+          "displayNo": 6,
+          "start16": 154,
+          "end16": 178,
+          "quoteHash": "b3ce724249ad66d56d09d695cc08a2b383b685d99d4bab5ffc7833e673ffa179",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0007",
+          "typeCode": "SM",
+          "displayNo": 7,
+          "start16": 178,
+          "end16": 196,
+          "quoteHash": "e990c8732edee240d2cf1a294c205ac94b7ca753651a0c7e3ed07c95ebf42ba3",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0008",
+          "typeCode": "SF",
+          "displayNo": 8,
+          "start16": 196,
+          "end16": 206,
+          "quoteHash": "90881c24d5f84167829335cf9a2c32d84e0a43f4128f0ec8d2630b5d7ad08a29",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0009",
+          "typeCode": "SM",
+          "displayNo": 9,
+          "start16": 206,
+          "end16": 222,
+          "quoteHash": "445c93f1ec4ee1cbd68a8ca616afdb8e00c151d814dd07a4f56e986a89945280",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0010",
+          "typeCode": "SF",
+          "displayNo": 10,
+          "start16": 222,
+          "end16": 241,
+          "quoteHash": "fc7beb6d1ea506ce8454630897ddde08ce7478c9f8f498da9ff10d404539c7b3",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0011",
+          "typeCode": "SF",
+          "displayNo": 11,
+          "start16": 241,
+          "end16": 258,
+          "quoteHash": "ffc928e1263d428e1ae2b3694241baf428f0f973790d6804ff3fe9a49ec55365",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0012",
+          "typeCode": "SM",
+          "displayNo": 12,
+          "start16": 258,
+          "end16": 274,
+          "quoteHash": "8ab7b143a4f807a571d7af0a5023e7e6ee2fc64fee48412b400bac4ccac2e541",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0013",
+          "typeCode": "SF",
+          "displayNo": 13,
+          "start16": 274,
+          "end16": 288,
+          "quoteHash": "b2bf33ef6905347598cbfcb8245b96303b56bfa1bba3f831c75ec9f620eeb7bd",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0014",
+          "typeCode": "SF",
+          "displayNo": 14,
+          "start16": 288,
+          "end16": 304,
+          "quoteHash": "c27a2d1d7939167590e859df0900b3fad85ffdfa4e43ce6c9348ef4b9a48310a",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0015",
+          "typeCode": "SM",
+          "displayNo": 15,
+          "start16": 304,
+          "end16": 324,
+          "quoteHash": "8b0786213099ac9d540429cbe5a6237ed9441b7727f0da385570dd15d5283cd5",
+          "flags": []
+        },
+        {
+          "id": "p_demo01_0016",
+          "typeCode": "SM",
+          "displayNo": 16,
+          "start16": 324,
+          "end16": 331,
+          "quoteHash": "cfaa5cb25b9efb2f9cec73e12cc12f19514883dc6f047a7747b6b0dad0fa42d7",
+          "flags": [
+            "BOUNDARY_TOO_SHORT"
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "id": "rc_demo01_01",
+          "kind": "J",
+          "kindNameZh": "组合",
+          "operands": [
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0007",
+              "ordinal": 1
+            },
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0008",
+              "ordinal": 2
+            }
+          ],
+          "expression": "J(p7, p8)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R1（映射冻结稳定 ID）",
+            "指南 §5.1.2",
+            "指南 §5.2 表 7"
+          ],
+          "rationale": "劳务合同关系（p7，SM）与已依约提供劳务（p8，SF）共同构成给付请求的前提，缺一不可，按指南表 10 的 J(P4,P5) 适配为 J(p7,p8)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_02",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo01_01",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0003",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(J(p7, p8), p3)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R2（映射冻结稳定 ID）",
+            "指南 §5.1.3",
+            "指南 §5.3.1"
+          ],
+          "rationale": "个别判断组合 J(p7,p8) 匹配一般规范 p3「当事人应当按照约定全面履行自己的义务」（GM-L），严格保留个别→一般方向；对应表 10 的 M(J(P4,P5), P2)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_03",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo01_02",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0009",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(J(p7, p8), p3), p9)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R3（映射冻结稳定 ID）",
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "匹配结果支持结论 p9「被告应按照双方约定给付劳务报酬」（SM）；对应表 10 的 S(M(J(P4,P5),P2), P6)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_04",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0010",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0011",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(p10, p11)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R4（映射冻结稳定 ID）",
+            "指南 §5.1.1"
+          ],
+          "rationale": "证据认定前提 p10「根据原告提交的欠条和转账记录可以认定」直接支持欠款事实 p11「被告尚欠原告劳务报酬11000元」；对应表 10 的 S(P7,P8)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_05",
+          "kind": "J",
+          "kindNameZh": "组合",
+          "operands": [
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0009",
+              "ordinal": 1
+            },
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0011",
+              "ordinal": 2
+            }
+          ],
+          "expression": "J(p9, p11)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R5（映射冻结稳定 ID）",
+            "指南 §5.1.2(4)",
+            "指南 §5.2 表 7"
+          ],
+          "rationale": "给付义务结论 p9 与欠款金额事实 p11 共同匹配给付请求规范；表 10 原文写作 J(P8,P6)，按指南 §5.1.2(4) 与契约规范化 J 成员按显示序号升序为 J(p9,p11)，语义不变。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_06",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo01_05",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0004",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(J(p9, p11), p4)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R6（映射冻结稳定 ID）",
+            "指南 §5.1.3",
+            "指南 §5.3.1"
+          ],
+          "rationale": "J(p9,p11) 匹配一般规范 p4「当事人一方未支付价款、报酬……对方可以请求其支付」（GM-L）；对应表 10 的 M(J(P8,P6), P3)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_07",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo01_06",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0012",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(J(p9, p11), p4), p12)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R7（映射冻结稳定 ID）",
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "匹配结果支持结论 p12「被告应向原告支付该11000元」（SM）；对应表 10 的 S(M(J(P8,P6),P3), P9)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_08",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0013",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0015",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(p13, p15)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R8（映射冻结稳定 ID）",
+            "指南 §5.1.1"
+          ],
+          "rationale": "原告主张另有搬运费 600 元（p13）支持法院针对该 600 元请求作出处理（p15 请求对象子句）；对应表 10 的 S(P10,P12)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_09",
+          "kind": "A",
+          "kindNameZh": "反对",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0014",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0013",
+              "ordinal": 2
+            }
+          ],
+          "expression": "A(p14, p13)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R9（映射冻结稳定 ID）",
+            "指南 §5.1.4"
+          ],
+          "rationale": "「其提供的证据不足以证明其主张」（p14，SF）反对「原告主张另有搬运费600元」（p13，SF），同为个别事实判断，无跨类型反对警告；对应表 10 的 A(P11,P10)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_10",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0014",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0016",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(p14, p16)",
+          "basis": "GUIDE_EXAMPLE",
+          "guideRefs": [
+            "指南 §7.3 表 10 R10（映射冻结稳定 ID）",
+            "指南 §5.1.1"
+          ],
+          "rationale": "举证不足（p14）支持裁判结论 p16「本院不予支持」；对应表 10 的 S(P11,P13)。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_11",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0005",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0002",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(p5, p2)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.3",
+            "指南 §5.3.4",
+            "指南 §4.2.2（SM-C）"
+          ],
+          "rationale": "书面结算单中的具体合同约定 p5（SM-C，个别）匹配一般规范 p2「依法成立的合同，自成立时生效」（GM-L），用于支持约定效力结论 p6；冻结切分新增 p5/p6，指南 §7.3 表 10 未给出对应关系。",
+          "reviewNote": "p5/p6 为冻结切分新增要素（指南 §7.3 简化示例未含）：候选采用 M(p5,p2)+S(…,p6)；亦存在 S(p5,p6)、将 p5 并入 p7/p8 的 J 匹配 p3，或 p6 另支持 p9 等替代结构，须人工审定。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo01_12",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo01_11",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo01_0006",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(p5, p2), p6)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "合同约定匹配合同生效规范的结果支持 p6「该约定系双方真实意思表示，对双方具有法律约束力」；与 rc_demo01_11 配套，待人工审定。",
+          "reviewNote": "同 rc_demo01_11：是否保留该匹配链、或改为 S(p5,p6) / 并入给付论证，须人工审定；未另建 p6→p9 的 S，避免与指南表 10 R3 重复或形成传递支持。",
+          "warnings": []
+        }
+      ],
+      "reviewItems": [
+        "p5（SM-C 合同约定）与 p6（SM 约定效力）是冻结切分相对指南 §7.3 表 10 新增的要素：rc_demo01_11/12 为候选结构，需人工确认是否保留 M(p5,p2)+S(…,p6)，或改为直接 S(p5,p6)、或将 p5 并入 p7/p8 的 J 匹配 p3；p6 是否另支持 p9 亦待确认（当前未建，避免传递支持）。",
+        "指南 §7.3 表 10 R5 写作 J(P8,P6)，按指南 §5.1.2(4) 与契约规范化按显示序号升序存储为 J(p9,p11)，表达式已由领域 RelationNormalizer 核对；请确认展示顺序不影响语义。",
+        "指南 §7.3 表 10 的 P1（依法成立的合同…，p2）、P4–P13 与冻结切分 p2、p7–p16 一一对应；冻结切分新增 IS p1（非命题）不得进入任何关系端点。"
+      ],
+      "gaps": [
+        "指南 §7.3 表 10 直接示例仅覆盖 p7–p16；p5/p6 无权威关系示例，列于待人工审定项。",
+        "本快照未包含同一（I）关系候选：逐条比对 16 个要素未发现语义等同的重复命题，不强行凑 I。"
+      ],
+      "coverage": {
+        "elements": 16,
+        "relations": 12,
+        "elementTypes": {
+          "IS": 1,
+          "GM-L": 3,
+          "SM-C": 1,
+          "SM": 6,
+          "SF": 5
+        },
+        "relationKinds": {
+          "J": 2,
+          "M": 3,
+          "S": 6,
+          "A": 1
+        },
+        "quoteHashVerified": 16
+      }
+    },
+    {
+      "documentId": "doc_demo_02",
+      "demoId": "demo-02",
+      "docId": "doc_demo_02",
+      "workId": "w_demo_02",
+      "taskId": "t_demo_02",
+      "dRev": "dRev-demo-02",
+      "gRev": "gRev-v1.2",
+      "cRev": "cRev-demo02-unified",
+      "pRev": "P-01",
+      "pRevSequence": 1,
+      "pRevStatus": "ACTIVE",
+      "frozenAt": "2026-12-23T03:00:00Z",
+      "documentType": "REFERENCE_CASE",
+      "caseNo": "2026-07-2-109-001",
+      "sourceFile": "demo-02-reference-case.txt",
+      "goldCutFile": "demo-02-gold-cut.json",
+      "frozenPRevFile": "demo-02-frozen-pRev.json",
+      "svgFile": "demo-02.svg",
+      "title": "甲某诉某商贸服务部房屋租赁合同纠纷案",
+      "question": "超期租约部分与期满后继续使用的效力如何认定？",
+      "revision": "候选快照 1（未定稿）",
+      "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
+      "coordinateBasis": "REASONING_LOCAL",
+      "reasoningRange": {
+        "start16": 194,
+        "end16": 437
+      },
+      "reasoningLength16": 243,
+      "documentContentHash": "34483044fc34e9c47a56955a5c47e6031ea550f643b4f96f547e81b9d267560a",
+      "text": "本案的争议焦点是：涉案租赁合同约定租期超过二十年的部分是否有效，以及合同到期后继续使用租赁物的效力如何认定。关于第一个争议焦点，法律明确规定：“租赁期限不得超过二十年。超过二十年的，超过部分无效。”涉案商铺租期约定为三十年，故超过二十年的部分依法无效；未超过二十年的部分仍合法有效。\n关于第二个争议焦点，合同二十年期满后，承租人继续占有使用案涉商铺且出租人未提出异议，原租赁合同继续有效，但租赁期限转为不定期。综上所述，当事人对不定期租赁可以随时解除合同，但应当在合理期限之前通知对方。",
+      "items": [
+        {
+          "id": "p_demo02_0001",
+          "typeCode": "IS",
+          "displayNo": 1,
+          "start16": 0,
+          "end16": 54,
+          "quoteHash": "7f67c0a4dd0a04a49530e0deee79e446025a4619572e330f7015aa538776f3b8",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0002",
+          "typeCode": "GM-L",
+          "displayNo": 2,
+          "start16": 54,
+          "end16": 99,
+          "quoteHash": "c459a8e28fcefe4e0ea9c02db1e7dd11cc06063709a69ea850ef61a31012b4cc",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0003",
+          "typeCode": "SM-C",
+          "displayNo": 3,
+          "start16": 99,
+          "end16": 112,
+          "quoteHash": "9a5d7fd8f10b059f23134623a2077924a2eebb7768fa1156d3307097c7bea648",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0004",
+          "typeCode": "SM",
+          "displayNo": 4,
+          "start16": 112,
+          "end16": 126,
+          "quoteHash": "08d3c741af4f72af341be272c1f53d9457621edcf89e111a3e17155888f1fbcb",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0005",
+          "typeCode": "SM",
+          "displayNo": 5,
+          "start16": 126,
+          "end16": 141,
+          "quoteHash": "9483bfda8e0bc709a6c70bbfc8bbb64849facbfc0fa8e92f44df3c8e0ae84eae",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0006",
+          "typeCode": "SF",
+          "displayNo": 6,
+          "start16": 141,
+          "end16": 184,
+          "quoteHash": "8d58455540ddcf5eb9da661165e6d4cd3eac48ef3eab6884678f36df0f4a0a8b",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0007",
+          "typeCode": "SM",
+          "displayNo": 7,
+          "start16": 184,
+          "end16": 194,
+          "quoteHash": "5372f6085f9401dd6696f579c3dde3b41138fe4d1756728b081c7a5583f368d9",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0008",
+          "typeCode": "SM",
+          "displayNo": 8,
+          "start16": 194,
+          "end16": 205,
+          "quoteHash": "44f72aab5292dc71362619a01cc94446b6e4a3dabc01239ff8f00e35c570d4ab",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0009",
+          "typeCode": "GM-L",
+          "displayNo": 9,
+          "start16": 205,
+          "end16": 228,
+          "quoteHash": "1c78bbfdf461fdbc733765fac1f563cb0151e5a778862e455284a7e62ba3050a",
+          "flags": []
+        },
+        {
+          "id": "p_demo02_0010",
+          "typeCode": "GM-L",
+          "displayNo": 10,
+          "start16": 228,
+          "end16": 243,
+          "quoteHash": "9f755ad7a1bf9f7f478d65b3456243522b20b3be1b55c5ac17bd40c41a1e674b",
+          "flags": []
+        }
+      ],
+      "relations": [
+        {
+          "id": "rc_demo02_01",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0003",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0002",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(p3, p2)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.3",
+            "指南 §5.3.4"
+          ],
+          "rationale": "涉案租期约定三十年（p3，SM-C，个别）匹配一般规范 p2「租赁期限不得超过二十年。超过二十年的，超过部分无效」（GM-L），严格保留个别→一般方向。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo02_02",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo02_01",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0004",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(p3, p2), p4)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "匹配结果经「故」推出 p4「超过二十年的部分依法无效」（SM）。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo02_03",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo02_01",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0005",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(p3, p2), p5)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "同一匹配结果支持 p5「未超过二十年的部分仍合法有效」（SM）；p2 仅明示超过部分无效，p5 系对未超过部分的反对解释/部分有效推论。",
+          "reviewNote": "p2 未明文写「未超过二十年部分有效」：是否保留 S(M(p3,p2),p5)，或改由人工补充其他依据/合并至 p4 论证，须人工审定。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo02_04",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0006",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0007",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(p6, p7)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1"
+          ],
+          "rationale": "二十年期满后承租人继续占有使用且出租人未提出异议（p6，SF）支持 p7「原租赁合同继续有效」（SM）。",
+          "reviewNote": "冻结命题集未含「租赁期限届满继续使用且无人异议→原合同继续有效/不定期」的一般规范命题（对应民法典第七百三十四条，仅在关联索引出现），当前只能以事实 p6 直接支持 p7/p8；是否需补齐规范命题或调整为匹配结构，须人工审定（不得改乙的冻结样本）。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo02_05",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0006",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0008",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(p6, p8)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1"
+          ],
+          "rationale": "同一事实 p6 支持 p8「但租赁期限转为不定期」（SM）。",
+          "reviewNote": "同 rc_demo02_04：p6→p7 与 p6→p8 为两条直接 S，或可合并为组合/其他结构，须人工审定。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo02_06",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0008",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo02_0009",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(p8, p9)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.3"
+          ],
+          "rationale": "个别规范判断 p8「租赁期限转为不定期」（SM）匹配一般规范 p9「当事人对不定期租赁可以随时解除合同」（GM-L）。",
+          "reviewNote": "p9/p10 为一般规范表述，本段未出现解除/通知的个案结论命题：M(p8,p9) 仅表达不定期属性与规范的对应，是否保留须人工审定；p9 与 p10 之间为但书限定，不建支持/组合关系。",
+          "warnings": []
+        }
+      ],
+      "reviewItems": [
+        "rc_demo02_03（S(M(p3,p2),p5)）：p2 仅明示超过二十年部分无效，p5「未超过部分仍合法有效」系反对解释/部分有效推论；保留或调整由人工审定。",
+        "rc_demo02_04/05：冻结命题集缺少继续使用转为不定期的一般规范命题（民法典第七百三十四条仅在关联索引出现）；当前仅以 p6 直接支持 p7/p8，需人工审定是否可接受，或待乙在后续版本补齐规范命题（本单不改乙样本）。",
+        "rc_demo02_06：p8 匹配 p9 仅刻画「不定期租赁」属性；p9/p10 无对应个案结论，p9 与 p10 不建关系；是否保留该 M 由人工审定。",
+        "本快照未包含反对（A）、组合（J）或同一（I）关系候选：本段说理无真实转折反对、无缺一不可的共同支持组、无语义等同重复要素，不强行凑关系。"
+      ],
+      "gaps": [
+        "demo-02 缺少对应「期满继续使用→原合同继续有效/不定期」的一般规范要素，无法按 M(J(…),规范) 构造完整规范适用链；如需补齐应回输入域/命题域处理，不在本模块修改冻结样本。",
+        "p9/p10 之后的解除权/通知义务没有个案结论要素，故无后续 S/M 链。",
+        "本快照未包含同一（I）关系候选。"
+      ],
+      "coverage": {
+        "elements": 10,
+        "relations": 6,
+        "elementTypes": {
+          "IS": 1,
+          "GM-L": 3,
+          "SM-C": 1,
+          "SM": 4,
+          "SF": 1
+        },
+        "relationKinds": {
+          "M": 2,
+          "S": 4
+        },
+        "quoteHashVerified": 10
+      }
+    },
+    {
+      "documentId": "doc_demo_03",
+      "demoId": "demo-03",
+      "docId": "doc_demo_03",
+      "workId": "w_demo_03",
+      "taskId": "t_demo_03",
+      "dRev": "dRev-demo-03",
+      "gRev": "gRev-v1.2",
+      "cRev": "cRev-demo03-unified",
+      "pRev": "P-01",
+      "pRevSequence": 1,
+      "pRevStatus": "ACTIVE",
+      "frozenAt": "2026-12-23T03:15:00Z",
+      "documentType": "GUIDANCE_CASE",
+      "caseNo": "指导案例901号",
+      "sourceFile": "demo-03-guidance-case.txt",
+      "goldCutFile": "demo-03-gold-cut.json",
+      "frozenPRevFile": "demo-03-frozen-pRev.json",
+      "svgFile": "demo-03.svg",
+      "title": "林某诉某物流服务公司合同纠纷案",
+      "question": "解除通知是否已到达，系统签收记录能否认定本人签收？",
+      "revision": "候选快照 1（未定稿）",
+      "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
+      "coordinateBasis": "REASONING_LOCAL",
+      "reasoningRange": {
+        "start16": 195,
+        "end16": 539
+      },
+      "reasoningLength16": 344,
+      "documentContentHash": "85f1f51f944187065c6892c8e71705fea314f85db494218ca00c06baa49689fb",
+      "text": "本案的争议焦点在于，合同解除通知到达指定电子邮箱及配送签收记录的证明效力如何认定。双方在电子合同中明确约定“解除通知发送至指定电子邮箱即视为送达”，依《中华人民共和国民法典》第一百三十七条的司法解释口径，相对人指定电子邮箱接收通知时，数据电文进入该邮箱系统即认定到达，无须以实际阅读为前提。本案中，解除通知已成功进入双方约定的电子邮箱，且系统日志完整可查，因此，该解除通知依法已到达相对人。\n就涉案包裹交付而言，配送系统显示“本人签收”通常意味着收件人亲自收取了包裹。配送系统虽显示涉案包裹为“本人签收”，但小区监控录像证实配送员将包裹直接投入无人快递柜，未交付收件人本人，当事人对自己提出的诉讼请求所依据的事实，有责任提供证据加以证明。故仅凭系统签收记录不能认定收件人已亲自签收该包裹。",
+      "items": [
+        {
+          "id": "p_demo03_0001",
+          "typeCode": "IS",
+          "displayNo": 1,
+          "start16": 0,
+          "end16": 41,
+          "quoteHash": "b2e39236b6df012b63daebb136276468a22e12d85ae313b1612ae13ac46a24ea",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0002",
+          "typeCode": "SM-C",
+          "displayNo": 2,
+          "start16": 41,
+          "end16": 74,
+          "quoteHash": "c403d1145c4c928b2761f0f1e6c4e4f8724bd8a18cbc38236faf3610d9dff96a",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0003",
+          "typeCode": "GM-I",
+          "displayNo": 3,
+          "start16": 74,
+          "end16": 145,
+          "quoteHash": "a85882b800b217a277b44a1c8add6a7f32c39c141d638286668f557db2249271",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0004",
+          "typeCode": "SF",
+          "displayNo": 4,
+          "start16": 145,
+          "end16": 178,
+          "quoteHash": "5c976cc1c0cd9e53162e702a48fb29aee2741af19b7377332fde89744ba7604b",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0005",
+          "typeCode": "SM",
+          "displayNo": 5,
+          "start16": 178,
+          "end16": 195,
+          "quoteHash": "0eaffe78e2030b788bb613473d2f1a04083a7513f2f0fde97759869ed737f846",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0006",
+          "typeCode": "GF",
+          "displayNo": 6,
+          "start16": 195,
+          "end16": 234,
+          "quoteHash": "785f106f6d27009c12a6e72fc68c8d8023580827dad5fbdca4f80903122d3ba9",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0007",
+          "typeCode": "SF",
+          "displayNo": 7,
+          "start16": 234,
+          "end16": 253,
+          "quoteHash": "6e526902981d3cf62e65418be94849cf8187f16dac098f93f56136f5b4ca8a45",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0008",
+          "typeCode": "SF",
+          "displayNo": 8,
+          "start16": 253,
+          "end16": 287,
+          "quoteHash": "1bcddd16d38f683fa51c97d8aa040f9678288630ece691ac019c060a9091898f",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0009",
+          "typeCode": "GM-L",
+          "displayNo": 9,
+          "start16": 287,
+          "end16": 319,
+          "quoteHash": "621521c70baac23745fda888c3b1c940759e1d6c44346c9759f3c60fc80c04c3",
+          "flags": []
+        },
+        {
+          "id": "p_demo03_0010",
+          "typeCode": "SM",
+          "displayNo": 10,
+          "start16": 319,
+          "end16": 344,
+          "quoteHash": "55bba8cfdf8b748e9c658c7417778ec710ce40225fe8dd68e8e5931114d73a45",
+          "flags": []
+        }
+      ],
+      "relations": [
+        {
+          "id": "rc_demo03_01",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0007",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0006",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(p7, p6)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.3"
+          ],
+          "rationale": "个别事实 p7「配送系统显示涉案包裹为‘本人签收’」（SF）匹配一般事实判断 p6「配送系统显示‘本人签收’通常意味着收件人亲自收取了包裹」（GF）。",
+          "reviewNote": null,
+          "warnings": []
+        },
+        {
+          "id": "rc_demo03_02",
+          "kind": "J",
+          "kindNameZh": "组合",
+          "operands": [
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0002",
+              "ordinal": 1
+            },
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0004",
+              "ordinal": 2
+            }
+          ],
+          "expression": "J(p2, p4)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.2",
+            "指南 §5.3.1"
+          ],
+          "rationale": "电子合同约定 p2（SM-C，个别）与解除通知进入约定邮箱且日志可查 p4（SF，个别）作为个别侧的两个前提，拟共同匹配法律解释 p3。",
+          "reviewNote": "是否必须将 p2 与 p4 组合为 J 后匹配 p3（NT-01）：替代方案为仅以 p4 匹配 p3、p2 另行支持 p5，或分列两条匹配，须人工审定。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo03_03",
+          "kind": "M",
+          "kindNameZh": "匹配",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo03_02",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0003",
+              "ordinal": 2
+            }
+          ],
+          "expression": "M(J(p2, p4), p3)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.3",
+            "指南 §5.3.1"
+          ],
+          "rationale": "J(p2,p4) 匹配一般规范 p3「相对人指定电子邮箱接收通知时，数据电文进入该邮箱系统即认定到达」（GM-I），保留个别→一般方向。",
+          "reviewNote": "同 rc_demo03_02：匹配侧结构与 p2 的角色须人工审定。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo03_04",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo03_03",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0005",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(M(J(p2, p4), p3), p5)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1",
+            "指南 §5.3.4"
+          ],
+          "rationale": "匹配结果经「因此」支持结论 p5「该解除通知依法已到达相对人」（SM）。",
+          "reviewNote": "依赖 rc_demo03_02/03 的裁定；若匹配侧结构调整，此 S 随之调整。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo03_05",
+          "kind": "J",
+          "kindNameZh": "组合",
+          "operands": [
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0008",
+              "ordinal": 1
+            },
+            {
+              "role": "MEMBER",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0009",
+              "ordinal": 2
+            }
+          ],
+          "expression": "J(p8, p9)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.2",
+            "指南 §5.3.3"
+          ],
+          "rationale": "监控录像相反事实 p8（SF）与举证责任规范 p9（GM-L）作为支持 p10「仅凭系统签收记录不能认定收件人已亲自签收」的两个前提；按缺一不可处理为组合。",
+          "reviewNote": "J(p8,p9) 与替代方案（分别 S(p8,p10)、S(p9,p10) 两条独立支持）须人工审定：p8 提供相反证据、p9 提供证明责任规范，二者是否缺一不可存在裁量。",
+          "warnings": []
+        },
+        {
+          "id": "rc_demo03_06",
+          "kind": "S",
+          "kindNameZh": "支持",
+          "operands": [
+            {
+              "role": "SOURCE",
+              "kind": "RELATION",
+              "id": "rc_demo03_05",
+              "ordinal": 1
+            },
+            {
+              "role": "TARGET",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0010",
+              "ordinal": 2
+            }
+          ],
+          "expression": "S(J(p8, p9), p10)",
+          "basis": "CANDIDATE",
+          "guideRefs": [
+            "指南 §5.1.1",
+            "指南 §5.3.3"
+          ],
+          "rationale": "组合 J(p8,p9) 经「故」支持结论 p10（SM）。",
+          "reviewNote": "依赖 rc_demo03_05 的组合/独立支持裁定。",
+          "warnings": []
+        }
+      ],
+      "reviewItems": [
+        "第一段（解除通知到达）：rc_demo03_02/03/04 采用 NT-01 的 M(J(p2,p4), p3) + S(…,p5)；替代方案为 M(p4,p3)+S(…,p5) 且 p2 另支持 p5，或分列 M(p2,p3)/M(p4,p3)，请人工审定。",
+        "第二段（包裹签收）：未建反对（A）关系候选。p8「监控录像证实包裹被直接投入无人快递柜，未交付收件人本人」与 p7「配送系统显示‘本人签收’」可以同时为真，p8 并不否定系统记录这一命题；它否证的是由 p6（一般事实）与 p7 推出的「收件人亲自收取」隐含推论，而冻结命题集没有单列该隐含结论命题；p10「仅凭系统签收记录不能认定收件人已亲自签收」是 p8+p9 支持的否定性结论。按指南 §5.1.4 不将 p8→p7 标为 A，亦不跨类型强行 A(p8,p6)；如需表达攻击隐含支持结构，须待命题切分/补充命题后人工裁定。",
+        "rc_demo03_05/06：J(p8,p9)+S(…,p10) 与两条独立 S 的取舍，请人工审定。",
+        "本快照未包含同一（I）关系候选：p2/p3/p5/p6/p7/p10 等无默示语义等同的重复命题，不强行凑 I。"
+      ],
+      "gaps": [
+        "未含反对（A）关系候选：原因见 reviewItems（p8 攻击隐含推论而非 p7 命题本身，且冻结集无该隐含结论命题）。",
+        "未含同一（I）关系候选。"
+      ],
+      "coverage": {
+        "elements": 10,
+        "relations": 6,
+        "elementTypes": {
+          "IS": 1,
+          "SM-C": 1,
+          "GM-I": 1,
+          "SF": 3,
+          "SM": 2,
+          "GF": 1,
+          "GM-L": 1
+        },
+        "relationKinds": {
+          "M": 2,
+          "J": 2,
+          "S": 2
+        },
+        "quoteHashVerified": 10
+      }
+    }
+  ]
+}
