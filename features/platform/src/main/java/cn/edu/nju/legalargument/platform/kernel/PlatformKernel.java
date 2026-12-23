@@ -418,15 +418,23 @@ public class PlatformKernel {
 
   // ---------- 步骤 4：写权限 ----------
 
+  /** 只读判定某主体是否具备「角色上限 ∩ 任务/轮次分配」的操作权限（不抛异常、无副作用）。 */
+  public boolean hasEffectiveOperation(Actor actor, WorkItem work, String operation) {
+    if (actor == null || work == null) {
+      return false;
+    }
+    for (String role : actor.roles()) {
+      if (catalog.roleAllowed(role, operation) && work.hasAssignment(role, actor.id())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** 权限三层之「角色上限 ∩ 任务/轮次分配」；兼任不扩权（R-ROLE-02）。 */
   public void requireWriteScope(Actor actor, WorkItem work, String operation) {
-    for (String role : actor.roles()) {
-      if (!catalog.roleAllowed(role, operation)) {
-        continue;
-      }
-      if (work.hasAssignment(role, actor.id())) {
-        return;
-      }
+    if (hasEffectiveOperation(actor, work, operation)) {
+      return;
     }
     throw new ApiException(
         "SCOPE_DENIED",

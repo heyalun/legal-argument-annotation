@@ -1,5 +1,6 @@
 package cn.edu.nju.legalargument.platform.web;
 
+import cn.edu.nju.legalargument.core.TextInterval;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
@@ -374,6 +375,59 @@ public class PlatformReadController {
     body.put("frozenAt", frozen.frozenAt());
     body.put("coordinateBasis", "REASONING_LOCAL");
     body.put("elements", elements);
+    return kernel.jsonOk(body);
+  }
+
+  /**
+   * 读取当前主体经授权的同版理由绑定上下文（v1.23，issue #75 / 丙命题写入联调）：只读派生、零副作用；
+   * 判定顺序 认证 401 → 可见性 404 → VIEW_GRAPH 权限 403 → 命题绑定校验（未绑定 409 STAGE_CLOSED、
+   * 绑定与工作项失配 409 BASE_CHANGED）→ 200；命题、关系与图示页面共用同一理由原文切片。
+   */
+  @GetMapping("/api/v1/annotation/works/{workId}/reasoning-context")
+  public ResponseEntity<?> reasoningContext(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    kernel.requireWriteScope(actor, work, "VIEW_GRAPH");
+    PropositionBinding binding =
+        PropositionSnapshotGuard.requireBinding(
+            kernel, work, "读取理由绑定上下文", "完成统一切割版与命题工作区绑定后再读取");
+    Task task = store.task(work.taskId);
+    List<Map<String, Object>> cutUnits = new ArrayList<>();
+    int ordinal = 1;
+    for (TextInterval interval : binding.cutUnits) {
+      Map<String, Object> unit = new LinkedHashMap<>();
+      unit.put("unitId", "cu_" + ordinal++);
+      unit.put("start16", interval.start16());
+      unit.put("end16", interval.end16());
+      cutUnits.add(unit);
+    }
+    Map<String, Object> permissions = new LinkedHashMap<>();
+    permissions.put(
+        "annotateProposition",
+        kernel.hasEffectiveOperation(actor, work, "ANNOTATE_PROPOSITION"));
+    permissions.put(
+        "adjudicateProposition",
+        kernel.hasEffectiveOperation(actor, work, "ADJUDICATE_PROPOSITION"));
+    permissions.put(
+        "annotateRelation", kernel.hasEffectiveOperation(actor, work, "ANNOTATE_RELATION"));
+    permissions.put(
+        "adjudicateRelation", kernel.hasEffectiveOperation(actor, work, "ADJUDICATE_RELATION"));
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("workId", work.id);
+    body.put("taskId", work.taskId);
+    body.put("docId", binding.docId);
+    body.put("dRev", binding.dRev);
+    body.put("gRev", binding.gRev);
+    body.put("cRev", binding.cRev);
+    body.put("state", work.state);
+    body.put("archived", task != null && task.archived);
+    body.put("coordinateBasis", "REASONING_LOCAL");
+    body.put("reasoningText", binding.text);
+    body.put("cutUnits", cutUnits);
+    body.put("enabledLabelCodes", binding.enabledLabelCodes.stream().sorted().toList());
+    body.put("permissions", permissions);
     return kernel.jsonOk(body);
   }
 

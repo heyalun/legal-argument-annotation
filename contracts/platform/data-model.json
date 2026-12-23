@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.22",
+  "contractVersion": "v1.23",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -379,6 +379,11 @@
       "id": "INV-23",
       "ownerDomain": "platform",
       "text": "（v1.22，PR #68 复核整改 / issue #66）统一命题绑定与 ACTIVE 冻结快照守卫：冻结命题读取、关系图示预览刷新、人工核查、关系草稿提交、新增关系、命题冻结与关系定稿统一复用同一守卫——命题绑定须存在且 workId/taskId/docId/dRev/gRev 与工作项一致（docId 只取 WorkItem.docId；未绑定 409 STAGE_CLOSED）；当前活跃 pRev 须有 ACTIVE 冻结快照且 workId/taskId/dRev/gRev 与工作项一致、绑定 cRev 与冻结快照 cRev 一致（任一缺失/不一致 409 BASE_CHANGED，不回退其他版本）；拒绝零副作用。草稿开通只复用当前主体未提交且（关系草稿）boundPRev 等于当前 activePRev 的最新草稿，已提交或旧 pRev 草稿保留历史不复用而新建当前基准草稿；图示刷新成功后记录 graphRefreshedRevision=graphRevision，核查与提交须校验该刷新证据（缺失/不等 409 STAGE_CLOSED，details.field=graphRefreshedRevision）且不得以默认 graphDirty=false 代替。"
+    },
+    {
+      "id": "INV-24",
+      "ownerDomain": "platform",
+      "text": "（v1.23，issue #75 / 丙命题写入联调）同版理由绑定上下文只读派生：GET /works/{w}/reasoning-context 仅返回当前激活绑定（PropositionBinding）的 cRev、同版裁判理由局部原文（REASONING_LOCAL，UTF-16 半开区间）、统一切割单元（按原文顺序，unitId=cu_1…）、启用标签码（去重字典序）与所属任务归档状态，以及当前主体角色矩阵 ∩ 有效分配的四项权限标记（annotateProposition/adjudicateProposition/annotateRelation/adjudicateRelation，兼任不扩权，不含归档与状态门禁）；绑定缺失 409 STAGE_CLOSED、绑定与工作项 taskId/docId/dRev/gRev 失配 409 BASE_CHANGED；不写工作项、草稿、绑定、审计或回执，拒绝零副作用。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"
