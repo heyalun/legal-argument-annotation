@@ -1,0 +1,36 @@
+.rr45{font:15px/1.55 system-ui,sans-serif;color:#183447;background:#f2f5f7;padding:clamp(10px,2vw,30px);overflow-wrap:anywhere}
+.rr45 header,.rr45-grid,.rr45-columns,.rr45-pair,.rr45 article{display:grid;gap:14px;align-items:start}
+.rr45 header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.rr45 h2,.rr45 h3,.rr45 p{margin:0}
+.rr45 h2{font-size:26px}
+.rr45 h3{font-size:16px;margin-bottom:8px}
+.rr45 p{margin:5px 0}
+.rr45 span{font-size:13px;color:#875215;background:#ffebcc;border-radius:5px;padding:4px 9px;vertical-align:middle}
+.rr45 small{color:#50687a;font-size:13px;font-weight:400}
+.rr45-grid{grid-template-columns:235px minmax(0,1fr)}
+.rr45 section,.rr45 aside{padding:16px;border:1px solid #dce4ea;border-radius:10px;background:white;min-width:0}
+.rr45 aside{max-height:75vh;overflow:auto;position:sticky;top:8px}
+.rr45 select,.rr45 button,.rr45 summary{font:inherit;color:inherit;cursor:pointer;padding:8px;width:100%;box-sizing:border-box;text-align:left}
+.rr45 select{border:1px solid #c3d1db;border-radius:6px;background:white}
+.rr45 summary{font-weight:600;margin-top:6px}
+.rr45 button{border:0;border-radius:5px;background:white}
+.rr45 button:hover{background:#f1f6fa}
+.rr45 button small{display:block}
+.rr45 button[aria-pressed=true],.rr45 .rr45-hit{color:#075f59;background:#def4ed;box-shadow:inset 3px 0 #008575}
+.rr45 article{grid-template-columns:minmax(0,1fr)}
+.rr45 .rr45-focus{background:#173a50;color:white}
+.rr45-focus small{color:#c1dbe2}
+.rr45-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rr45 strong{display:block;color:#91efda;font-size:19px}
+.rr45-columns{overflow:auto;align-items:stretch}
+.rr45-columns small{display:block}
+.rr45-hit,.rr45-row{padding:7px 10px;margin-top:6px;border-radius:4px;background:#f5f8fa}
+@media(max-width:760px){
+.rr45-grid{grid-template-columns:minmax(0,1fr)}
+.rr45 aside{position:static;max-height:270px}
+.rr45 select{position:sticky;top:0;z-index:1}
+.rr45-columns{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.rr45-active{order:-1}
+.rr45 header{gap:4px}
+.rr45 section,.rr45 aside{padding:11px}
+}
