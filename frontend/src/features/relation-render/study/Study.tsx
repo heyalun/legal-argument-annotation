@@ -3,15 +3,18 @@ import dictionary from '../../../../../contracts/input/label-dictionary.json'
 import { ElementGuide } from '../element-guide/ElementGuide'
 import { TeachingLegend } from '../TeachingLegend'
 import { Examples, Reader } from '../f9-examples/ExampleReader'
-import { examples } from '../f9-examples/examples'
+import { learningExamples, type ExampleDocument } from '../f9-examples/examples'
 import './study.css'
 
 // Local preview only. Each revision packages the reasoning text, annotations
 // and trusted generated SVG together. Never accept remote SVG or infer grants.
 const guide = 'v1.2'
-const sample = examples.map(doc => ({ ...doc, revision: '示例版 1', guide }))
+type StudyDocument = ExampleDocument & { revision: string; guide: string }
+const sample: StudyDocument[] = learningExamples.map(doc => ({
+  ...doc, revision: doc.revision ?? '示例版 1', guide,
+}))
 // null denotes denied access. An authorized query may return an empty list.
-type Scope = { documents: typeof sample | null, version: string }
+type Scope = { documents: StudyDocument[] | null, version: string }
 const tabs = ['要素类型', '关系类型', '图示符号', '示例文书']
 
 export function Study({ documents = sample, version = guide }: Partial<Scope>) {

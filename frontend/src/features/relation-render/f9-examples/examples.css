@@ -21,6 +21,27 @@
 .f9ex nav [aria-pressed=true] { background:#163951; color:white }
 .f9ex h2 { font-size:clamp(22px, 3vw, 30px); margin:0 }
 .f9ex p { color:#53677a; font-size:14px; margin:6px 0 22px }
+.f9ex .ex-meta { display:flex; flex-wrap:wrap; gap:4px 16px; margin:0 0 18px; padding:10px 12px;
+  background:#f3f7fa; border:1px solid #dce3ea; border-radius:9px; font-size:13px }
+.f9ex .ex-relations { margin-top:18px; padding:14px 18px; background:white; border:1px solid #dce3ea;
+  border-radius:14px; min-width:0 }
+.f9ex .ex-relations summary { cursor:pointer; font-weight:600; color:#11675e }
+.f9ex .ex-relations summary small { color:#4d6277; font-weight:normal; font-size:13px }
+.f9ex .ex-relations ol { margin:12px 0 0; padding-left:22px; display:grid; gap:12px }
+.f9ex .ex-relations li { min-width:0 }
+.f9ex .ex-rel-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 12px }
+.f9ex .ex-rel-head code { font:600 14px/1.5 ui-monospace,Consolas,monospace; color:#18324a;
+  background:#eef5f4; border-radius:6px; padding:2px 7px; overflow-wrap:anywhere }
+.f9ex .ex-rel-head span { font-size:13px; color:#11675e }
+.f9ex .ex-rel-head small { color:#4d6277; font-size:12px }
+.f9ex .ex-relations li p { margin:5px 0 3px; font-size:13px; line-height:1.55; color:#334b60 }
+.f9ex .ex-relations .ex-review { color:#8a3b1f; background:#fdf3ec; border-radius:6px; padding:6px 9px }
+.f9ex .ex-rel-src { color:#5b6f82; font-size:12px; overflow-wrap:anywhere }
+.f9ex .ex-review-list,.f9ex .ex-gaps { margin-top:14px; padding-top:10px; border-top:1px solid #e4eaee }
+.f9ex .ex-review-list h4,.f9ex .ex-gaps h4 { margin:0 0 6px; font-size:14px; color:#18324a }
+.f9ex .ex-review-list ul,.f9ex .ex-gaps ul { margin:0; padding-left:20px; color:#334b60; font-size:13px;
+  line-height:1.6; display:grid; gap:5px }
+.f9ex .ex-relations > ol, .f9ex .ex-review-list, .f9ex .ex-gaps { max-width:980px }
 .f9ex .ex-columns { display:grid; grid-template-columns: 42fr 58fr; gap:18px }
 .f9ex section { background:white; border:1px solid #dce3ea; border-radius:14px; min-width:0; padding:16px }
 .f9ex h3 { font-size:17px; margin:0 0 14px; padding:0 4px 12px; border-bottom:1px solid #e4eaee }
@@ -45,6 +66,7 @@
 }
 
 .f9ex [data-node], .f9ex [data-id] { scroll-margin:32px }
+.f9ex .ex-scroll-hint { display:block; margin:-4px 4px 10px; color:#53677a; font-size:13px }
 @media(max-width:700px), (min-width:901px) and (max-width:1230px) {
   .f9ex .ex-graph::before {
     content:"横向滑动查看关系表达式 →";
@@ -53,4 +75,10 @@
     color:#53677a;
     font-size:13px;
   }
+}
+.f9ex .ex-candidate .ex-graph::before { content:none }
+@media(max-width:500px) {
+  .f9ex .ex-relations { padding:10px 12px }
+  .f9ex .ex-relations ol { padding-left:18px }
+  .f9ex .ex-rel-head code { font-size:13px }
 }
