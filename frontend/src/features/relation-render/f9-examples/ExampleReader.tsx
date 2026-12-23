@@ -4,12 +4,12 @@ import './examples.css'
 
 type Example = typeof examples[number]
 
-export function Examples() {
-  const [doc, change] = useState(examples[0])
+export function Examples({ documents = examples }: { documents?: Example[] } = {}) {
+  const [doc, change] = useState(documents[0])
   return <section className="f9ex" aria-label="示例文书">
     <header><strong>法律论证研习　/　示例文书</strong><span>指南 v1.2 修订版</span></header>
     <nav aria-label="合成教学文书">
-      {examples.map((entry, index) =>
+      {documents.map((entry, index) =>
         <button key={entry.documentId} aria-pressed={doc === entry} onClick={() => change(entry)}>
           <small>0{index + 1}</small>{entry.title}
         </button>)}
@@ -18,20 +18,25 @@ export function Examples() {
   </section>
 }
 
-function Reader({ doc }: { doc: Example }) {
+export function Reader({ doc, initialId = '' }: { doc: Example, initialId?: string }) {
   const graph = useRef<HTMLDivElement>(null)
   const original = useRef<HTMLDivElement>(null)
-  const [selected, select] = useState('')
+  const [selected, select] = useState(initialId)
+  const [nodes, setNodes] = useState<string[]>([])
   const current = doc.items.find(item => item.id === selected)
 
   // Only checked-in SVG produced by Generate.java. Never insert user-supplied markup.
   useLayoutEffect(() => {
     const host = graph.current!
     host.innerHTML = doc.svg
-    const svg = host.querySelector('svg')!
+    const svg = host.querySelector('svg')
+    if (!svg) return
+    const linked: string[] = []
     svg.style.width = svg.viewBox.baseVal.width + 'px'
     for (const item of doc.items) {
-      const node = host.querySelector<SVGGElement>('[data-node="' + item.id + '"]')!
+      const node = host.querySelector<SVGGElement>('[data-node="' + item.id + '"]')
+      if (!node) continue
+      linked.push(item.id)
       node.setAttribute('role', 'button')
       node.setAttribute('tabindex', '0')
       node.setAttribute('aria-label', 'p' + item.displayNo + ' ' + types[item.typeCode])
@@ -47,6 +52,7 @@ function Reader({ doc }: { doc: Example }) {
         }
       }
     }
+    setNodes(linked)
     return () => host.replaceChildren()
   }, [doc])
 
@@ -75,7 +81,8 @@ function Reader({ doc }: { doc: Example }) {
       </section>
       <section>
         <h3>论证图示 <small role="status">{current
-          ? '已定位 p' + current.displayNo + ' · ' + types[current.typeCode] : '请选择命题'}</small></h3>
+          ? nodes.includes(current.id) ? '已定位 p' + current.displayNo + ' · ' + types[current.typeCode]
+            : '此处无图节点，请对照原文标注' : '请选择命题'}</small></h3>
         <div className="ex-graph" ref={graph} />
       </section>
     </div>

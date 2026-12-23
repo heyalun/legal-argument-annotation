@@ -10,7 +10,9 @@ function category(label: Label) {
     : label.nameZh
 }
 
-function Entry({ label }: { label: Label }) {
+type Actions = { explore?: (code: string) => void }
+
+function Entry({ label, explore }: { label: Label } & Actions) {
   const [criterion, positive, negative, reason] = lessons[label.code]
   return <article data-element={label.code}>
     <h4><b>{label.code}</b> {label.nameZh}</h4>
@@ -19,10 +21,11 @@ function Entry({ label }: { label: Label }) {
     <p><strong>判断要点</strong> {criterion}</p>
     <p className="eg-positive"><strong>正例</strong> {positive}</p>
     <p className="eg-negative"><strong>反例</strong> {negative}<br />原因：{reason}</p>
+    {explore && <button onClick={() => explore(label.code)}>还是不懂 · 查看{label.code}实例</button>}
   </article>
 }
 
-export function ElementGuide() {
+export function ElementGuide({ explore }: Actions = {}) {
   return <section className="rr-element-guide" aria-label="要素类型知识库">
     <small>学习中心　/　指南 v1.2 修订版 · 第 4 章</small>
     <h2>要素类型知识库</h2>
@@ -41,7 +44,7 @@ export function ElementGuide() {
       return <section key={kind}>
         <h3>{kind === 'PROPOSITION' ? '命题要素' : '非命题要素'} · {group.length}</h3>
         <div className="eg-grid">
-          {group.map(label => <Entry key={label.code} label={label} />)}
+          {group.map(label => <Entry key={label.code} label={label} explore={explore} />)}
         </div>
       </section>
     })}
