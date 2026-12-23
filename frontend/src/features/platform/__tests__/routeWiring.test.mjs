@@ -29,7 +29,7 @@ function restoreWindow(prevWindow) {
 }
 
 test('平台路由将输入域页面接入路由，工作项入口标注真实页面与占位页', async () => {
-  const prevWindow = installWindow('#/platform/input')
+  const prevWindow = installWindow('#/platform')
   const server = await createServer({
     server: { middlewareMode: true },
     optimizeDeps: { noDiscovery: true },
@@ -37,6 +37,13 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
   try {
     const { default: App } = await server.ssrLoadModule('/src/App.tsx')
 
+    const dashboardHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(dashboardHtml.includes('平台总览'))
+    assert.ok(dashboardHtml.includes('已接入真实页面'))
+    assert.ok(dashboardHtml.includes('部分接入'))
+    assert.equal(dashboardHtml.includes('平台骨架已接'), false)
+
+    globalThis.window.location.hash = '#/platform/input'
     const prepHtml = renderToStaticMarkup(createElement(App))
     assert.ok(prepHtml.includes('data-input-page="prep"'))
     assert.ok(prepHtml.includes('输入准备（F1 指南与文书导入）'))
