@@ -1,0 +1,271 @@
+.wg-page {
+  min-width: 0;
+}
+
+.wg-guidance {
+  margin: 0;
+}
+
+.wg-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.wg-canvas-panel {
+  min-width: 0;
+  gap: 10px;
+}
+
+.wg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wg-toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-zoom-label {
+  min-width: 3.4em;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.wg-readonly {
+  margin: 0;
+}
+
+.wg-status {
+  margin: 0;
+  min-height: 1.5em;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.wg-canvas {
+  position: relative;
+  width: 100%;
+  height: clamp(420px, 62vh, 700px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.wg-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wg-svg:active {
+  cursor: grabbing;
+}
+
+.wg-svg text {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wg-svg [data-node] {
+  outline: none;
+}
+
+.wg-svg [data-node]:focus-visible {
+  filter: drop-shadow(0 0 3px rgba(31, 78, 121, 0.65));
+}
+
+.wg-svg [data-node][data-kind='RELATION']:active {
+  cursor: grabbing;
+}
+
+.wg-source {
+  margin: 0;
+}
+
+.wg-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.wg-sidebar .panel {
+  padding: 14px;
+  gap: 10px;
+}
+
+.wg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.wg-field select {
+  font-size: 13px;
+}
+
+.wg-detail-title {
+  font-size: 18px;
+}
+
+.wg-detail-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.wg-detail-grid dt {
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 1px;
+}
+
+.wg-detail-grid dd {
+  margin: 0;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.wg-operand-list h4,
+.wg-merged-list h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.wg-operand-list ul,
+.wg-merged-list ul,
+.wg-type-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-operand-list li,
+.wg-merged-list li {
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.wg-type-item {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.wg-type-item:hover {
+  border-color: var(--accent);
+}
+
+.wg-type-item:focus-visible {
+  outline: 2px solid rgba(31, 78, 121, 0.35);
+  outline-offset: 1px;
+}
+
+.wg-missing {
+  border: 1px dashed #f2d6a2;
+  background: var(--warn-soft);
+  color: #6b4206;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wg-missing ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.wg-legend-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-legend-item dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wg-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.wg-legend-item dd {
+  margin: 2px 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.wg-legend-item code {
+  word-break: break-all;
+}
+
+@media (max-width: 1000px) {
+  .wg-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wg-canvas {
+    height: clamp(320px, 52vh, 540px);
+  }
+}
+
+@media (max-width: 560px) {
+  .wg-toolbar .btn {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .wg-canvas {
+    height: clamp(280px, 46vh, 420px);
+  }
+}
