@@ -433,6 +433,26 @@ class InputNegativeCasesContractTest {
     assertFalse(outcome.persisted());
   }
 
+  @Test
+  @DisplayName("issue #30：task-config.schema.json 的 deadlineAt 正则对齐 Instant.parse（支持 0~9 位小数秒）")
+  void deadlineAtSchemaPatternAcceptsUpToNineFractionalDigits() throws IOException {
+    Path schemaFile = resolveContractFile().resolveSibling("task-config.schema.json");
+    String schemaJson = Files.readString(schemaFile, StandardCharsets.UTF_8);
+
+    Matcher block =
+        Pattern.compile("\"deadlineAt\"\\s*:\\s*\\{[^{}]*\"pattern\"\\s*:\\s*\"([^\"]+)\"", Pattern.DOTALL)
+            .matcher(schemaJson);
+    assertTrue(block.find(), "task-config.schema.json 应声明 deadlineAt.pattern");
+    Pattern deadlinePattern = Pattern.compile(block.group(1).replace("\\\\", "\\"));
+
+    assertTrue(deadlinePattern.matcher("2026-12-31T23:59:59Z").matches());
+    assertTrue(deadlinePattern.matcher("2026-12-31T23:59:59.123456Z").matches());
+    assertTrue(deadlinePattern.matcher("2026-12-31T23:59:59.123456789Z").matches());
+    assertFalse(deadlinePattern.matcher("2026-12-31T23:59:59.1234567890Z").matches());
+    assertFalse(deadlinePattern.matcher("2026-12-31T23:59:59").matches());
+    assertFalse(deadlinePattern.matcher("2026-12-31T23:59:59+08:00").matches());
+  }
+
   private static Path resolveContractFile() {
     Path fromRepoRoot = Path.of("contracts/input/negative-cases.json");
     if (Files.exists(fromRepoRoot)) {
