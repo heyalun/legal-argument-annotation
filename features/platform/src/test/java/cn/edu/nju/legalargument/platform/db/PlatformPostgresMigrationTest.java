@@ -170,15 +170,15 @@ class PlatformPostgresMigrationTest {
         Connection teaching = connect("la_teaching")) {
       MigrationRunner.Result first = MigrationRunner.migrate("FORMAL", formal);
       assertEquals("FORMAL", first.side());
-      assertEquals(List.of(1), first.appliedNow());
+      assertEquals(List.of(1, 2), first.appliedNow());
       assertTrue(first.changed());
       MigrationRunner.Result rerun = MigrationRunner.migrate("FORMAL", formal);
       assertTrue(rerun.appliedNow().isEmpty());
-      assertEquals(List.of(1), rerun.alreadyApplied());
+      assertEquals(List.of(1, 2), rerun.alreadyApplied());
       assertFalse(rerun.changed());
 
       MigrationRunner.Result teachingResult = MigrationRunner.migrate("TEACHING", teaching);
-      assertEquals(List.of(1), teachingResult.appliedNow());
+      assertEquals(List.of(1, 2), teachingResult.appliedNow());
 
       assertTrue(tableExists(formal, "work_item"));
       assertTrue(tableExists(formal, "frozen_version"));

@@ -86,7 +86,7 @@ class PlatformDatabaseSettingsTest {
     List<MigrationCatalog.Script> formal = MigrationCatalog.scriptsFor("FORMAL");
     List<MigrationCatalog.Script> teaching = MigrationCatalog.scriptsFor(" formal ");
     assertEquals(formal, teaching);
-    assertEquals(1, formal.size());
+    assertEquals(2, formal.size());
     assertEquals("db/migration/formal/V1__formal_core.sql", formal.get(0).resource());
     MigrationCatalog.Script teachingScript = MigrationCatalog.scriptsFor("TEACHING").get(0);
     assertEquals("db/migration/teaching/V1__teaching_core.sql", teachingScript.resource());
