@@ -31,6 +31,12 @@ public final class CutRevisionEditor {
     UNIFIED
   }
 
+  /** 切割单元坐标基准（对齐 issue #62：文档全文绝对坐标 vs 裁判理由局部坐标）。 */
+  public enum CoordinateBasis {
+    DOCUMENT_ABSOLUTE,
+    REASONING_LOCAL
+  }
+
   public enum ReasonCode {
     TOO_LONG,
     TOO_SHORT,
@@ -320,6 +326,73 @@ public final class CutRevisionEditor {
         (createdAt == null ? Instant.now() : createdAt).toString(),
         sourceCRevs == null ? List.of() : List.copyOf(sourceCRevs),
         List.copyOf(principlesApplied));
+  }
+
+  /**
+   * 将切割版本投影为「裁判理由文本局部 UTF-16 半开区间 [0, reasoningText.length())」（issue #62 唯一局部化入口）。
+   *
+   * <ul>
+   *   <li>当 {@code inputBasis == DOCUMENT_ABSOLUTE} 时，对每个单元区间恰好减去一次 {@code reasoningRange.start16()}；
+   *   <li>当 {@code inputBasis == REASONING_LOCAL} 时，校验后原样返回，绝不二次相减；
+   *   <li>严格校验连续覆盖全文、非空区间、不截断 UTF-16 代理对且切片文本与原单元逐字一致。
+   * </ul>
+   */
+  public static List<CutUnit> localizeToReasoning(
+      CutRevision revision,
+      TextInterval reasoningRange,
+      String reasoningText,
+      CoordinateBasis inputBasis) {
+    if (revision == null || reasoningRange == null || reasoningText == null || inputBasis == null) {
+      throw new IllegalArgumentException("局部化参数不得为空（revision/reasoningRange/reasoningText/inputBasis）");
+    }
+    if (reasoningText.length() != reasoningRange.length16()) {
+      throw new IllegalArgumentException(
+          "裁判理由文本长度（" + reasoningText.length() + "）与 reasoningRange 长度（" + reasoningRange.length16() + "）不一致");
+    }
+
+    int offsetToSubtract;
+    if (inputBasis == CoordinateBasis.DOCUMENT_ABSOLUTE) {
+      if (!reasoningRange.equals(revision.reasoningBounds())) {
+        throw new IllegalArgumentException(
+            "全文绝对坐标切割边界 " + revision.reasoningBounds() + " 与文书 reasoningRange " + reasoningRange + " 不一致");
+      }
+      offsetToSubtract = reasoningRange.start16();
+    } else {
+      TextInterval expectedLocalBounds = new TextInterval(0, reasoningText.length());
+      if (!expectedLocalBounds.equals(revision.reasoningBounds())) {
+        throw new IllegalArgumentException(
+            "已局部化切割边界应为 " + expectedLocalBounds + "，实际为 " + revision.reasoningBounds());
+      }
+      offsetToSubtract = 0;
+    }
+
+    List<CutUnit> localized = new ArrayList<>(revision.units().size());
+    for (int i = 0; i < revision.units().size(); i++) {
+      CutUnit u = revision.units().get(i);
+      int localStart = u.interval().start16() - offsetToSubtract;
+      int localEnd = u.interval().end16() - offsetToSubtract;
+      if (localStart < 0 || localEnd > reasoningText.length() || localStart >= localEnd) {
+        throw new IllegalArgumentException(
+            "局部化后区间越界或为空：ordinal=" + u.ordinal() + " [" + localStart + ", " + localEnd + ")");
+      }
+      ensureNoSurrogateSplit(reasoningText, localStart);
+      ensureNoSurrogateSplit(reasoningText, localEnd);
+      String slice = reasoningText.substring(localStart, localEnd);
+      if (!slice.equals(u.text())) {
+        throw new IllegalArgumentException(
+            "局部化后切片文本与原切割单元不一致：ordinal=" + u.ordinal());
+      }
+      localized.add(
+          new CutUnit(
+              i + 1,
+              new TextInterval(localStart, localEnd),
+              slice,
+              u.crossParagraph(),
+              u.reasonCode(),
+              u.reason()));
+    }
+    validateContinuousCoverage(new TextInterval(0, reasoningText.length()), localized);
+    return List.copyOf(localized);
   }
 
   private static CutRevision nextVersion(CutRevision previous, List<CutUnit> rawUnits) {

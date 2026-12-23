@@ -287,4 +287,25 @@ public interface InputPlatformFacade {
 
   /** 查询工作项当前已确认的统一切割版（普通通过或正式争议基准）。 */
   Optional<CutRevisionEditor.CutRevision> findUnifiedCut(String workId);
+
+  /**
+   * 面向平台 {@code PropositionBinding} 绑定适配层的局部化切割投影（issue #62）。
+   *
+   * <p>保证 {@code cutUnits} 均已按 {@code reasoningRange.start16} 恰好转换一次至裁判理由局部 UTF-16 半开区间
+   * {@code [0, reasoningText.length())}，并显式声明 {@code coordinateBasis = REASONING_LOCAL}。
+   */
+  record PropositionBindingCutPayload(
+      String workId,
+      String docId,
+      String dRev,
+      String gRev,
+      String cRev,
+      String documentContentHash,
+      TextInterval reasoningRange,
+      String reasoningText,
+      CutRevisionEditor.CoordinateBasis coordinateBasis,
+      List<CutRevisionEditor.CutUnit> cutUnits) {}
+
+  /** 导出工作项已确认统一切割版的理由局部坐标投影，供平台构建 {@code PropositionBinding}。 */
+  FacadeResult<PropositionBindingCutPayload> exportUnifiedCutForBinding(String workId);
 }

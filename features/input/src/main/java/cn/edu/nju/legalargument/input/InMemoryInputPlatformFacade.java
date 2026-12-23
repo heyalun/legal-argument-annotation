@@ -973,6 +973,66 @@ public final class InMemoryInputPlatformFacade implements InputPlatformFacade {
     return Optional.ofNullable(cutsByRev.get(ws.confirmedUnifiedCutCRev));
   }
 
+  @Override
+  public synchronized FacadeResult<PropositionBindingCutPayload> exportUnifiedCutForBinding(
+      String workId) {
+    if (isBlank(workId)) {
+      return FacadeResult.failure(
+          422,
+          "INVALID_OPERAND",
+          "workId 不能为空",
+          List.of(new InputOutcome.Detail("workId", null, "工作项 ID 必填", "非空字符串")),
+          Map.of());
+    }
+    WorkCutState ws = workCutStates.get(workId);
+    if (ws == null || ws.confirmedUnifiedCutCRev == null) {
+      return FacadeResult.failure(
+          409,
+          "STAGE_CLOSED",
+          "工作项尚未确认统一切割版，无法构建命题绑定载荷",
+          List.of(new InputOutcome.Detail("workId", workId, "缺少已确认统一切割版", "先通过切割校验或争议基准确认")),
+          Map.of());
+    }
+    CutRevisionEditor.CutRevision unified = cutsByRev.get(ws.confirmedUnifiedCutCRev);
+    String dKey = cutDocKeyByRev.get(unified.cRev());
+    DocumentExtractor.DocumentRevision doc = dKey == null ? null : docsByKey.get(dKey);
+    String fullText = dKey == null ? null : docFullTextsByKey.get(dKey);
+    if (doc == null || fullText == null) {
+      return FacadeResult.failure(
+          404,
+          "NOT_VISIBLE",
+          "未找到统一切割版关联的文书原文：" + unified.dRev(),
+          List.of(new InputOutcome.Detail("dRev", unified.dRev(), "关联文书原文缺失", "已固定文书版本")),
+          Map.of());
+    }
+
+    TextInterval reasoningRange = doc.reasoningInterval();
+    String reasoningText = fullText.substring(reasoningRange.start16(), reasoningRange.end16());
+    List<CutRevisionEditor.CutUnit> localUnits =
+        CutRevisionEditor.localizeToReasoning(
+            unified, reasoningRange, reasoningText, CutRevisionEditor.CoordinateBasis.DOCUMENT_ABSOLUTE);
+
+    PropositionBindingCutPayload payload =
+        new PropositionBindingCutPayload(
+            workId,
+            doc.docId(),
+            doc.dRev(),
+            unified.gRev(),
+            unified.cRev(),
+            doc.contentHash(),
+            reasoningRange,
+            reasoningText,
+            CutRevisionEditor.CoordinateBasis.REASONING_LOCAL,
+            localUnits);
+    return FacadeResult.success(
+        payload,
+        Map.of(
+            "coordinateBasis",
+            CutRevisionEditor.CoordinateBasis.REASONING_LOCAL.name(),
+            "unitCount",
+            localUnits.size()));
+  }
+
   // ==================== 内部辅助 ====================
 
   @FunctionalInterface
