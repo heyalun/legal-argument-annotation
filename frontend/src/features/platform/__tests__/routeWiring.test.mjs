@@ -28,7 +28,7 @@ function restoreWindow(prevWindow) {
   }
 }
 
-test('平台路由将 #/platform/input 与工作项 input 子路由接入输入域真实页面', async () => {
+test('平台路由将输入域页面接入路由，工作项入口标注真实页面与占位页', async () => {
   const prevWindow = installWindow('#/platform/input')
   const server = await createServer({
     server: { middlewareMode: true },
@@ -48,6 +48,17 @@ test('平台路由将 #/platform/input 与工作项 input 子路由接入输入�
     assert.ok(cutHtml.includes('data-work-id="w_demo_01"'))
     assert.ok(cutHtml.includes('切分对齐（F3）'))
     assert.equal(cutHtml.includes('页面占位'), false)
+
+    const { WORK_SECTIONS } = await server.ssrLoadModule(
+      '/src/features/platform/pages/WorkDetailPage.tsx',
+    )
+    const sectionStatus = Object.fromEntries(WORK_SECTIONS.map((s) => [s.suffix, s.status]))
+    assert.equal(sectionStatus.input, '已接入真实页面')
+    assert.equal(sectionStatus.compare, '已接入真实页面')
+    assert.equal(sectionStatus.export, '已接入真实页面')
+    assert.equal(sectionStatus.proposition, '占位页')
+    assert.equal(sectionStatus.relation, '占位页')
+    assert.equal(sectionStatus.graph, '占位页')
   } finally {
     await server.close()
     restoreWindow(prevWindow)
