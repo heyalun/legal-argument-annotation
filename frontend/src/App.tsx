@@ -3,7 +3,7 @@ import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
 import { PlatformLayout } from './features/platform/PlatformLayout'
 import { AuditPage } from './features/platform/pages/AuditPage'
 import { DashboardPage } from './features/platform/pages/DashboardPage'
-import { InputPlaceholderPage } from './features/platform/pages/InputPlaceholderPage'
+import { InputPrepPage } from './features/input'
 import { NotFoundPage } from './features/platform/pages/NotFoundPage'
 import { NotificationsPage } from './features/platform/pages/NotificationsPage'
 import { TaskDetailPage } from './features/platform/pages/TaskDetailPage'
@@ -35,7 +35,7 @@ const ROUTES: RouteDef[] = [
   },
   { pattern: '/platform/notifications', render: () => <NotificationsPage /> },
   { pattern: '/platform/audit', render: () => <AuditPage /> },
-  { pattern: '/platform/input', render: () => <InputPlaceholderPage /> },
+  { pattern: '/platform/input', render: () => <InputPrepPage /> },
   { pattern: '/teaching', render: () => <TeachingPage /> },
   { pattern: '/teaching/*', render: () => <TeachingPage /> },
 ]

@@ -1,4 +1,5 @@
 import { Link } from '../../../router'
+import { WorkCutPage } from '../../input'
 import { PageHeader } from '../ui'
 import { CompareSectionPage } from './CompareSectionPage'
 import { ExportSectionPage } from './ExportSectionPage'
@@ -12,18 +13,6 @@ type SectionInfo = {
 }
 
 const SECTION_INFO: Record<string, SectionInfo> = {
-  input: {
-    title: '切分对齐',
-    owner: '输入域（乙）',
-    domainDir: 'frontend/src/features/input/',
-    summary: '导入指南与文书后，在工作项内完成切割、切割校验、双人一致性对齐与统一切割版。',
-    endpoints: [
-      'POST /api/v1/annotation/guides/import（输入域待接入）',
-      'POST /api/v1/annotation/documents/import（输入域待接入）',
-      'POST /api/v1/annotation/works/{w}/cut-verify-pass',
-      'POST /api/v1/annotation/works/{w}/submissions',
-    ],
-  },
   proposition: {
     title: '命题标注',
     owner: '命题域（丙）',
@@ -80,6 +69,9 @@ const SECTION_INFO: Record<string, SectionInfo> = {
 }
 
 export function WorkSectionPage({ workId, section }: { workId: string; section: string }) {
+  if (section === 'input') {
+    return <WorkCutPage workId={workId} />
+  }
   if (section === 'compare') {
     return <CompareSectionPage workId={workId} />
   }
