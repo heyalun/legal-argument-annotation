@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.22",
+  "contractVersion": "v1.23",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -187,7 +187,8 @@
       ],
       "constraints": [
         "须有任务配置或案例参与等目标访问依据（UC V1.1 §2.2）",
-        "同轮标注员互不可见彼此结果直至进入裁定（CR-05）；只读角色查看时编辑控件置灰并给出原因（FR-F14-06）"
+        "同轮标注员互不可见彼此结果直至进入裁定（CR-05）；只读角色查看时编辑控件置灰并给出原因（FR-F14-06）",
+        "v1.23（issue #75）：GET /works/{w}/reasoning-context 复用本操作做权限校验（仅当前有效分配且仍持有效角色，命题/关系/图示页面共用），只读不写审计，不新增操作码"
       ],
       "sources": [
         "FR-F14-03",
@@ -383,6 +384,17 @@
     {
       "id": "V-09",
       "text": "关系编辑器个人草稿与冻结命题可见性（v1.22，issue #66）：GET /works/{w}/drafts 仅返回当前认证主体本人的草稿，POST /works/{w}/drafts 仅开通/复用本人草稿，同轮其他标注员（含裁定者）不可见、不泄露存在性；GET /works/{w}/frozen-propositions 须先通过工作项可见性与 VIEW_GRAPH 权限，只返回当前活跃 pRev 的 ACTIVE 冻结命题快照元素（只读、不提供写入）；关系草稿的刷新预览、核查、删除关系均要求草稿所有者本人 + 对应草稿写操作（ANNOTATE_RELATION / ADJUDICATE_RELATION）写权限，兼任不扩权。"
+    },
+    {
+      "id": "V-10",
+      "text": "理由绑定上下文可见性（v1.23，issue #75）：GET /works/{w}/reasoning-context 仅对当前有效分配的主体（角色权限矩阵 ∩ 工作项分配，与 GET /works/{w}/frozen-propositions 同口径的 VIEW_GRAPH 授权边界）返回同版理由原文、cRev、统一切割单元（unitId=cu_1…）、启用标签码、当前主体操作权限标记与归档状态；不可见 404 NOT_VISIBLE、未绑定 409 STAGE_CLOSED、绑定/工作项失配 409 BASE_CHANGED；只读不写审计；permissions 标记仅表示角色矩阵 ∩ 有效分配（兼任不扩权），不含归档与状态门禁。只读投影按 (start16,end16) 升序生成 `unitId`；work.activePRev 非空时复用 PropositionSnapshotGuard.requireActiveFrozen 校验冻结基准（缺 ACTIVE 冻结快照、失配或绑定 cRev 与冻结快照 cRev 不一致 409 BASE_CHANGED，未冻结命题阶段仅校验绑定）。",
+      "sources": [
+        "FR-F14-03",
+        "FR-F14-04",
+        "FR-F14-05",
+        "FR-F14-06",
+        "issue #75"
+      ]
     }
   ],
   "teaching": {

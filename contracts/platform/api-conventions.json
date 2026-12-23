@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.22",
+  "contractVersion": "v1.23",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -310,6 +310,12 @@
       "method": "GET",
       "path": "/works/{w}/frozen-propositions?rev=…",
       "note": "读取当前 ACTIVE 冻结命题快照元素（v1.22，issue #66 / FR-F6-12 / UC06 关系编辑器只读端点依赖）：仅 `rev` 等于当前活跃 pRev 且状态 ACTIVE 的冻结版本可读（只读、不写审计）；判定顺序：认证 401 → 可见性 404 `NOT_VISIBLE` → 写权限 `VIEW_GRAPH` 403 `SCOPE_DENIED` → 参数/版本/快照：缺 rev 422 `INVALID_OPERAND`；rev 不等于当前 activePRev 或未冻结 409 `BASE_CHANGED`；未绑定命题工作区 409 `STAGE_CLOSED`；缺少与工作项 dRev/gRev 一致的 ACTIVE 冻结快照 409 `BASE_CHANGED`（不回退其他版本）；返回 `{workId,pRev,status:\"ACTIVE\",docId,dRev,gRev,cRev,frozenAt,coordinateBasis:\"REASONING_LOCAL\",elements:[{elementId,displayNo,start16,end16,typeCode,quoteHash,flags,sourceSubmissionIds}]}`；elements 按 displayNo、elementId 升序；已冻结命题只读，不提供任何修改入口（L1）。 v1.22（PR #68 复核整改）：与预览/核查/提交/关系写入统一复用同一命题绑定与 ACTIVE 冻结快照守卫——绑定须存在且 workId/taskId/docId/dRev/gRev 与工作项一致（未绑定 409 `STAGE_CLOSED`），冻结快照须为当前 activePRev 的 ACTIVE 记录且 workId/taskId/dRev/gRev 与工作项一致、绑定 cRev 与冻结快照 cRev 一致（任一不一致 409 `BASE_CHANGED`，不回退其他版本）；拒绝零副作用。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/reasoning-context",
+      "note": "读取当前主体经授权的同版理由绑定上下文（v1.23，issue #75 / 丙命题写入联调依赖 · 甲侧补齐项 1）：只读派生，不要求 Idempotency-Key / If-Match，不写工作项状态、修订号、草稿、审计、回执或任何持久化；判定顺序 认证 401 `UNAUTHENTICATED` → 可见性 404 `NOT_VISIBLE` → 写权限 `VIEW_GRAPH` 403 `SCOPE_DENIED` → 命题绑定校验（未绑定 409 `STAGE_CLOSED`；绑定与工作项 taskId/docId/dRev/gRev 不一致 409 `BASE_CHANGED`，复用 PropositionSnapshotGuard.requireBinding）→ 当前活跃 pRev 非空时复用 PropositionSnapshotGuard.requireActiveFrozen（缺 ACTIVE 冻结快照、快照与工作项/绑定失配或绑定 cRev 与冻结快照 cRev 不一致 409 `BASE_CHANGED`；未冻结的命题阶段仅校验绑定）→ 200。返回 `{workId,taskId,docId,dRev,gRev,cRev,state,archived,coordinateBasis:\"REASONING_LOCAL\",reasoningText,cutUnits:[{unitId,start16,end16}],enabledLabelCodes,permissions:{annotateProposition,adjudicateProposition,annotateRelation,adjudicateRelation}}`：`reasoningText` 为绑定同版（cRev）裁判理由局部原文，坐标基准 `REASONING_LOCAL`（UTF-16 代码单元、0 起始、半开 `[start16,end16)`）；`cutUnits` 只读投影先按 (start16,end16) 升序排列（原文顺序）再生成 `unitId`，`unitId` 固定为 `\"cu_\" + 1 起始序号`（`cu_1`…）；`enabledLabelCodes` 为绑定启用标签码去重后按字典序升序；`archived` 为所属任务归档状态（归档只读封存不影响本只读接口）；`permissions` 仅表示角色权限矩阵 ∩ 工作项当前有效分配（兼任不扩权，不含归档、状态门禁与 If-Match 条件），实际写命令仍按其各自判定顺序校验。命题、关系与图示页面共用同一理由原文切片，权限校验与 `GET /works/{w}/frozen-propositions` 一致（仅已分配且仍持有效角色的主体可读），拒绝零副作用。"
     },
     {
       "domain": "annotation",
