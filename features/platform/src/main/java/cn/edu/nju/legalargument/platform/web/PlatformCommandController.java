@@ -1,5 +1,7 @@
 package cn.edu.nju.legalargument.platform.web;
 
+import cn.edu.nju.legalargument.core.TextInterval;
+import cn.edu.nju.legalargument.input.InputPlatformFacade;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
@@ -13,6 +15,7 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.PersonnelChange;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
+import cn.edu.nju.legalargument.platform.kernel.PropositionBindingAdapter;
 import cn.edu.nju.legalargument.platform.kernel.PropositionBridge;
 import cn.edu.nju.legalargument.platform.kernel.PropositionSnapshotGuard;
 import cn.edu.nju.legalargument.platform.kernel.PropositionWriteBridge;
@@ -41,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -66,13 +70,19 @@ public class PlatformCommandController {
   private final PlatformStore store;
   private final ObjectMapper mapper;
   private final Environment environment;
+  private final ObjectProvider<InputPlatformFacade> inputFacadeProvider;
 
   public PlatformCommandController(
-      PlatformKernel kernel, PlatformStore store, ObjectMapper mapper, Environment environment) {
+      PlatformKernel kernel,
+      PlatformStore store,
+      ObjectMapper mapper,
+      Environment environment,
+      ObjectProvider<InputPlatformFacade> inputFacadeProvider) {
     this.kernel = kernel;
     this.store = store;
     this.mapper = mapper;
     this.environment = environment;
+    this.inputFacadeProvider = inputFacadeProvider;
   }
 
   /**
@@ -1750,6 +1760,10 @@ public class PlatformCommandController {
     kernel.requireIfMatch(ifMatch, work.etag());
     JsonNode payload = kernel.validatePayload(rawBody);
     kernel.requireBasePRev(payload, work);
+    InputPlatformFacade.PropositionBindingCutPayload projection =
+        resolveBindingProjection(workId);
+    PropositionBinding preparedBinding =
+        projection == null ? null : prepareBindingFromInput(work, projection);
 
     String from = work.state;
     work.state = "PENDING_ELEMENT_ANNOTATION";
@@ -1763,7 +1777,8 @@ public class PlatformCommandController {
 
     if ("PASS_PROPORTION_DISPUTE".equals(route)) {
       // FR-F3-10 争议出口：基准切割即统一切割版，升级依据与裁定者留痕可追溯
-      work.unifiedCutVersion = cut.adjudicatorBenchmarkCut;
+      work.unifiedCutVersion =
+          preparedBinding != null ? preparedBinding.cRev : cut.adjudicatorBenchmarkCut;
       work.unifiedCutBy = actor.id();
       work.disputeEscalationReason = "多轮重切仍未收敛，正式升级颗粒度争议（FR-F3-10）";
       work.disputeReports = new ArrayList<>(cut.independentReports);
@@ -1779,10 +1794,14 @@ public class PlatformCommandController {
           "T03", action, from, work.state, actor, "确认颗粒度争议基准切割并放行至要素标注");
       kernel.recordAudit(actor, action, workId, "切割校验通过（FR-F3-10 颗粒度争议出口）");
     } else {
-      work.unifiedCutVersion = "cRev_unified_auto";
+      work.unifiedCutVersion =
+          preparedBinding != null ? preparedBinding.cRev : "cRev_unified_auto";
       work.unifiedCutBy = actor.id();
       kernel.recordTransition("T03", action, from, work.state, actor, "切割校验通过（" + route + "）");
       kernel.recordAudit(actor, action, workId, "切割校验通过（" + route + "）");
+    }
+    if (preparedBinding != null) {
+      store.putPropositionBinding(preparedBinding);
     }
     // v1.15（FR-F16-05 / FR-F15-11）：T03 放行成功通知当前有效命题标注员
     kernel.notifyStageAdvanced(work, actor, "T03", from, work.state);
@@ -1818,6 +1837,80 @@ public class PlatformCommandController {
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 输入域已确认统一切割版时导出命题绑定投影；尚未接入输入状态（无统一切割版）时返回 null，
+   * 保持既有切割放行行为不变。
+   */
+  private InputPlatformFacade.PropositionBindingCutPayload resolveBindingProjection(String workId) {
+    InputPlatformFacade input = inputFacadeProvider.getIfAvailable();
+    if (input == null || input.findUnifiedCut(workId).isEmpty()) {
+      return null;
+    }
+    InputPlatformFacade.FacadeResult<InputPlatformFacade.PropositionBindingCutPayload> result =
+        input.exportUnifiedCutForBinding(workId);
+    if (!result.ok()) {
+      List<ErrorResponse.Detail> details =
+          result.details().stream()
+              .map(d -> new ErrorResponse.Detail(d.field(), d.objectId(), d.reason(), d.expected()))
+              .toList();
+      throw new ApiException(result.errorCode(), details, result.message());
+    }
+    return result.data();
+  }
+
+  private PropositionBinding prepareBindingFromInput(
+      WorkItem work, InputPlatformFacade.PropositionBindingCutPayload payload) {
+    if (!Objects.equals(work.id, payload.workId())) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "workId", work.id, "输入域统一切割版投影工作项与当前工作项不一致", "同版工作项")),
+          "输入域统一切割版投影与工作项不一致");
+    }
+    if (!Objects.equals(work.docId, payload.docId())
+        || !Objects.equals(work.dRev, payload.dRev())
+        || !Objects.equals(work.gRev, payload.gRev())) {
+      throw new ApiException(
+          "BASE_CHANGED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "docId", work.docId, "输入域统一切割版投影版次与工作项不一致", "同版 docId/dRev/gRev")),
+          "输入域统一切割版投影与工作项版本不一致");
+    }
+    if (payload.cRev() == null || payload.cRev().isBlank()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "cRev", null, "输入域统一切割版版本不能为空", "非空字符串")),
+          "命题绑定投影缺少统一切割版版本");
+    }
+    List<TextInterval> intervals = new ArrayList<>();
+    if (payload.cutUnits() != null) {
+      for (var unit : payload.cutUnits()) {
+        intervals.add(unit == null ? null : unit.interval());
+      }
+    }
+    Task task = work.taskId == null ? null : store.task(work.taskId);
+    Set<String> enabled =
+        task == null || task.enabledLabelCodes.isEmpty()
+            ? Set.of()
+            : Set.copyOf(task.enabledLabelCodes);
+    return PropositionBindingAdapter.bind(
+        work.id,
+        work.taskId,
+        work.docId,
+        work.dRev,
+        work.gRev,
+        payload.cRev(),
+        payload.reasoningText(),
+        payload.reasoningRange(),
+        intervals,
+        payload.coordinateBasis() == null ? null : payload.coordinateBasis().name(),
+        enabled);
   }
 
   /**

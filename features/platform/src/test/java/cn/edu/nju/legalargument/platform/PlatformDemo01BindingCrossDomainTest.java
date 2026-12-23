@@ -1,6 +1,8 @@
 package cn.edu.nju.legalargument.platform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -59,6 +61,7 @@ class PlatformDemo01BindingCrossDomainTest {
   @Autowired private PlatformStore store;
   @Autowired private PlatformKernel kernel;
   @Autowired private ObjectMapper mapper;
+  @Autowired private InputPlatformFacade inputFacade;
 
   @BeforeEach
   void seed() {
@@ -95,7 +98,16 @@ class PlatformDemo01BindingCrossDomainTest {
     assertEquals("dRev-demo-01", work.dRev);
     assertEquals("gRev-v1.2", work.gRev);
 
-    InputCut input = buildInputCut(workId, fullText, gold, reasoningText);
+    InputCut input =
+        buildInputCut(
+            new InMemoryInputPlatformFacade(),
+            "abs",
+            workId,
+            "doc_demo_01",
+            "dRev-demo-01",
+            fullText,
+            gold,
+            reasoningText);
     CutRevisionEditor.CutRevision absoluteUnified = input.absoluteUnified();
     assertEquals(new TextInterval(rStart, rStart + 34), absoluteUnified.units().get(0).interval());
 
@@ -249,6 +261,82 @@ class PlatformDemo01BindingCrossDomainTest {
     }
   }
 
+  @Test
+  void cutVerifyPassCreatesBindingFromConfirmedInputUnifiedCut() throws Exception {
+    String fullText = readFixture("demo-01-ordinary-judgment.txt");
+    JsonNode gold = mapper.readTree(readFixture("demo-01-gold-cut.json"));
+    JsonNode frozen = mapper.readTree(readFixture("demo-01-frozen-pRev.json"));
+    int rStart = gold.path("documentReasoningRange").path("start16").asInt();
+    int rEnd = gold.path("documentReasoningRange").path("end16").asInt();
+    String reasoningText = fullText.substring(rStart, rEnd);
+    String docId = "doc_formal_binding_auto";
+    String dRev = "dRev-formal-binding-auto";
+
+    String workId = publishTask("auto-bind", docId, dRev);
+    WorkItem work = store.work(workId);
+    InputCut input =
+        buildInputCut(
+            inputFacade, "auto", workId, docId, dRev, fullText, gold, reasoningText);
+    assertEquals(input.payload().cRev(), input.absoluteUnified().cRev());
+
+    work.state = "CUT_VERIFYING";
+    MvcResult cutPassed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            "auto-bind-cut",
+            work.etag(),
+            "{}");
+    assertEquals(200, cutPassed.getResponse().getStatus(), raw(cutPassed));
+
+    PropositionBinding binding = store.propositionBinding(workId);
+    assertNotNull(binding, "输入域统一切割版存在时 cut-verify-pass 应自动创建命题绑定");
+    assertEquals(input.payload().cRev(), binding.cRev);
+    assertEquals(input.payload().cRev(), work.unifiedCutVersion);
+    assertEquals(work.taskId, binding.taskId);
+    assertEquals(docId, binding.docId);
+    assertEquals(dRev, binding.dRev);
+    assertEquals(work.gRev, binding.gRev);
+    assertEquals(Set.copyOf(store.task(work.taskId).enabledLabelCodes), binding.enabledLabelCodes);
+    assertDemoElementsLocalized(binding, frozen, reasoningText, fullText, rStart);
+  }
+
+  @Test
+  void cutVerifyPassRejectsMismatchedUnifiedCutProjectionWithoutSideEffects() throws Exception {
+    String fullText = readFixture("demo-01-ordinary-judgment.txt");
+    JsonNode gold = mapper.readTree(readFixture("demo-01-gold-cut.json"));
+    int rStart = gold.path("documentReasoningRange").path("start16").asInt();
+    int rEnd = gold.path("documentReasoningRange").path("end16").asInt();
+    String reasoningText = fullText.substring(rStart, rEnd);
+    String workId = publishTask("auto-mismatch", "doc_formal_binding_mismatch", "dRev-auto-mismatch");
+    buildInputCut(
+        inputFacade,
+        "mismatch",
+        workId,
+        "doc_formal_binding_other",
+        "dRev-auto-mismatch-other",
+        fullText,
+        gold,
+        reasoningText);
+
+    WorkItem work = store.work(workId);
+    work.state = "CUT_VERIFYING";
+    long revisionBefore = work.revision;
+    MvcResult failed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            "auto-mismatch-cut",
+            work.etag(),
+            "{}");
+    assertEquals(409, failed.getResponse().getStatus(), raw(failed));
+    assertEquals("BASE_CHANGED", json(failed).path("error").path("code").asText());
+    assertEquals("CUT_VERIFYING", work.state);
+    assertEquals(revisionBefore, work.revision);
+    assertNull(work.unifiedCutVersion);
+    assertNull(store.propositionBinding(workId));
+  }
+
   private void assertDemoElementsLocalized(
       PropositionBinding binding,
       JsonNode frozen,
@@ -277,14 +365,24 @@ class PlatformDemo01BindingCrossDomainTest {
       InputPlatformFacade.PropositionBindingCutPayload payload) {}
 
   private InputCut buildInputCut(
-      String workId, String fullText, JsonNode gold, String reasoningText) throws Exception {
+      InputPlatformFacade facade,
+      String idPrefix,
+      String workId,
+      String docId,
+      String dRev,
+      String fullText,
+      JsonNode gold,
+      String reasoningText)
+      throws Exception {
     JsonNode metadata = gold.path("metadata");
-    InMemoryInputPlatformFacade facade = new InMemoryInputPlatformFacade();
+    String baseCRev = "cRev-" + idPrefix + "-a1";
+    String otherCRev = "cRev-" + idPrefix + "-a2";
+    String unifiedCRev = "cRev-" + idPrefix + "-unified";
     var imported =
         facade.importDocument(
             new InputPlatformFacade.DocumentImportRequest(
-                gold.path("docId").asText(),
-                gold.path("dRev").asText(),
+                docId,
+                dRev,
                 DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
                 "TXT",
                 true,
@@ -294,7 +392,7 @@ class PlatformDemo01BindingCrossDomainTest {
                 null,
                 new DocumentExtractor.DocumentMetadata(
                     DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
-                    gold.path("caseNo").asText(),
+                    gold.path("caseNo").asText() + "-" + idPrefix,
                     metadata.path("court").asText(),
                     metadata.path("trialLevel").asText(),
                     metadata.path("judgmentDate").asText(),
@@ -310,19 +408,19 @@ class PlatformDemo01BindingCrossDomainTest {
         facade
             .initPersonalCut(
                 new InputPlatformFacade.InitPersonalCutRequest(
-                    "cRev-abs-a1", workId, "doc_demo_01", "dRev-demo-01", "gRev-v1.2", "u_ann_1"))
+                    baseCRev, workId, docId, dRev, "gRev-v1.2", "u_ann_1"))
             .ok());
     assertTrue(
         facade
             .initPersonalCut(
                 new InputPlatformFacade.InitPersonalCutRequest(
-                    "cRev-abs-a2", workId, "doc_demo_01", "dRev-demo-01", "gRev-v1.2", "u_ann_2"))
+                    otherCRev, workId, docId, dRev, "gRev-v1.2", "u_ann_2"))
             .ok());
 
     int rStart = gold.path("documentReasoningRange").path("start16").asInt();
     for (int localCut : internalCuts(gold.path("unifiedCut"), reasoningText)) {
       int absCut = rStart + localCut;
-      for (String cRev : List.of("cRev-abs-a1", "cRev-abs-a2")) {
+      for (String cRev : List.of(baseCRev, otherCRev)) {
         CutRevisionEditor.CutRevision cur = facade.findCutRevision(cRev).orElseThrow();
         int ordinal = findContainingUnitOrdinal(cur, absCut);
         if (ordinal > 0) {
@@ -331,22 +429,23 @@ class PlatformDemo01BindingCrossDomainTest {
       }
     }
 
-    assertTrue(facade.submitPersonalCut("cRev-abs-a1", FIXED_TIME).ok());
-    assertTrue(facade.submitPersonalCut("cRev-abs-a2", FIXED_TIME).ok());
+    assertTrue(facade.submitPersonalCut(baseCRev, FIXED_TIME).ok());
+    assertTrue(facade.submitPersonalCut(otherCRev, FIXED_TIME).ok());
     assertTrue(
         facade
             .verifyCutConsistency(
-                new InputPlatformFacade.VerifyCutRequest(workId, "rep-abs-1", 2, 0.10))
+                new InputPlatformFacade.VerifyCutRequest(
+                    workId, "rep-" + idPrefix + "-1", 2, 0.10))
             .ok());
     assertTrue(
         facade
             .buildUnifiedCut(
                 new InputPlatformFacade.BuildUnifiedCutRequest(
-                    "cRev-abs-unified",
+                    unifiedCRev,
                     workId,
                     "u_adj_1",
-                    "cRev-abs-a1",
-                    List.of("cRev-abs-a1", "cRev-abs-a2"),
+                    baseCRev,
+                    List.of(baseCRev, otherCRev),
                     List.of("一致遵循：双人切点一致"),
                     InputPlatformFacade.UnifiedCutMode.NORMAL_PASS,
                     null,
@@ -404,11 +503,19 @@ class PlatformDemo01BindingCrossDomainTest {
   }
 
   private String publishDemoTask(String keyPrefix) throws Exception {
+    return publishTask(keyPrefix, "doc_demo_01", "dRev-demo-01");
+  }
+
+  private String publishTask(String keyPrefix, String docId, String dRev) throws Exception {
     String taskBody =
         "{"
             + "\"name\":\"demo-01 跨域绑定回归\","
             + "\"guideRevisionId\":\"gRev-v1.2\","
-            + "\"documents\":[{\"docId\":\"doc_demo_01\",\"dRev\":\"dRev-demo-01\",\"title\":\"demo-01\",\"caseNo\":\"(2026)苏0106民初9001号\"}],"
+            + "\"documents\":[{\"docId\":\""
+            + docId
+            + "\",\"dRev\":\""
+            + dRev
+            + "\",\"title\":\"demo-01\",\"caseNo\":\"(2026)苏0106民初9001号\"}],"
             + "\"diffThreshold\":0.10,"
             + "\"cutToleranceChars\":2,"
             + "\"advanceMode\":\"AUTO\","
