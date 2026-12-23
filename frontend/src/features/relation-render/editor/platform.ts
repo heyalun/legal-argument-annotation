@@ -15,5 +15,12 @@ export const platform: Source = {
     await apiRequest(path(s) + '/relations', {
       method: 'POST', ifMatch: d.etag, autoIdempotency: true, body
     })
+  },
+  async remove(s,d,id) {
+    const reason = locked(s,d)
+    if (reason || !id) throw Error(reason || '缺少关系标识')
+    await apiRequest(path(s) + '/relations/' + encodeURIComponent(id), {
+      method: 'DELETE', ifMatch: d.etag, autoIdempotency: true
+    })
   }
 }

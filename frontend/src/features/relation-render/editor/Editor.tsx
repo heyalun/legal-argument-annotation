@@ -3,6 +3,8 @@ import { useActorId } from '../../../api/useActor'
 import { platform } from './platform'
 import { dependencies, eligible, locked, matches, names, prepare } from './model'
 import type { Draft, Kind, Scope, Source } from './model'
+import { GraphPreview } from './GraphPreview'
+import { advance, type Layout, type Revision } from './workflow'
 import './editor.css'
 
 export function RelationEditor({ scope, fixture }: { scope: Scope; fixture?: Source }) {
@@ -16,6 +18,8 @@ export function RelationEditor({ scope, fixture }: { scope: Scope; fixture?: Sou
 
 function Session({ s, source }: { s: Scope; source: Source }) {
   const [draft, setDraft] = useState<Draft>()
+  const [layout, setLayout] = useState<Layout>()
+  const [empty, setEmpty] = useState(false)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
   const [kind, setKind] = useState<Kind>('S')
@@ -28,6 +32,36 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const points = s.frozen?.workId === s.workId && s.frozen?.pRev === s.activePRev &&
     s.frozen?.status === 'ACTIVE' ? s.frozen.points : []
 
+  function invalidate() {
+    setLayout(undefined)
+    setEmpty(false)
+  }
+
+  async function graph(step: 'refresh' | 'review' | 'submit') {
+    if (!draft || busy || block || (step !== 'refresh' && !layout)) return
+    const request = generation.current
+    setBusy(true)
+    try {
+      const result = await advance(s,draft as Draft & Revision,step,empty)
+      if (generation.current !== request) return
+      if (!result) {
+        await reload('已提交，草稿只读')
+        return
+      }
+      setDraft(result.draft)
+      if (result.layout) setLayout(result.layout)
+      setEmpty(false)
+      setMessage(step === 'review' ? '已记录人工核查' : '请核对图示、方向与关系列表')
+    } catch (err) {
+      if (generation.current !== request) return
+      invalidate()
+      setDraft(undefined)
+      setMessage(String(err) + '。输入已保留，请读取最新草稿并重新核查。')
+    } finally {
+      if (generation.current === request) setBusy(false)
+    }
+  }
+
   function select(next: Kind, values = ['','']) {
     setKind(next)
     setIds(next === 'J' || next === 'I' ? values.filter(Boolean) : values)
@@ -37,6 +71,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
 
   // 每次成功写入后仅以 GET 的完整草稿更新列表和下一次 If-Match。
   async function reload(success = '已读取最新草稿') {
+    invalidate()
     const request = ++generation.current
     setBusy(true)
     try {
@@ -74,15 +109,21 @@ function Session({ s, source }: { s: Scope; source: Source }) {
       if (generation.current === request) await reload(id ? '已删除，可重新录入' : '已保存关系')
     } catch (error) {
       const status = (error as {status?: number}).status
-      if (status !== undefined && status !== 422) setDraft(undefined)
+      if (status !== undefined && status !== 422) {
+        invalidate()
+        setDraft(undefined)
+      }
       setMessage(status === 412 ? '草稿已变更，输入已保留。请读取最新草稿，核对后再保存。' : String(error))
     } finally {
       setBusy(false)
     }
   }
 
+  const version = draft as (Draft & Revision) | undefined
+  const reviewed = !!layout && version && version.graphReviewedRevision === version.graphRevision &&
+    version.graphReviewedBy === s.actor
   return <section className="rr-editor">
-    <header><div><small>{source === platform ? '本人草稿' : '演示夹具 · 仅当前标签页'}　/　{s.activePRev || '未冻结'}</small>
+    <header><div><small>{source === platform ? '本人草稿 · ' + s.actor + ' · ' + s.workId : '演示夹具 · 仅当前标签页'}　/　{s.activePRev || '未冻结'}</small>
       <h2>关系标注</h2></div>
       <button disabled={busy} onClick={() => void reload()}>读取最新草稿</button></header>
     <p role="status">{busy ? '处理中…' : message} {busy ? '' : block}</p>
@@ -131,5 +172,20 @@ function Session({ s, source }: { s: Scope; source: Source }) {
         })}
       </article>
     </div>
+    {source === platform && version && !version.submitted && <article style={{marginTop:18}}>
+      <header><h3>提交前核查　·　图版本 {version.graphRevision}</h3>
+        <button disabled={busy || !!block} onClick={() => void graph('refresh')}>刷新预览</button>
+      </header>
+      {layout ? <>
+        <GraphPreview layout={layout}/>
+        <p>● 支持　○ 反对　⊕ 组合或匹配　/ 同一</p>
+        <button disabled={busy || !!block || !!reviewed} onClick={() => void graph('review')}>
+          {reviewed ? '已核查当前图示' : '我已核查当前图示'}</button>
+        {!version.relations.length && <label><input type="checkbox" checked={empty}
+          disabled={busy || !reviewed} onChange={e => setEmpty(e.target.checked)}/>确认本案无关系</label>}
+        <button className="rr-save" disabled={busy || !!block || !reviewed || (!version.relations.length && !empty)}
+          onClick={() => void graph('submit')}>提交并锁定草稿</button>
+      </> : <p>请刷新预览并核查。修改关系或重新读取后需再次核查。</p>}
+    </article>}
   </section>
 }
