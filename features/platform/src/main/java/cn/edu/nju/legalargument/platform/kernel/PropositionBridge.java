@@ -7,6 +7,7 @@ import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 命题域 ↔ 平台桥接（v1.11 / issue #12）：按绑定事实重建领域工作区、在成功后提交领域状态、
@@ -38,6 +39,20 @@ public final class PropositionBridge {
       String activePRev,
       PropositionWorkspace.Prerequisites prerequisites,
       Clock clock) {
+    return workspace(binding, state, activePRev, prerequisites, binding.personalDrafts, clock);
+  }
+
+  /**
+   * 以指定的个人草稿前置状态构造命题域工作区：个人标注写入与统一裁定稿隔离时只向领域暴露
+   * 当前个人草稿视图，历史提交快照仍完整保留。
+   */
+  public static PropositionWorkspace workspace(
+      PropositionBinding binding,
+      String state,
+      String activePRev,
+      PropositionWorkspace.Prerequisites prerequisites,
+      Map<String, PropositionWorkspace.PersonalDraft> personalDrafts,
+      Clock clock) {
     PropositionWorkspace.Document document =
         new PropositionWorkspace.Document(
             binding.workId,
@@ -58,7 +73,7 @@ public final class PropositionBridge {
         binding.decisionDraft,
         binding.versions,
         binding.receipts,
-        binding.personalDrafts,
+        personalDrafts,
         binding.submissions,
         clock);
   }

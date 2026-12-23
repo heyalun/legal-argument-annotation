@@ -39,8 +39,8 @@ const FLOW_STEPS: {
     title: '命题标注与冻结',
     owner: '命题域（丙）',
     to: '/platform/tasks',
-    description: '工作项内可只读查看个人命题草稿与活跃冻结命题集；命题写入与提交待平台正式绑定上下文接线。',
-    status: 'partial',
+    description: '工作项内命题标注员开通、编辑并提交个人草稿，裁定者保存统一裁定草稿与理由；冻结后命题集只读。',
+    status: 'ready',
   },
   {
     step: '04',

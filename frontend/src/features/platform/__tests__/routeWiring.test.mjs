@@ -81,7 +81,7 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.equal(sectionStatus.input, '已接入真实页面')
     assert.equal(sectionStatus.compare, '已接入真实页面')
     assert.equal(sectionStatus.export, '已接入真实页面')
-    assert.equal(sectionStatus.proposition, '部分接入（只读查看）')
+    assert.equal(sectionStatus.proposition, '已接入真实页面')
     assert.equal(sectionStatus.relation, '部分接入（关系标注员）')
     assert.equal(sectionStatus.graph, '已接入真实页面')
   } finally {
@@ -90,7 +90,7 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
   }
 })
 
-test('关系标注轮旧草稿提交入口改为引导至关系标注页，关系裁定轮不引导，命题轮保持原表单', async () => {
+test('关系与命题标注轮旧草稿提交入口改为引导至各自标注页，裁定轮不提供原表单', async () => {
   const prevWindow = installWindow('#/platform/works/w_demo_01/relation')
   const server = await createServer({
     server: { middlewareMode: true },
@@ -132,9 +132,20 @@ test('关系标注轮旧草稿提交入口改为引导至关系标注页，关�
     assert.ok(adjudicateHtml.includes('确认关系定稿'))
 
     const propositionHtml = render('PENDING_ELEMENT_ANNOTATION')
-    assert.ok(propositionHtml.includes('个人草稿 ID draftId'))
-    assert.ok(propositionHtml.includes('提交草稿'))
+    assert.ok(propositionHtml.includes('前往命题标注页'))
+    assert.ok(propositionHtml.includes('#/platform/works/w_demo_01/proposition'))
+    assert.ok(propositionHtml.includes('人工确认推进'))
+    assert.equal(propositionHtml.includes('个人草稿 ID draftId'), false)
+    assert.equal(propositionHtml.includes('提交草稿'), false)
     assert.equal(propositionHtml.includes('前往关系标注页'), false)
+
+    const propositionAdjudicationHtml = render('PENDING_PROPOSITION_ADJUDICATION')
+    assert.ok(propositionAdjudicationHtml.includes('前往命题标注页'))
+    assert.ok(propositionAdjudicationHtml.includes('#/platform/works/w_demo_01/proposition'))
+    assert.ok(propositionAdjudicationHtml.includes('不提供个人草稿提交入口'))
+    assert.ok(propositionAdjudicationHtml.includes('人工确认推进'))
+    assert.equal(propositionAdjudicationHtml.includes('个人草稿 ID draftId'), false)
+    assert.equal(propositionAdjudicationHtml.includes('提交草稿'), false)
   } finally {
     await server.close()
     restoreWindow(prevWindow)

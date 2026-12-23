@@ -264,6 +264,9 @@ export function WorkflowActions({
   const relationSubmitRedirect = state === 'PENDING_RELATION_ANNOTATION'
   const relationAdjudication = state === 'PENDING_RELATION_ADJUDICATION'
   const relationPagePath = `/platform/works/${encodeURIComponent(workId)}/relation`
+  const propositionSubmitRedirect = state === 'PENDING_ELEMENT_ANNOTATION'
+  const propositionAdjudication = state === 'PENDING_PROPOSITION_ADJUDICATION'
+  const propositionPagePath = `/platform/works/${encodeURIComponent(workId)}/proposition`
 
   return (
     <section className="panel">
@@ -382,6 +385,52 @@ export function WorkflowActions({
                 关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请前往“关系裁定与定稿”页面完成关系比对、逐条认定与疑难承接，并使用下方定稿与回退命令。
               </p>
               <div className="form-actions field-wide">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={disabled}
+                  onClick={confirmAdvance}
+                >
+                  人工确认推进（T05 / T07）
+                </button>
+                <span className="hint">
+                  推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
+                </span>
+              </div>
+            </>
+          ) : propositionSubmitRedirect ? (
+            <>
+              <p className="hint">
+                命题标注阶段草稿保存与提交已统一收口到命题标注页：命题标注员请在页内开通本人正式草稿、编辑要素并确认提交；
+                旧表单不再提供绕开正式草稿上下文与引文哈希复验的提交路径。
+              </p>
+              <div className="form-actions field-wide">
+                <Link to={propositionPagePath} className="btn btn-primary">
+                  前往命题标注页
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={disabled}
+                  onClick={confirmAdvance}
+                >
+                  人工确认推进（T05 / T07）
+                </button>
+                <span className="hint">
+                  推进要求当前轮次人员齐备且全部有效标注员已提交；MANUAL 模式才需要确认。
+                </span>
+              </div>
+            </>
+          ) : propositionAdjudication ? (
+            <>
+              <p className="hint">
+                命题裁定阶段不提供个人草稿提交入口；命题裁定者请前往“命题标注”页面保存统一裁定草稿与裁定依据，
+                并使用下方冻结命令完成 T06。
+              </p>
+              <div className="form-actions field-wide">
+                <Link to={propositionPagePath} className="btn btn-primary">
+                  前往命题标注页
+                </Link>
                 <button
                   type="button"
                   className="btn btn-secondary"
