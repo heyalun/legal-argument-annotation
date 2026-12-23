@@ -1,0 +1,25 @@
+.study { color:#18324a; font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif }
+.study > nav,.study-step { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; align-items:center }
+.study > nav { padding:14px 0; background:#eef5f4 }
+.study button { cursor:pointer }
+.study > nav button,.study article button,.study-results > button,.study-step button,.study-list button {
+  background:white; color:#11675e; border:1px solid #adcac5; border-radius:8px;
+  padding:8px clamp(6px,1vw,18px); font:inherit; font-size:14px
+}
+.study > nav [aria-pressed=true],.study article button:hover,.study-list button:hover {
+  background:#11675e; color:white
+}
+.study button:disabled { opacity:.5; cursor:default }
+.study-results,.study > p { max-width:1140px; margin:auto; padding:20px 16px }
+.study-step { justify-content:space-between; background:#eef5f4; padding:10px; border-radius:10px }
+.study-results > p { font-size:14px; color:#485e72 }
+.study-results > p { text-wrap:balance }
+.study-results .f9ex { padding:0 }
+.study-list { display:grid; gap:12px; max-width:800px }
+.study-list button { text-align:left; font-size:16px; padding:16px }
+.study-list strong { display:block; font-size:14px; margin-bottom:6px }
+@media(max-width:500px) {
+  .study > nav { gap:4px }
+  .study-step { font-size:14px; gap:3px }
+  .study-results h2 { font-size:19px }
+}
