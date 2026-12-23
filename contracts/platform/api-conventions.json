@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.23",
+  "contractVersion": "v1.24",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -336,13 +336,25 @@
       "note": "删除关系草稿中的误录关系（v1.22，issue #66 / UC06 分支 3b / N-08）：仅草稿所有者本人；须 `If-Match`（草稿 ETag）+ `Idempotency-Key`；判定顺序 认证 401 → 可见性/草稿归属 404 `NOT_VISIBLE` → 幂等 → 写权限 403 → 归档/关系轮门禁 409 → 仅 RELATION 草稿（否则 422 `INVALID_OPERAND`）→ 已提交只读 409 `STAGE_CLOSED` → If-Match 428/412 → `basePRev` 不符 409 `BASE_CHANGED`、旧 pRev 草稿 409 `BASE_CHANGED` → 目标关系不存在 404 `NOT_VISIBLE` → 依赖检查：若存在其他关系直接或传递引用目标关系（N-08），422 `VALIDATION_FAILED` 并零写入，details 逐项列出被依赖关系（field=relations[seq]、objectId=被依赖 relationId、直接/传递说明与引用路径 `R-01 -> R-02 -> R-03`、expected=目标 ID）；无依赖则删除并从 1 起重新编号剩余关系 seq，`graphRevision+1`、`graphDirty=true`、清空图示核查、草稿 revision+1；响应草稿视图 + `deletedRelationId`、`remainingRelations`、`draftRevision`；写 `DELETE_RELATION` 审计；重放按幂等回执。 v1.22（PR #68 复核整改）：删除成功同时清空 graphRefreshedRevision（置 null），须重新刷新预览并核查。"
     },
     {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/works/{w}/adjudication-records/{round}",
+      "note": "读取当前裁定者本人本轮的逐条认定记录（v1.24，issue #75 甲侧补齐项 2 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：命题轮（round=PROPOSITION）与关系轮（round=RELATION）共用，round 大小写不敏感归一化为 PROPOSITION/RELATION，其他值 422 `INVALID_OPERAND`；只读派生，不要求 Idempotency-Key / If-Match，不写任何状态、修订号、审计、回执或持久化；判定顺序 认证 401 `UNAUTHENTICATED` → 可见性 404 `NOT_VISIBLE` → round 归一化 422 `INVALID_OPERAND` → 写权限 403 `SCOPE_DENIED`（命题轮复用 `ADJUDICATE_PROPOSITION`，关系轮复用 `ADJUDICATE_RELATION`）→ 200。返回当前主体本人的 `{recordId,workId,round,adjudicatorId,exists,revision,etag,reportId,submissionSetDigest,items,difficultIssues,itemCount,difficultIssueCount,openDifficultIssueCount,savedAt}`；从未保存时 `exists=false`、`revision=0`、`etag=\\\"0\\\"`、`reportId/submissionSetDigest/savedAt=null`、数组均为空。命题集冻结或关系集定稿后记录只读但历史记录仍可回读（ADJ-07），不因门禁关闭读取。"
+    },
+    {
+      "domain": "annotation",
+      "method": "PUT",
+      "path": "/works/{w}/adjudication-records/{round}",
+      "note": "自动保存整份逐条认定记录（v1.24，issue #75 甲侧补齐项 2 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：仅当前有效裁定者本人可写，命题轮与关系轮共用、按 `工作项 + 轮次 + 裁定者` 各存一份；须 `If-Match`（首次保存用 `\\\"0\\\"`，之后用回读 ETag）+ `Idempotency-Key`；判定顺序 认证 401 `UNAUTHENTICATED` → 可见性 404 `NOT_VISIBLE` → round 归一化 422 `INVALID_OPERAND` → 幂等重放（同键同摘要返回原回执，同键异摘要 409 `KEY_REUSED`）→ 写权限 403 `SCOPE_DENIED`（复用 `ADJUDICATE_PROPOSITION` / `ADJUDICATE_RELATION`）→ 归档只读 409 `STAGE_CLOSED` → 轮次门禁 409 `STAGE_CLOSED`（命题轮须处于 `PENDING_PROPOSITION_ADJUDICATION`；关系轮须处于 `PENDING_RELATION_ADJUDICATION` 且复用命题绑定/ACTIVE 冻结快照守卫，绑定或冻结基准失配 409 `BASE_CHANGED`）→ If-Match 428 `PRECONDITION_REQUIRED` / 412 `REV_CONFLICT` → 载荷 422（坏 JSON/非对象 422 `INVALID_OPERAND`；`reportId` 缺失 422 `INVALID_OPERAND`；引用的正式比对报告不存在、不属于本工作项或非本轮 422 `VALIDATION_FAILED`；引用的报告已非当前有效报告 409 `BASE_CHANGED`）→ 语义校验 422 `VALIDATION_FAILED`（全部拒绝零副作用）。请求体 `{reportId,items:[...],difficultIssues:[...]}`：`items` 逐条差异认定，含 `recordId`（可选，仅可沿用已有记录 ID，不得重复）、差异定位目标（`targetKind` 命题轮固定 `ELEMENT`、关系轮固定 `RELATION`；`differenceCode` 命题轮限 `LABEL_MISMATCH/BOUNDARY_MISMATCH/ORDER_OR_OWNERSHIP_MISMATCH/UNMATCHED_ELEMENT`，关系轮限 `RELATION_TYPE_MISMATCH/DIRECTION_OR_TARGET_MISMATCH/RELATION_MISSING_OR_EXTRA`；命题轮 `elementId` 必填，关系轮 `relationId` 与规范化 `signature{type,operands}` 至少给一个且须与报告内该关系规范化签名一致）、可选 `versionUserIds`（非空子集，限定参与版本）、`method`（`ADOPT_ANNOTATOR` 认可标注员 / `REDRAW` 自行重标）、`sourceSubmissionId`（`ADOPT_ANNOTATOR` 必填且须匹配当前报告对应版本的真实 `submissionId`、来源版本须含目标且来源用户不得为当前裁定者本人；`REDRAW` 禁止携带）、`guideClauses`（非空非空白字符串数组）与 `reason`（非空白）。`difficultIssues` 单列疑难问题：`issueId` 可选沿用、`title/description` 必填、同目标字段、`status` 为 `OPEN|RESOLVED`，`RESOLVED` 须 `resolution` 与 `guideClauses` 非空且不得为 `OPEN` 填 `resolution`。ADJ-04 回避：若当前裁定者曾作为标注员提交过包含该目标的版本，以及本人提交涉及的争议项/疑难，拒绝 422 `VALIDATION_FAILED`（details 含回避说明）。ADJ-03：整份保存可重复自动保存、沿用既有 item/issue ID 与创建时间，重新比对后已保存认定不丢失（但引用过期报告时须改用最新报告）。FZ-08：未决（`OPEN`）疑难不计入已决，响应回显 `openDifficultIssueCount`。成功分配稳定 ID（`adr_`/`adj_`/`adjq_`）、记录 `revision+1` 与 ETag、写 `SAVE_ADJUDICATION_RECORD`（`OTHER`）审计（before/after 摘要）、生成幂等回执；响应为完整记录视图，不修改工作项、草稿或比对报告。"
+    },
+    {
       "domain": "teaching",
       "method": "*",
       "path": "/…",
       "note": "教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",

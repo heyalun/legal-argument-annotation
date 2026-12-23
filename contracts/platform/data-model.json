@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.23",
+  "contractVersion": "v1.24",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-23",
@@ -156,7 +156,7 @@
       "name": "Submission / Decision / FinalSnapshot",
       "key": "submissionId / decisionId / finalId",
       "ownerDomain": "proposition（裁定与 pRev）/ relation-render（rRev 与 FinalSnapshot）",
-      "fieldsSummary": "提交引用本人轮次和个人快照；裁定保存差异、依据、处理人与源提交；finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链；v1.17：T08 成功前以 RelationFinalizeCheck 校验权威关系集（FR-F7-08），通过后同事务写 rRev 与 FINALIZE 强制审计（含权威关系条数与零关系人工确认），零关系定稿须显式 confirm=true",
+      "fieldsSummary": "提交引用本人轮次和个人快照；裁定保存差异、依据、处理人与源提交；finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链；v1.17：T08 成功前以 RelationFinalizeCheck 校验权威关系集（FR-F7-08），通过后同事务写 rRev 与 FINALIZE 强制审计（含权威关系条数与零关系人工确认），零关系定稿须显式 confirm=true；v1.24：草稿提交成功后持久化真实 submissionId（Draft.submissionId，响应与正式比对报告 versions[].submissionId 回显同一 ID），用于裁定认定记录 ADJ-02 引用来源提交，不改变既有提交 ID 生成与幂等语义",
       "sources": [
         "设计表 6-2"
       ]
@@ -185,10 +185,29 @@
       ]
     },
     {
+      "name": "AdjudicationRecord / AdjudicationItem / DifficultIssue",
+      "key": "recordId / (recordId, itemId) / (recordId, issueId)",
+      "ownerDomain": "platform（按工作项+轮次+裁定者存储与口径）/ proposition（命题轮差异语义）/ relation-render（关系轮差异语义）",
+      "fieldsSummary": "v1.24（issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）：命题轮与关系轮共用的逐条认定记录，按「workId + round（PROPOSITION|RELATION）+ adjudicatorId」各存一份可自动保存的整份记录（recordId 稳定、revision 递增、ETag）；固定引用的正式比对报告 reportId 与其 submissionSetDigest；items[] 为逐条差异认定（itemId，目标 targetKind=ELEMENT|RELATION、differenceCode、elementId 或 relationId 与规范化 signature{type,operands}、可选 versionUserIds；method=ADOPT_ANNOTATOR|REDRAW；ADOPT 时 sourceSubmissionId 必须为报告对应版本的真实 submissionId 且 sourceUserId 非当前裁定者；guideClauses 非空、reason 非空；adjudicatorId、decidedAt）；difficultIssues[] 单列疑难问题（issueId、title、description、同目标字段、status=OPEN|RESOLVED、resolution、guideClauses、adjudicatorId、createdAt、updatedAt）；冻结/定稿后记录只读保留并可回读（ADJ-07），未决疑难不计入已决（FZ-08）。",
+      "sources": [
+        "FR-F5-05",
+        "FR-F5-06",
+        "FR-F5-12",
+        "FR-F5-13",
+        "FR-F7-07",
+        "FR-F7-13",
+        "ADJ-01",
+        "ADJ-02",
+        "ADJ-03",
+        "ADJ-04",
+        "ADJ-07"
+      ]
+    },
+    {
       "name": "CompareReport / CompareReport.current",
       "key": "reportId",
       "ownerDomain": "platform（校验、保存与回读）/ proposition（命题比对算法与差异常量）/ relation-render（关系签名、归一化与结构校验）",
-      "fieldsSummary": "v1.19（FR-F5-12、FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：命题轮或关系轮正式多方（2~5 份）比对成功后写入的不可变报告，固定 workId/taskId/docId/dRev/gRev/cRev/pRev、round（PROPOSITION|RELATION）、algorithmVersion（proposition-compare-v1|relation-compare-v1）、parameters（命题轮 alignmentScoreThreshold/boundaryToleranceChars/unmatchedAlertRate；关系轮为空对象）、各版本快照与两两比对结果（关系轮另含 presence 与 alignment 对齐证据：basis=SNAPSHOT_ELEMENT_ID、pRev、冻结快照 elementId/displayNo/typeCode 映射）、submissionSetDigest（当前有效标注员按 userId 字典序的 draftId@revision 集合摘要）、createdAt、createdBy；只追加不可改删，回读时由服务端按当前状态/版本与提交集合计算 current（新提交使旧报告成为历史 current=false）",
+      "fieldsSummary": "v1.19（FR-F5-12、FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：命题轮或关系轮正式多方（2~5 份）比对成功后写入的不可变报告，固定 workId/taskId/docId/dRev/gRev/cRev/pRev、round（PROPOSITION|RELATION）、algorithmVersion（proposition-compare-v1|relation-compare-v1）、parameters（命题轮 alignmentScoreThreshold/boundaryToleranceChars/unmatchedAlertRate；关系轮为空对象）、各版本快照与两两比对结果（关系轮另含 presence 与 alignment 对齐证据：basis=SNAPSHOT_ELEMENT_ID、pRev、冻结快照 elementId/displayNo/typeCode 映射）、submissionSetDigest（当前有效标注员按 userId 字典序的 draftId@revision 集合摘要）、createdAt、createdBy；只追加不可改删，回读时由服务端按当前状态/版本与提交集合计算 current（新提交使旧报告成为历史 current=false）；v1.24：versions[] 追加可选 submissionId（对应草稿提交时持久化的真实提交 ID），供逐条认定记录引用来源提交，不改既有字段语义",
       "sources": [
         "设计 §7.2.1",
         "设计 §7.5.1",
@@ -384,6 +403,11 @@
       "id": "INV-24",
       "ownerDomain": "platform",
       "text": "（v1.23，issue #75 / 丙命题写入联调）同版理由绑定上下文只读派生：GET /works/{w}/reasoning-context 仅返回当前激活绑定（PropositionBinding）的 cRev、同版裁判理由局部原文（REASONING_LOCAL，UTF-16 半开区间）、统一切割单元（按原文顺序，unitId=cu_1…）、启用标签码（去重字典序）与所属任务归档状态，以及当前主体角色矩阵 ∩ 有效分配的四项权限标记（annotateProposition/adjudicateProposition/annotateRelation/adjudicateRelation，兼任不扩权，不含归档与状态门禁）；绑定缺失 409 STAGE_CLOSED、绑定与工作项 taskId/docId/dRev/gRev 失配 409 BASE_CHANGED；work.activePRev 非空时复用统一守卫 PropositionSnapshotGuard.requireActiveFrozen（缺 ACTIVE 冻结快照、快照失配或绑定 cRev 与冻结快照 cRev 不一致 409 BASE_CHANGED；未冻结的命题阶段仅校验绑定）；cutUnits 只读投影按 (start16,end16) 升序排列后再生成 unitId（cu_1…）；不写工作项、草稿、绑定、审计或回执，拒绝零副作用。"
+    },
+    {
+      "id": "INV-25",
+      "ownerDomain": "platform",
+      "text": "（v1.24，issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）逐条认定记录：命题轮与关系轮共用 GET/PUT /works/{w}/adjudication-records/{round}，按「workId + round + adjudicatorId」各存一份可自动保存的整份记录（沿用既有 item/issue 稳定 ID、revision+1、ETag），不修改工作项、草稿或正式比对报告；仅当前有效裁定者本人可读写（复用 ADJUDICATE_PROPOSITION / ADJUDICATE_RELATION，兼任不扩权），只读 GET 零副作用不写审计，写 PUT 须 Idempotency-Key 与 If-Match（首次基准 \"0\"）并写审计与回执；所引用 reportId 必须属于本工作项本轮且为当前有效正式比对报告（报告过期 409 BASE_CHANGED），过期引用零副作用；每条差异须记录方式（ADOPT_ANNOTATOR|REDRAW）、来源提交（以报告 versions[].submissionId 校验；ADOPT 来源用户不得为当前裁定者本人）、指南条款与理由，疑难单列；当前裁定者曾提交的版本涉及的争议项/疑难须回避（ADJ-04），拒绝 422 且零副作用；未决（OPEN）疑难不计入已决（FZ-08）；冻结/定稿后写命令 409 STAGE_CLOSED，历史记录只读回读（ADJ-07）。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"

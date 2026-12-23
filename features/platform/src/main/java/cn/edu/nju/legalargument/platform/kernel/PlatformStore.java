@@ -38,6 +38,10 @@ public class PlatformStore {
   private final Map<String, CompareReport> compareReports = new ConcurrentHashMap<>();
   /** 比对报告保存原子区锁：同键幂等判断与报告/审计/回执写入须在同一临界区内完成。 */
   private final Object compareReportLock = new Object();
+  /** 裁定认定记录（v1.24）：workId|round|adjudicatorId → 当前认定记录（每次保存整份替换为不可变新记录）。 */
+  private final Map<String, AdjudicationRecord> adjudicationRecords = new ConcurrentHashMap<>();
+  /** 认定记录保存原子区锁：同键幂等判断与记录/审计/回执写入须在同一临界区内完成。 */
+  private final Object adjudicationRecordLock = new Object();
   private final List<AuditEvent> auditEvents = new CopyOnWriteArrayList<>();
   private final List<TransitionRecord> transitions = new CopyOnWriteArrayList<>();
   /** 站内通知（v1.15 / FR-F16-05）：只追加。 */
@@ -56,6 +60,7 @@ public class PlatformStore {
     exportJobs.clear();
     finalSnapshots.clear();
     compareReports.clear();
+    adjudicationRecords.clear();
     auditEvents.clear();
     transitions.clear();
     notifications.clear();
@@ -189,6 +194,26 @@ public class PlatformStore {
         .toList();
   }
 
+  public Object adjudicationRecordLock() {
+    return adjudicationRecordLock;
+  }
+
+  public void putAdjudicationRecord(AdjudicationRecord record) {
+    adjudicationRecords.put(
+        adjudicationRecordKey(record.workId, record.round, record.adjudicatorId), record);
+  }
+
+  public AdjudicationRecord adjudicationRecord(String workId, String round, String adjudicatorId) {
+    if (workId == null || round == null || adjudicatorId == null) {
+      return null;
+    }
+    return adjudicationRecords.get(adjudicationRecordKey(workId, round, adjudicatorId));
+  }
+
+  private static String adjudicationRecordKey(String workId, String round, String adjudicatorId) {
+    return workId + "|" + round + "|" + adjudicatorId;
+  }
+
   public void appendAudit(AuditEvent event) {
     auditEvents.add(event);
   }
@@ -312,6 +337,8 @@ public class PlatformStore {
                     + "|"
                     + d.submitted
                     + "|"
+                    + (d.submissionId == null ? "" : d.submissionId)
+                    + "|"
                     + (d.content == null ? "" : d.content)
                     + "|"
                     + d.boundPRev
@@ -395,6 +422,8 @@ public class PlatformStore {
     finalSnapshots.forEach((id, s) -> finalSig.put(id, s.signature()));
     Map<String, String> reportSig = new TreeMap<>();
     compareReports.forEach((id, r) -> reportSig.put(id, r.signature()));
+    Map<String, String> adjudicationRecordSig = new TreeMap<>();
+    adjudicationRecords.forEach((id, r) -> adjudicationRecordSig.put(id, r.signature()));
     return new Snapshot(
         workSig,
         draftSig,
@@ -406,7 +435,8 @@ public class PlatformStore {
         bindingSig,
         notificationSig,
         finalSig,
-        reportSig);
+        reportSig,
+        adjudicationRecordSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -429,5 +459,6 @@ public class PlatformStore {
       Map<String, String> propositionBindings,
       List<String> notifications,
       Map<String, String> finalSnapshots,
-      Map<String, String> compareReports) {}
+      Map<String, String> compareReports,
+      Map<String, String> adjudicationRecords) {}
 }
