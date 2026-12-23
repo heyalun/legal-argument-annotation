@@ -68,3 +68,43 @@ test('真实客户端 + 模拟 HTTP，最新草稿 ETag、幂等键、412 与切
   assert.equal(calls[3].headers['If-Match'],d.etag)
   assert.ok(calls[3].headers['Idempotency-Key'])
 })
+
+import {depths, depthWarning, choices} from './model.ts'
+test('逐层构造、共享引用、同一历史与五层边界',()=>{
+  const relations=[]
+  const draft={...d,relations}
+  function add(kind,...ids) {
+    const body=prepare(s,draft,kind,ids,'','')
+    const relationId='R'+(relations.length+1)
+    relations.push({...body,relationId,seq:relations.length+1,expression:'不可作为 ID'})
+    return {kind:'RELATION',id:relationId}
+  }
+  const j=add('J','1','0')
+  const m=add('M',j,'2')
+  const m2=add('M','3','4')
+  const pair=add('J',m2,m)
+  assert.deepEqual(relations.at(-1).operands.map(o=>o.id),[m.id,m2.id])
+  const mix=add('J',m,'3')
+  assert.equal(relations.at(-1).operands[0].id,'3')
+  const support=add('S',mix,'1')
+  add('S',m,'0')
+  const a=add('A','3',support)
+  const levels=depths([...relations].reverse())
+  assert.equal(levels.get(a.id),5)
+  assert.equal(depthWarning(5),'')
+  assert.throws(()=>add('M',pair,'2'))
+  assert.throws(()=>add('A',support,'1'))
+  assert.throws(()=>add('S','1',m))
+  assert.throws(()=>add('I',m,'1'))
+  assert.throws(()=>add('M',j,'1'))
+  add('I','0','1')
+  assert.throws(()=>add('S','0','1'))
+  assert.ok(choices(points,relations,'M',false).some(o=>o.id===j.id))
+  assert.equal(depths(relations).get(a.id),5)
+  // 超模板的合成节点只走算法。
+  const synthetic={relationId:'extra',operands:[m,a]}
+  assert.equal(depths([...relations,synthetic]).get('extra'),6)
+  assert.match(depthWarning(6),/建议拆分/)
+  assert.throws(()=>depths([synthetic]))
+  assert.throws(()=>depths([{relationId:j.id,operands:[j]}]))
+})

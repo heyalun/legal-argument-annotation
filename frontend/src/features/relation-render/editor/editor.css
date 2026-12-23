@@ -10,7 +10,7 @@
 .rr-editor h3 { margin-bottom:16px }
 .rr-editor small,.rr-editor label { color:#496078; font-size:14px }
 .rr-editor [role=status] { color:#085f56 }
-.rr-cols { display:grid; gap:18px; grid-template-columns:1fr 1fr }
+.rr-cols { display:grid; align-items:start; gap:18px; grid-template-columns:1fr 1fr }
 .rr-editor article { background:white; padding:clamp(14px,2vw,24px); border:1px solid #dbe4ec; border-radius:14px; min-width:0 }
 .rr-editor fieldset { margin:0; border:none; padding:0; min-width:0 }
 .rr-editor button,.rr-editor select,.rr-editor input:not([type=checkbox]) {
@@ -31,3 +31,15 @@
 .rr-row button { float:right; color:#983833 }
 .rr-row p { margin:6px 0 0; font-size:14px }
 @media(max-width:850px){ .rr-cols { grid-template-columns:100% } }
+
+.rr-template { margin:12px 0; background:#edf6f5; padding:10px 12px; color:#125c55; border-radius:8px }
+.rr-template small { display:block; margin-top:4px }
+.rr-tree { margin-top:6px; font-size:14px }
+.rr-tree summary { cursor:pointer; color:#07685d; margin-bottom:6px }
+.rr-tree ul { list-style:none; margin:0 0 0 6px; padding-left:12px; border-left:1px solid #93bdb9 }
+.rr-tree li { position:relative; padding-top:5px }
+.rr-tree li::before { content:''; position:absolute; left:-12px; top:16px; width:9px; border-top:1px solid #93bdb9 }
+.rr-tree b { color:#125c55 }
+.rr-row:focus { background:#fff4dc; outline:2px solid #8a3f00 }
+.rr-editor .rr-template button { color:#8a3f00; text-align:left; text-decoration:underline; border:0; padding:4px; background:transparent }
+@media(max-width:420px){ .rr-editor nav button { font-size:13px } }
