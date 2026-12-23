@@ -7,7 +7,7 @@ import { loadWorkView, type DraftSummary, type WorkView } from './workView'
 import { PropositionEditor } from './PropositionEditor'
 import { AdjudicationRecordsPanel } from './AdjudicationRecordsPanel'
 import { PropositionWritePanel } from './PropositionWritePanel'
-import { editOperation } from './writeFlow'
+import { availableEditOperations, type PropositionOperation } from './writeFlow'
 
 export function WorkPropositionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
@@ -23,6 +23,8 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
   const [detailBusy, setDetailBusy] = useState(false)
   const [generation, setGeneration] = useState(0)
   const [editorDirty, setEditorDirty] = useState(false)
+  const [editorBusy, setEditorBusy] = useState(false)
+  const [selectedOperation, setSelectedOperation] = useState<PropositionOperation | null>(null)
   const [writeNotice, setWriteNotice] = useState('')
   useEffect(() => {
     let active = true
@@ -49,14 +51,16 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
       if (getActorId() === actorId) setDetailBusy(false)
     }
   }
-  const operation = view?.source && !view.frozen ? editOperation(view.source) : null
+  const operations = view?.source && !view.frozen ? availableEditOperations(view.source) : []
+  const operation = selectedOperation && operations.includes(selectedOperation)
+    ? selectedOperation : operations[0] ?? null
   function reload() {
     setView(null); setDetail(null); setGeneration(value => value + 1)
   }
   return <div className="page" data-proposition-page="work" data-work-id={workId}>
     <PageHeader title="命题标注" subtitle={<Link className="text-link"
       to={'/platform/works/' + encodeURIComponent(workId)}>← 返回工作项概览</Link>}
-      actions={<button type="button" className="btn btn-secondary" disabled={detailBusy}
+      actions={<button type="button" className="btn btn-secondary" disabled={detailBusy || editorBusy}
         onClick={() => { if (!editorDirty || window.confirm('有未保存的命题草稿，确认丢弃本地修改并刷新？')) reload() }}>刷新</button>} />
     {writeNotice && <p className="notice notice-ok" role="status">{writeNotice}</p>}
     {!actorId && <p className="notice">请先选择登录主体。</p>}
@@ -95,9 +99,10 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
           <p className="muted">启用标签：{view.source.enabledLabelCodes.join('、')}</p>
         </section>}
         <section className="panel">
-        <h2>个人命题草稿</h2>
-        {view.drafts.length === 0 && <p className="muted">暂无个人命题草稿。</p>}
+        <h2>本人命题草稿</h2>
+        {view.drafts.length === 0 && <p className="muted">暂无命题草稿。</p>}
         {view.drafts.map((draft) => <p key={draft.draftId}>{draft.draftId} · 修订 {draft.revision}
+          {' · '}{draft.operation === 'ADJUDICATE_PROPOSITION' ? '统一裁定' : '个人标注'}
           {' · '}{draft.submitted ? '已提交，只读' : '未提交'}{' '}
           <button className="btn btn-secondary" type="button" disabled={detailBusy}
             onClick={() => void readDraft(draft)}>查看</button>
@@ -107,8 +112,19 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         {detail && <JsonDetails label={'草稿 ' + detail.draft.draftId + ' 已保存内容'} value={detail.content} />}
         </section>
       </>}
-      {view.source && operation && <PropositionWritePanel source={view.source} actorId={actorId}
-        operation={operation} onDirtyChange={setEditorDirty}
+      {operations.length > 1 && <section className="panel">
+        <label>命题草稿用途 <select value={operation ?? ''} disabled={editorBusy}
+          onChange={event => {
+            if (!editorDirty || window.confirm('有未保存的命题草稿，确认丢弃本地修改并切换用途？')) {
+              setSelectedOperation(event.target.value as PropositionOperation)
+            }
+          }}>
+          <option value="ADJUDICATE_PROPOSITION">统一裁定</option>
+          <option value="ANNOTATE_PROPOSITION">个人标注 / 补交</option>
+        </select></label>
+      </section>}
+      {view.source && operation && <PropositionWritePanel key={operation} source={view.source} actorId={actorId}
+        operation={operation} onDirtyChange={setEditorDirty} onBusyChange={setEditorBusy}
         onSubmitted={message => { setWriteNotice(message); reload() }} />}
       {view.source?.permissions.adjudicateProposition && (view.frozen || view.work.state === 'PENDING_PROPOSITION_ADJUDICATION') &&
         <AdjudicationRecordsPanel source={view.source} actorId={actorId} />}

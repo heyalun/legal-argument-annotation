@@ -7,11 +7,21 @@ export type DraftDetail = DraftSummary & { content: string }
 export type DraftContent = { elements: Element[]; reason: string; guideClauses: string[] }
 type Guard = () => boolean
 
+export function availableEditOperations(source: ReasoningContext): PropositionOperation[] {
+  if (source.archived) return []
+  const operations: PropositionOperation[] = []
+  if (source.state === 'PENDING_PROPOSITION_ADJUDICATION' && source.permissions.adjudicateProposition) {
+    operations.push('ADJUDICATE_PROPOSITION')
+  }
+  if ((source.state === 'PENDING_ELEMENT_ANNOTATION' || source.state === 'PENDING_PROPOSITION_ADJUDICATION')
+    && source.permissions.annotateProposition) {
+    operations.push('ANNOTATE_PROPOSITION')
+  }
+  return operations
+}
+
 export function editOperation(source: ReasoningContext): PropositionOperation | null {
-  if (source.archived) return null
-  if (source.state === 'PENDING_ELEMENT_ANNOTATION' && source.permissions.annotateProposition) return 'ANNOTATE_PROPOSITION'
-  if (source.state === 'PENDING_PROPOSITION_ADJUDICATION' && source.permissions.adjudicateProposition) return 'ADJUDICATE_PROPOSITION'
-  return null
+  return availableEditOperations(source)[0] ?? null
 }
 
 function current(actor: string, guard: Guard) {
@@ -24,11 +34,11 @@ function root(source: ReasoningContext) {
 
 async function assertCurrentContext(source: ReasoningContext, actor: string, operation: PropositionOperation, guard: Guard) {
   current(actor, guard)
-  if (editOperation(source) !== operation) throw new Error('当前阶段没有对应命题写权限')
+  if (!availableEditOperations(source).includes(operation)) throw new Error('当前阶段没有对应命题写权限')
   const latest = await apiRequest<ReasoningContext>(root(source) + '/reasoning-context')
   current(actor, guard)
   validateContext(source, latest)
-  if (editOperation(latest) !== operation || latest.cRev !== source.cRev
+  if (!availableEditOperations(latest).includes(operation) || latest.cRev !== source.cRev
     || latest.reasoningText !== source.reasoningText
     || JSON.stringify(latest.cutUnits) !== JSON.stringify(source.cutUnits)
     || JSON.stringify([...latest.enabledLabelCodes].sort()) !== JSON.stringify([...source.enabledLabelCodes].sort())) {

@@ -27,7 +27,7 @@ test('真实命题草稿接口：显式用途、归属与草稿 ETag、哈希、
     assert.equal(flow.editOperation({ ...source, archived: true }), null)
     assert.equal(flow.editOperation({ ...source, state: 'PENDING_RELATION_ANNOTATION' }), null)
     const markup = renderToStaticMarkup(createElement(PropositionWritePanel, {
-      source, actorId: 'p1', operation: op, onSubmitted() {}, onDirtyChange() {},
+      source, actorId: 'p1', operation: op, onSubmitted() {}, onDirtyChange() {}, onBusyChange() {},
     }))
     assert.match(markup, /开通或继续草稿/)
     assert.doesNotMatch(markup, /确认提交/)
@@ -82,13 +82,43 @@ test('真实命题草稿接口：显式用途、归属与草稿 ETag、哈希、
   } finally { globalThis.fetch = originalFetch; await server.close() }
 })
 
-test('统一裁定草稿只在待裁定开放，成对提交裁定理由和指南依据，不能代个人提交', async () => {
+test('待裁定阶段支持个人补交与独立统一裁定，复验操作权限及裁定依据', async () => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false } })
   try {
     const flow = await server.ssrLoadModule('/src/features/proposition/writeFlow.ts')
     const ctx = { ...source, state: 'PENDING_PROPOSITION_ADJUDICATION' }
     assert.equal(flow.editOperation(ctx), 'ADJUDICATE_PROPOSITION')
-    assert.equal(flow.editOperation({ ...ctx, permissions: { ...ctx.permissions, adjudicateProposition: false } }), null)
+    assert.deepEqual(flow.availableEditOperations(ctx), ['ADJUDICATE_PROPOSITION', 'ANNOTATE_PROPOSITION'])
+    const personal = { ...ctx, permissions: { ...ctx.permissions, adjudicateProposition: false } }
+    assert.equal(flow.editOperation(personal), 'ANNOTATE_PROPOSITION')
+    assert.deepEqual(flow.availableEditOperations({ ...ctx, permissions: { ...ctx.permissions, annotateProposition: false } }), ['ADJUDICATE_PROPOSITION'])
+    assert.deepEqual(flow.availableEditOperations({ ...ctx, archived: true }), [])
+    assert.deepEqual(flow.availableEditOperations({ ...ctx, state: 'PENDING_RELATION_ANNOTATION' }), [])
+    const originalFetch = globalThis.fetch
+    try {
+      const { setActorId } = await server.ssrLoadModule('/src/api/client.ts')
+      setActorId('p1')
+      const draft = { draftId: 'supplement', workId: 'w', ownerId: 'p1', kind: 'PROPOSITION',
+        operation: 'ANNOTATE_PROPOSITION', revision: 1, etag: '"1"', submitted: false, content: '' }
+      const calls = []
+      let responses = [ctx, draft, draft, ctx, { draftId: 'supplement', revision: 2, etag: '"2"' },
+        ctx, { draftId: 'supplement', workId: 'w', submissionId: 'sub-2', state: ctx.state }]
+      globalThis.fetch = async (url, init) => {
+        calls.push({ url, init })
+        return new Response(JSON.stringify(responses.shift()), { headers: { 'Content-Type': 'application/json' } })
+      }
+      const opened = await flow.openDraft(ctx, 'p1', 'ANNOTATE_PROPOSITION', 'open-supplement', () => true)
+      const elements = flow.initialElements(ctx).map((element, index) => ({
+        ...element, typeCode: index === 0 ? 'IS' : 'SF', flags: [],
+      }))
+      const body = await flow.createSaveBody(ctx, 'ANNOTATE_PROPOSITION', { elements, reason: '', guideClauses: [] })
+      const saved = await flow.saveDraft(ctx, 'p1', 'ANNOTATE_PROPOSITION', opened, body, 'save-supplement', () => true)
+      assert.equal((await flow.submitDraft(ctx, 'p1', saved, true, 'submit-supplement', () => true)).submissionId, 'sub-2')
+      assert.equal(JSON.parse(calls[1].init.body).operation, 'ANNOTATE_PROPOSITION')
+      assert.equal(calls.at(-1).init.headers['If-Match'], '"2"')
+      responses = [{ ...ctx, permissions: { ...ctx.permissions, annotateProposition: false } }]
+      await assert.rejects(flow.openDraft(ctx, 'p1', 'ANNOTATE_PROPOSITION', 'revoked', () => true), /改变/)
+    } finally { globalThis.fetch = originalFetch }
     const elements = flow.initialElements(ctx)
     await assert.rejects(flow.createSaveBody(ctx, 'ADJUDICATE_PROPOSITION', { elements, reason: '理由', guideClauses: [] }), /同时填写/)
     const body = await flow.createSaveBody(ctx, 'ADJUDICATE_PROPOSITION', { elements, reason: ' 裁定理由 ', guideClauses: [' 指南 §4.2 ', ''] })
