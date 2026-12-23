@@ -1,5 +1,8 @@
 package cn.edu.nju.legalargument.platform.kernel;
 
+import cn.edu.nju.legalargument.core.TextInterval;
+import cn.edu.nju.legalargument.input.CutRevisionEditor;
+import cn.edu.nju.legalargument.input.InputPlatformFacade;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
@@ -980,6 +983,75 @@ public class PlatformKernel {
   /** 绑定命题工作区（上游统一切割版、命题草稿与裁定依据接入后调用；测试可直接注入）。 */
   public void bindProposition(PropositionBinding binding) {
     store.putPropositionBinding(binding);
+  }
+
+  /**
+   * 从输入域统一切割版投影构建并绑定命题工作区（issue #62）：投影经唯一坐标适配边界
+   * {@link PropositionBindingAdapter} 归一，已声明 {@code REASONING_LOCAL} 的投影原样透传。
+   */
+  public PropositionBinding bindProposition(
+      String taskId,
+      InputPlatformFacade.PropositionBindingCutPayload payload,
+      Set<String> enabledLabelCodes) {
+    if (payload == null) {
+      throw new ApiException(
+          "INVALID_OPERAND",
+          List.of(
+              new ErrorResponse.Detail(
+                  "payload", null, "统一切割版投影不能为空", "PropositionBindingCutPayload")),
+          "命题绑定投影不能为空");
+    }
+    List<TextInterval> intervals = new ArrayList<>();
+    List<CutRevisionEditor.CutUnit> units =
+        payload.cutUnits() == null ? List.of() : payload.cutUnits();
+    for (CutRevisionEditor.CutUnit unit : units) {
+      intervals.add(unit == null ? null : unit.interval());
+    }
+    return bindProposition(
+        payload.workId(),
+        taskId,
+        payload.docId(),
+        payload.dRev(),
+        payload.gRev(),
+        payload.cRev(),
+        payload.reasoningText(),
+        payload.reasoningRange(),
+        intervals,
+        payload.coordinateBasis() == null ? null : payload.coordinateBasis().name(),
+        enabledLabelCodes);
+  }
+
+  /**
+   * 经 {@link PropositionBindingAdapter} 构建并绑定命题工作区（issue #62）：全文绝对坐标按同版
+   * {@code reasoningRange} 恰好减一次，{@code REASONING_LOCAL} 原样透传不二次减偏移。
+   */
+  public PropositionBinding bindProposition(
+      String workId,
+      String taskId,
+      String docId,
+      String dRev,
+      String gRev,
+      String cRev,
+      String sourceText,
+      TextInterval reasoningRange,
+      List<TextInterval> cutUnits,
+      String coordinateBasis,
+      Set<String> enabledLabelCodes) {
+    PropositionBinding binding =
+        PropositionBindingAdapter.bind(
+            workId,
+            taskId,
+            docId,
+            dRev,
+            gRev,
+            cRev,
+            sourceText,
+            reasoningRange,
+            cutUnits,
+            coordinateBasis,
+            enabledLabelCodes);
+    store.putPropositionBinding(binding);
+    return binding;
   }
 
   public PropositionBinding propositionBinding(String workId) {
