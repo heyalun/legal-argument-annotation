@@ -124,7 +124,9 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
 
     const adjudicateHtml = render('PENDING_RELATION_ADJUDICATION')
     assert.equal(adjudicateHtml.includes('前往关系标注页'), false)
-    assert.equal(adjudicateHtml.includes('#/platform/works/w_demo_01/relation'), false)
+    assert.equal(adjudicateHtml.includes('#/platform/works/w_demo_01/relation-adjudication'), true)
+    assert.ok(adjudicateHtml.includes('前往关系裁定页'))
+    assert.ok(adjudicateHtml.includes('确认本次为有意零关系定稿'))
     assert.equal(adjudicateHtml.includes('个人草稿 ID draftId'), false)
     assert.equal(adjudicateHtml.includes('提交草稿'), false)
     assert.ok(adjudicateHtml.includes('不引导至个人标注页'))

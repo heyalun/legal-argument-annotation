@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.25",
+  "contractVersion": "v1.26",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-24",
   "note": "平台域负向与重放用例（机读）。written 为期望的 HTTP 状态与唯一错误码；所有 NEGATIVE 用例都要求「被拒绝且无持久化副作用」。NC-19 为与 NC-17 配对的正向验收场景（FR-F3-10 颗粒度争议放行，kind=POSITIVE）。接口路径按设计 V5.0 表 6-4 略去域前缀 /api/v1/annotation。 v1.12 起夹具以 {{current}} 表示客户端先经 GET /works/{w} 读取的当前 submissionDigest，由契约测试支撑替换为实际摘要。 v1.22 新增 NC-82~86（关系草稿严格提交前置与 N-08 删除依赖拒绝），共 86 条。",
   "cases": [
     {
@@ -4006,6 +4006,316 @@
         "UC V1.1 UC06",
         "data-model.json INV-22",
         "api-conventions.json DELETE relations/{rel}"
+      ]
+    },
+    {
+      "id": "NC-87",
+      "kind": "NEGATIVE",
+      "title": "关系认定记录含采纳项但权威关系裁定草稿缺失（非空采纳与零关系不一致）",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "relationAdjudicationRecord": {
+          "reportId": "cr_seed",
+          "items": [
+            {
+              "recordId": "adj_item_1",
+              "differenceCode": "DIRECTION_OR_TARGET_MISMATCH",
+              "relationId": "R-01",
+              "signature": {
+                "type": "S",
+                "operands": [
+                  "Pp1",
+                  "Pp2"
+                ]
+              },
+              "versionUserIds": [
+                "u_relann_2"
+              ],
+              "method": "ADOPT_ANNOTATOR",
+              "sourceSubmissionId": "sub_r1",
+              "guideClauses": [
+                "指南 §5.1"
+              ],
+              "reason": "采纳标注员 r1 的支持关系"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "adjudicationRecord.items[0]",
+          "R-01"
+        ]
+      },
+      "basis": "v1.26（issue #102）/ INV-21：T08 定稿前须核对当前唯一有效关系裁定者的关系轮逐条认定记录与权威关系集；认定记录含 ADOPT_ANNOTATOR 采纳项而权威关系裁定草稿缺失或为空时，不得按零关系直接定稿，须先保存权威草稿或修正认定记录。",
+      "note": "认定记录采纳 S(Pp1,Pp2)（R-01），但无权威关系裁定草稿 → 422 VALIDATION_FAILED，details 定位 adjudicationRecord.items[0]/R-01；不得以 noRelationConfirmed 绕过，零副作用。",
+      "sources": [
+        "states.json T08",
+        "data-model.json INV-21",
+        "issue #102"
+      ]
+    },
+    {
+      "id": "NC-88",
+      "kind": "NEGATIVE",
+      "title": "关系认定记录采纳的关系未写入权威关系裁定草稿（采纳与权威关系集不一致）",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "adjudicatorRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p2"
+              }
+            ],
+            "expression": "S(p1, p2)"
+          }
+        ],
+        "relationAdjudicationRecord": {
+          "reportId": "cr_seed",
+          "items": [
+            {
+              "recordId": "adj_item_1",
+              "differenceCode": "DIRECTION_OR_TARGET_MISMATCH",
+              "relationId": "R-01",
+              "signature": {
+                "type": "S",
+                "operands": [
+                  "Pp2",
+                  "Pp1"
+                ]
+              },
+              "versionUserIds": [
+                "u_relann_2"
+              ],
+              "method": "ADOPT_ANNOTATOR",
+              "sourceSubmissionId": "sub_r1",
+              "guideClauses": [
+                "指南 §5.1"
+              ],
+              "reason": "采纳标注员 r1 的反向支持关系"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "adjudicationRecord.items[0]",
+          "S(Pp2,Pp1)",
+          "未出现在权威关系裁定草稿中"
+        ]
+      },
+      "basis": "v1.26（issue #102）/ INV-21：权威关系集非空时，认定记录中每条 ADOPT_ANNOTATOR 的采纳关系规范签名须出现在权威关系集规范签名（与正式比对报告同口径）中，否则 422 VALIDATION_FAILED 并定位条目。",
+      "note": "权威关系草稿为 S(p1,p2)（签名 S(Pp1,Pp2)），认定记录采纳 S(Pp2,Pp1) → 422 VALIDATION_FAILED，details 定位 adjudicationRecord.items[0] 与采纳签名；不签发 rRev/finalId、不写 T08/审计/回执/通知。",
+      "sources": [
+        "states.json T08",
+        "data-model.json INV-21",
+        "issue #102"
+      ]
+    },
+    {
+      "id": "NC-89",
+      "kind": "NEGATIVE",
+      "title": "关系认定记录仅有重画项且权威草稿为空，但未显式确认有意零关系（noRelationConfirmed 缺失）",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "relationAdjudicationRecord": {
+          "reportId": "cr_seed",
+          "items": [
+            {
+              "recordId": "adj_item_1",
+              "differenceCode": "DIRECTION_OR_TARGET_MISMATCH",
+              "relationId": "R-01",
+              "signature": {
+                "type": "S",
+                "operands": [
+                  "Pp1",
+                  "Pp2"
+                ]
+              },
+              "versionUserIds": [
+                "u_relann_2"
+              ],
+              "method": "REDRAW",
+              "guideClauses": [
+                "指南 §5.1"
+              ],
+              "reason": "自行重画后决定不保留该关系"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "noRelationConfirmed"
+        ]
+      },
+      "basis": "v1.26（issue #102）/ INV-21：权威关系集为空且存在非采纳认定项（如 REDRAW）时，须请求体显式 noRelationConfirmed=true 确认有意零关系，缺失或非布尔 true 一律 422 VALIDATION_FAILED。",
+      "note": "认定记录仅含 REDRAW 项、无权威关系裁定草稿且未携带 noRelationConfirmed → 422 VALIDATION_FAILED，details.field=noRelationConfirmed，零副作用；携带 noRelationConfirmed=true 后按零关系定稿。",
+      "sources": [
+        "states.json T08",
+        "data-model.json INV-21",
+        "issue #102"
+      ]
+    },
+    {
+      "id": "NC-90",
+      "kind": "NEGATIVE",
+      "title": "关系认定记录关联报告在同一 pRev 下已过期（提交集合或版本变化）未重新比对复核即定稿被拒",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "adjudicatorRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p2"
+              }
+            ],
+            "expression": "S(p1, p2)"
+          }
+        ],
+        "relationAdjudicationRecord": {
+          "reportId": "cr_stale",
+          "reportDigest": "stale-digest",
+          "items": [
+            {
+              "recordId": "adj_item_1",
+              "differenceCode": "DIRECTION_OR_TARGET_MISMATCH",
+              "relationId": "R-01",
+              "signature": {
+                "type": "S",
+                "operands": [
+                  "Pp1",
+                  "Pp2"
+                ]
+              },
+              "versionUserIds": [
+                "u_relann_2"
+              ],
+              "method": "ADOPT_ANNOTATOR",
+              "sourceSubmissionId": "sub_r1",
+              "guideClauses": [
+                "指南 §5.1"
+              ],
+              "reason": "认可标注员 r1 的支持关系"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "adjudicationRecord.reportId",
+          "过期"
+        ]
+      },
+      "basis": "v1.26（issue #102、PR #108 复核）/ INV-21：进入对照守卫前核验认定记录关联报告的轮次与活跃 pRev；活跃 pRev 未变但报告非当前有效（提交集合、版本或冻结状态变化）时，不得按当前权威草稿直接放行，须 422 VALIDATION_FAILED 定位 adjudicationRecord.reportId 并要求重新生成正式比对报告并复核认定记录；历史 pRev 记录保留但不参与新一轮对照。",
+      "note": "认定记录引用同 pRev 但提交集合已过期的正式报告（reportDigest 不同，current=false）→ 422 VALIDATION_FAILED，details 定位 adjudicationRecord.reportId 并说明过期；零副作用，不写 rRev/T08/审计/回执/通知。",
+      "sources": [
+        "states.json T08",
+        "data-model.json INV-21",
+        "issue #102"
       ]
     }
   ]

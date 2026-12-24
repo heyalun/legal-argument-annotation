@@ -3,6 +3,7 @@ package cn.edu.nju.legalargument.platform;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.Notification;
+import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Task;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
@@ -46,6 +47,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * NC-74 未持 AUDIT_READ 导出审计 403 SCOPE_DENIED、NC-75 可见标注员历史清单附带审计仅本人事件、NC-76 持 AUDIT_READ 筛选审计列表返回全部匹配事件；
  * v1.17：NC-77 定稿省略提交集合摘要 422 INVALID_OPERAND、NC-78 摘要过期 409 BASE_CHANGED、NC-79 未显式 confirm 422 VALIDATION_FAILED、
  * NC-80 定稿前结构完整性校验未通过（悬空操作数 FN-05）422 VALIDATION_FAILED 定位且零副作用、NC-81 合法权威关系集定稿成功写 rRev/T08/FINALIZE 审计）。
+ * v1.26：NC-87 权威草稿缺失却有 ADOPT 采纳项 422、NC-88 采纳签名未命中权威草稿 422、NC-89 零关系仅 REDRAW 未显式 noRelationConfirmed 422、
+ * NC-90 同 pRev 下认定记录关联报告已过期（非 current）422 要求重新比对复核。
  *
  * <p>期望值全部从契约 JSON 读取（HTTP 状态、唯一错误码、固定文案、mustReport 必报项、
  * 状态保持/推进、无持久化副作用、重放不重复写入、争议放行留痕），实现不得反向改测试迁就代码。
@@ -58,6 +61,7 @@ class PlatformNegativeCasesTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private PlatformStore store;
+  @Autowired private PlatformKernel kernel;
   @Autowired private ObjectMapper mapper;
 
   private JsonNode cases;
@@ -73,7 +77,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(86, cases.size(), "contracts/platform/negative-cases.json 应含 86 条用例（v1.22）");
+    assertEquals(90, cases.size(), "contracts/platform/negative-cases.json 应含 90 条用例（v1.26）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
@@ -83,7 +87,7 @@ class PlatformNegativeCasesTest {
   }
 
   private void runCase(JsonNode c) throws Exception {
-    ContractCaseSupport.Prepared p = ContractCaseSupport.prepare(c, store, mapper);
+    ContractCaseSupport.Prepared p = ContractCaseSupport.prepare(c, store, mapper, kernel);
     MvcResult result = mvc.perform(p.request()).andReturn();
     int status = result.getResponse().getStatus();
     String raw = result.getResponse().getContentAsString(StandardCharsets.UTF_8);

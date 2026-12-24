@@ -63,6 +63,7 @@ export function WorkflowActions({
 
   const [finalizeConfirm, setFinalizeConfirm] = useState(false)
   const [finalizeDigest, setFinalizeDigest] = useState(relationSubmissionDigest ?? '')
+  const [finalizeNoRelationConfirmed, setFinalizeNoRelationConfirmed] = useState(false)
 
   const [reopenReqId, setReopenReqId] = useState('')
   const [reopenReason, setReopenReason] = useState('')
@@ -221,10 +222,14 @@ export function WorkflowActions({
       failLocal('关系定稿', '请填写当前 relationSubmissionDigest')
       return
     }
-    void act('关系定稿', 'finalize', {
+    const body: Record<string, unknown> = {
       confirm: true,
       submissionDigest: finalizeDigest.trim(),
-    })
+    }
+    if (finalizeNoRelationConfirmed) {
+      body.noRelationConfirmed = true
+    }
+    void act('关系定稿', 'finalize', body)
   }
 
   const submitReopenRequest = (event: FormEvent) => {
@@ -264,6 +269,7 @@ export function WorkflowActions({
   const relationSubmitRedirect = state === 'PENDING_RELATION_ANNOTATION'
   const relationAdjudication = state === 'PENDING_RELATION_ADJUDICATION'
   const relationPagePath = `/platform/works/${encodeURIComponent(workId)}/relation`
+  const relationAdjudicationPagePath = `/platform/works/${encodeURIComponent(workId)}/relation-adjudication`
   const propositionSubmitRedirect = state === 'PENDING_ELEMENT_ANNOTATION'
   const propositionAdjudication = state === 'PENDING_PROPOSITION_ADJUDICATION'
   const propositionPagePath = `/platform/works/${encodeURIComponent(workId)}/proposition`
@@ -382,9 +388,12 @@ export function WorkflowActions({
           ) : relationAdjudication ? (
             <>
               <p className="hint">
-                关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请前往“关系裁定与定稿”页面完成关系比对、逐条认定与疑难承接，并使用下方定稿与回退命令。
+                关系裁定阶段不提供个人标注草稿提交入口，也不引导至个人标注页；关系裁定员请前往“关系裁定与定稿”页面完成关系比对、逐条认定与疑难承接，并在该页保存本人权威关系裁定草稿后，再使用下方定稿与回退命令。定稿以当前唯一有效关系裁定者在活跃 pRev 上的权威关系裁定草稿为准，逐条认定记录中的采纳项（ADOPT_ANNOTATOR）须与权威草稿一致。
               </p>
               <div className="form-actions field-wide">
+                <Link to={relationAdjudicationPagePath} className="btn btn-primary">
+                  前往关系裁定页
+                </Link>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -538,6 +547,9 @@ export function WorkflowActions({
 
         <details className="json-details">
           <summary>关系定稿 T08（POST /works/{'{w}'}/finalize）</summary>
+          <p className="hint">
+            定稿以当前唯一有效关系裁定者的权威关系裁定草稿为准。请先在“关系裁定与定稿”页保存权威关系草稿并通过图示核查；若权威草稿缺失或为空、且认定记录仅有 REDRAW 等非采纳项，须勾选下方零关系确认；若存在 ADOPT_ANNOTATOR 采纳项而权威草稿缺失或签名不一致，定稿将被 422 拒绝，须先修正草稿或认定记录。
+          </p>
           <form className="form-grid" onSubmit={submitFinalize}>
             <label className="field field-wide">
               <span>定稿提交摘要 submissionDigest（取自 relationSubmissionDigest）</span>
@@ -554,6 +566,14 @@ export function WorkflowActions({
                 onChange={(event) => setFinalizeConfirm(event.target.checked)}
               />
               <span>显式二次确认定稿（confirm: true），定稿后关系集只读</span>
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={finalizeNoRelationConfirmed}
+                onChange={(event) => setFinalizeNoRelationConfirmed(event.target.checked)}
+              />
+              <span>确认本次为有意零关系定稿（noRelationConfirmed: true，仅零关系且无采纳认定项时使用）</span>
             </label>
             <div className="form-actions field-wide">
               <button type="submit" className="btn btn-primary" disabled={disabled}>

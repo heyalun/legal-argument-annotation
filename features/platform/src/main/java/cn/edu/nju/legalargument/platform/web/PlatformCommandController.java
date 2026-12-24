@@ -5,6 +5,9 @@ import cn.edu.nju.legalargument.input.InputPlatformFacade;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
+import cn.edu.nju.legalargument.platform.kernel.CompareBridge;
+import cn.edu.nju.legalargument.platform.kernel.CompareReport;
 import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
@@ -31,6 +34,7 @@ import cn.edu.nju.legalargument.proposition.PropositionElement;
 import cn.edu.nju.legalargument.proposition.PropositionViolation;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import cn.edu.nju.legalargument.relationrender.RelationFinalizeCheck;
+import cn.edu.nju.legalargument.relationrender.RelationSignatures;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1627,6 +1631,52 @@ public class PlatformCommandController {
     if (!structureCheck.passed()) {
       throw RelationBridge.structureRejected(structureCheck);
     }
+    // v1.26（issue #102）：逐条认定记录与权威关系集定稿前对照，防止认定与最终快照脱节；
+    // 先核验认定记录关联报告的轮次与活跃 pRev：历史 pRev 记录保留但不参与本轮对照，同 pRev 过期报告要求复核。
+    boolean noRelationConfirmed =
+        payload != null
+            && payload.isObject()
+            && payload.path("noRelationConfirmed").isBoolean()
+            && payload.get("noRelationConfirmed").asBoolean();
+    AdjudicationRecord relationRecord = currentRelationAdjudicationRecord(work);
+    List<ErrorResponse.Detail> adjudicationMismatches = List.of();
+    if (relationRecord != null && !relationRecord.items.isEmpty()) {
+      CompareReport recordReport = store.compareReport(relationRecord.reportId);
+      boolean historical =
+          recordReport == null
+              || !Objects.equals(recordReport.workId, work.id)
+              || !"RELATION".equals(recordReport.round)
+              || !Objects.equals(recordReport.pRev, work.activePRev);
+      if (!historical) {
+        if (!CompareBridge.reportCurrent(kernel, store, work, recordReport)) {
+          throw new ApiException(
+              "VALIDATION_FAILED",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "adjudicationRecord.reportId",
+                      recordReport.reportId,
+                      "关系认定记录关联的正式比对报告已过期（活跃 pRev 未变，但提交集合、版本或冻结状态已更新），须重新生成当前轮正式关系比对报告并复核认定记录后再定稿",
+                      "当前有效正式关系比对报告")),
+              "定稿前关系认定记录关联的报告已过期，须重新比对并复核关系认定记录");
+        }
+        adjudicationMismatches =
+            relationAdjudicationMismatches(
+                relationRecord,
+                entries,
+                relationScope,
+                frozenPropositions,
+                noRelationConfirmed);
+      }
+    }
+    if (!adjudicationMismatches.isEmpty()) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          adjudicationMismatches,
+          "定稿前关系认定记录与权威关系集对照未通过（"
+              + adjudicationMismatches.size()
+              + " 项）："
+              + adjudicationMismatches.getFirst().reason());
+    }
     int relationCount = entries.size();
     boolean manualConfirmationRequired = structureCheck.manualConfirmationRequired();
     List<Map<String, Object>> warningsView = RelationBridge.warningsView(structureCheck);
@@ -1694,6 +1744,138 @@ public class PlatformCommandController {
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  /**
+   * v1.26（issue #102）：当前唯一有效关系裁定者本人的关系轮认定记录；无唯一有效裁定者时返回 null。
+   */
+  private AdjudicationRecord currentRelationAdjudicationRecord(WorkItem work) {
+    Set<String> adjudicators =
+        kernel.effectiveAssigned(work, PlatformKernel.RELATION_ADJUDICATOR_ROLE);
+    if (adjudicators.size() != 1) {
+      return null;
+    }
+    return store.adjudicationRecord(work.id, "RELATION", adjudicators.iterator().next());
+  }
+
+  /**
+   * v1.26（issue #102）：关系轮认定记录与权威关系集定稿前对照。权威关系集非空时，每条 ADOPT_ANNOTATOR
+   * 认定的采纳关系规范签名须出现在权威关系集中；权威关系集为空时，存在采纳认定直接拒绝，仅存在重画等非采纳
+   * 认定须显式 noRelationConfirmed=true；无记录或记录无认定项时维持原口径。
+   */
+  private List<ErrorResponse.Detail> relationAdjudicationMismatches(
+      AdjudicationRecord record,
+      List<RelationFinalizeCheck.Entry> entries,
+      RelationValidator.Scope scope,
+      List<RelationValidator.Proposition> propositions,
+      boolean noRelationConfirmed) {
+    if (record == null || record.items.isEmpty()) {
+      return List.of();
+    }
+    boolean zeroRelation = entries.isEmpty();
+    Map<String, RelationSignatures.Signature> draftSignatures =
+        zeroRelation ? Map.of() : RelationBridge.signatures(entries, scope, propositions);
+    List<ErrorResponse.Detail> errors = new ArrayList<>();
+    for (int i = 0; i < record.items.size(); i++) {
+      AdjudicationRecord.Item item = record.items.get(i);
+      if (!"RELATION".equals(item.target.kind) || !"ADOPT_ANNOTATOR".equals(item.method)) {
+        continue;
+      }
+      String path = "adjudicationRecord.items[" + i + "]";
+      String objectId = item.recordId != null ? item.recordId : item.target.relationId;
+      String target = relationTargetText(item.target);
+      if (zeroRelation) {
+        errors.add(
+            new ErrorResponse.Detail(
+                path,
+                objectId,
+                "关系认定记录采纳了标注员关系 " + target
+                    + "，但权威关系裁定草稿缺失或为空，不能按零关系定稿；须先保存权威关系裁定草稿或修正认定记录",
+                "权威关系裁定草稿包含采纳关系 " + target));
+        continue;
+      }
+      RelationSignatures.Signature adopted = adoptedRelationSignature(record, item);
+      if (adopted == null) {
+        errors.add(
+            new ErrorResponse.Detail(
+                path,
+                objectId,
+                "无法核验采纳关系 " + target + " 的规范签名（认定记录未提供 signature 且引用报告或来源版本缺失），请复核认定记录",
+                "可核验的采纳关系规范签名"));
+        continue;
+      }
+      if (!draftSignatures.containsValue(adopted)) {
+        errors.add(
+            new ErrorResponse.Detail(
+                path,
+                objectId,
+                "采纳关系 " + signatureText(adopted) + " 未出现在权威关系裁定草稿中，须先写入权威裁定草稿或修正认定记录",
+                "权威关系裁定草稿包含规范签名 " + signatureText(adopted)));
+      }
+    }
+    if (zeroRelation && errors.isEmpty() && !noRelationConfirmed) {
+      errors.add(
+          new ErrorResponse.Detail(
+              "noRelationConfirmed",
+              record.workId,
+              "存在 " + record.items.size()
+                  + " 条关系认定记录但权威关系裁定草稿缺失或为空；如确认有意零关系请显式携带 noRelationConfirmed=true，否则先保存权威关系裁定草稿",
+              "noRelationConfirmed=true"));
+    }
+    return errors;
+  }
+
+  private RelationSignatures.Signature adoptedRelationSignature(
+      AdjudicationRecord record, AdjudicationRecord.Item item) {
+    if (item.target.signatureType != null) {
+      return new RelationSignatures.Signature(
+          item.target.signatureType, item.target.signatureOperands);
+    }
+    CompareReport report = store.compareReport(record.reportId);
+    if (report == null
+        || !Objects.equals(report.workId, record.workId)
+        || !"RELATION".equals(report.round)) {
+      return null;
+    }
+    JsonNode body = mapper.valueToTree(report.body);
+    for (JsonNode version : body.path("versions")) {
+      if (!version.path("submissionId").asText("").equals(item.sourceSubmissionId)) {
+        continue;
+      }
+      for (JsonNode relation : version.path("relations")) {
+        if (item.target.relationId != null
+            && !item.target.relationId.equals(relation.path("relationId").asText(""))) {
+          continue;
+        }
+        JsonNode signature = relation.path("signature");
+        String type = signature.path("type").asText("");
+        List<String> operands = new ArrayList<>();
+        for (JsonNode operand : signature.path("operands")) {
+          operands.add(operand.asText(""));
+        }
+        if (!type.isBlank() && !operands.isEmpty()) {
+          return new RelationSignatures.Signature(type, operands);
+        }
+      }
+    }
+    return null;
+  }
+
+  private static String relationTargetText(AdjudicationRecord.Target target) {
+    String signature =
+        target.signatureType == null
+            ? ""
+            : target.signatureType + "(" + String.join(",", target.signatureOperands) + ")";
+    if (target.relationId == null) {
+      return signature;
+    }
+    return signature.isBlank()
+        ? target.relationId
+        : target.relationId + " " + signature;
+  }
+
+  private static String signatureText(RelationSignatures.Signature signature) {
+    return signature.type() + "(" + String.join(",", signature.operands()) + ")";
   }
 
   /**
