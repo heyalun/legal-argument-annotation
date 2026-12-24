@@ -68,6 +68,9 @@ public class PlatformKernel {
   /** 系统权限：审计日志读取与导出（v1.16 / issue #24 第 2 项 / R-ROLE-05、R-ROLE-07，单列不入七类业务角色）。 */
   public static final String AUDIT_READ = "AUDIT_READ";
 
+  /** 系统权限：全场备份与恢复（v1.28 / FR-F16-08、UC31 / R-ROLE-05、R-ROLE-08，单列不入七类业务角色）。 */
+  public static final String BACKUP_RESTORE = "BACKUP_RESTORE";
+
   /** 临近截止提醒窗口（小时）：[deadlineAt-24h, deadlineAt)。 */
   public static final long DEADLINE_REMIND_HOURS = 24;
 
@@ -1050,6 +1053,24 @@ public class PlatformKernel {
                 null,
                 "当前主体不具备系统审计读取权限（须持系统权限 AUDIT_READ，业务角色不自动获得）",
                 AUDIT_READ)));
+  }
+
+  /**
+   * 全场备份 / 恢复统一权限校验（v1.28 / FR-F16-08、UC31）：认证（401）之后、载荷校验之前，
+   * 未持系统权限 BACKUP_RESTORE 一律 403 SCOPE_DENIED，不返回任何状态且零副作用（R-ROLE-08、V-12）。
+   */
+  public void requireBackupRestore(Actor actor) {
+    if (hasSystemPermission(actor, BACKUP_RESTORE)) {
+      return;
+    }
+    throw new ApiException(
+        "SCOPE_DENIED",
+        List.of(
+            new ErrorResponse.Detail(
+                "systemPermission",
+                "system",
+                "当前主体不具备全场备份与恢复权限（须持系统权限 BACKUP_RESTORE，业务角色与 AUDIT_READ 不自动获得）",
+                BACKUP_RESTORE)));
   }
 
   // ---------- 命题冻结与关系校验接线（v1.11 / issue #12） ----------

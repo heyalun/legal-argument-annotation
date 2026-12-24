@@ -15,6 +15,7 @@ import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.util.List;
@@ -48,6 +49,27 @@ public final class PlatformStateCodec {
     }
     try {
       return mapper.readValue(json, PlatformStore.State.class);
+    } catch (Exception e) {
+      throw new IllegalStateException("平台运行态反序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  /** 全量状态编码为 JSON 树（备份 envelope 与规范化摘要共用同一序列化口径）。 */
+  public JsonNode encodeNode(PlatformStore.State state) {
+    try {
+      return mapper.readTree(encode(state));
+    } catch (Exception e) {
+      throw new IllegalStateException("平台运行态序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  /** 从 JSON 树还原全量状态（备份恢复；未知字段忽略）。 */
+  public PlatformStore.State decodeNode(JsonNode node) {
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    try {
+      return mapper.treeToValue(node, PlatformStore.State.class);
     } catch (Exception e) {
       throw new IllegalStateException("平台运行态反序列化失败：" + e.getMessage(), e);
     }

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.27",
+  "contractVersion": "v1.28",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -108,6 +108,19 @@
         "R-ROLE-05",
         "UC V1.1 UC31"
       ]
+    },
+    {
+      "code": "BACKUP_RESTORE",
+      "nameZh": "全场备份与恢复",
+      "side": "ANNOTATION",
+      "summary": "导出整场运行态快照备份（任务、指南修订、草稿与提交、正式比对报告、认定记录、定稿快照、导出作业、教学班级与授予、回执、通知、状态变更版本记录、审计日志与主体系统权限）并在显式确认与全局状态摘要匹配的前提下恢复；恢复保留提交/裁定/发布锁定、版本标识与教学有效授权。仅限受信任运维/管理边界，不得替代单任务导出或跨部署侧使用（FR-F16-08）。",
+      "grantNote": "系统/运维权限，按 R-ROLE-05 单列，不属于七类业务角色、不入标注权限矩阵（P-01）；由正式身份/运维授予（v1.28，FR-F16-08、UC31）；业务角色与 AUDIT_READ 均不自动获得。",
+      "sources": [
+        "FR-F16-08",
+        "UC V1.1 UC31",
+        "R-ROLE-05",
+        "R-ROLE-08"
+      ]
     }
   ],
   "rules": [
@@ -174,6 +187,17 @@
         "R-ROLE-05",
         "V-05",
         "issue #24"
+      ]
+    },
+    {
+      "id": "R-ROLE-08",
+      "text": "全场备份与恢复系统权限（v1.28，FR-F16-08、UC31）：GET /api/v1/annotation/system/backup 与 POST /api/v1/annotation/system/restore 统一要求系统权限 BACKUP_RESTORE（管理员/受信管理人员的系统权限，按 R-ROLE-05 单列，不入七类业务角色与标注权限矩阵）；业务角色（含任务创建者、命题/关系裁定者、标注员、教师、学生）本身不获得，持 AUDIT_READ 亦不自动获得；未持该权限的已认证主体访问两项路由一律 403 SCOPE_DENIED，不返回任何业务状态或摘要且零副作用（先 401 UNAUTHENTICATED，再 403）；权限撤销后下一次请求立即拒绝（V-05）。整场备份可能包含他人未提交草稿与全量审计，仅限受信任管理边界，不得以单任务导出或教学导出冒充，也不得跨部署侧恢复。",
+      "sources": [
+        "FR-F16-08",
+        "UC V1.1 UC31",
+        "R-ROLE-05",
+        "V-05",
+        "V-12"
       ]
     }
   ],

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.27",
+  "contractVersion": "v1.28",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -414,6 +414,19 @@
         "ADJ-04",
         "ADJ-07",
         "issue #75"
+      ]
+    },
+    {
+      "id": "V-12",
+      "text": "全场备份与恢复可见性与授权（v1.28，FR-F16-08、UC31）：GET /api/v1/annotation/system/backup 与 POST /api/v1/annotation/system/restore 仅对持系统权限 BACKUP_RESTORE 的主体开放（角色上限不适用，七类业务角色与 AUDIT_READ 均不自动获得）；未认证 401 UNAUTHENTICATED，已认证缺权限 403 SCOPE_DENIED 零副作用且不泄露任何状态或摘要；GET 只读不写审计/回执/状态；POST 须 Idempotency-Key 与显式 confirm=true，并以请求体 expectedStateSha256 匹配当前全场状态摘要作为全局版本前置（缺失/类型错误 422 INVALID_OPERAND，不一致 412 REV_CONFLICT，先于载荷字段语义校验），不要求 If-Match（全局运维命令无对象 ETag）；恢复仅接受同部署侧、format=legal-argument-platform-backup、formatVersion=1.0、迁移清单为当前部署迁移前缀且校验和一致、counts/stateSha256 与 state 内容一致、映射键与稳定 ID 一致且引用闭合的备份，否则 422 零副作用；审计日志与状态变更版本记录按只追加保留（备份 ∪ 恢复前当前，按 id 去重，备份顺序在前），不删除恢复前既有日志；读回核验失败时回滚保留原可靠状态并追加 SYSTEM_RESTORE_FAILED 审计，返回 503 WRITE_UNAVAILABLE 且不写成功回执。",
+      "sources": [
+        "FR-F16-08",
+        "UC V1.1 UC31",
+        "FR-F16-01",
+        "FR-F16-03",
+        "FR-F15-11",
+        "R-ROLE-05",
+        "R-ROLE-08"
       ]
     }
   ],

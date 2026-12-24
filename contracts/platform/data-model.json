@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.27",
+  "contractVersion": "v1.28",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -424,6 +424,18 @@
       "id": "INV-26",
       "ownerDomain": "platform",
       "text": "（v1.27，UC V1.1 §5.3 UC04 / FR-F14-08 / FR-F16-01）教学班级成员授予与撤回：授予须当前持 TEACHER 角色且为目标班级任课教师（未知班级/异班/非 TEACHER 统一 403 SCOPE_DENIED，兼任不扩权），受权人须为已注册且持 STUDENT 角色、classId 与目标班级一致的主体（否则 422 VALIDATION_FAILED）；每次授予追加独立 grantId 记录（scope=CLASS_MEMBER、active=true、revision=1），同一 (groupId,userId,scope) 可并存多条；撤回仅限原授予人（不存在/非原授予人统一 404 NOT_VISIBLE），须当前仍持 TEACHER 角色，已撤回 409 STAGE_CLOSED，且只将指定 grantId 置为非活动（revision+1），其他独立授予与历史记录保留；有效班级成员资格按 class_member 外部基线（externally_initialized=true）或任一 active 授予即时计算，授予/撤回立即生效并分别写 GRANT/REVOKE 审计（category=PERSONNEL_CHANGE，before/after 含授予视图与 classMemberActive，历史只追加）；写命令须 Idempotency-Key 并写回执，同键同摘要重放原回执、同键异摘要 409 KEY_REUSED；拒绝请求零副作用。"
+    },
+    {
+      "id": "INV-27",
+      "ownerDomain": "platform",
+      "text": "（v1.28，FR-F16-08、UC31）整场备份与恢复：备份 envelope {format=legal-argument-platform-backup, formatVersion=1.0, contractVersion, side, migrations:[{version,description,checksum}], createdAt, createdBy, counts, stateSha256, state} 是运行态 PlatformStore.State 的完整可校验导出；stateSha256 对规范化 state 计算（对象键排序、receipts 与 adjudicationRecords 集合顺序归一、数组语义顺序保留）。恢复仅接受与当前部署 side 一致、迁移清单为当前部署迁移前缀且校验和一致、counts/stateSha256 与 state 内容一致、映射键与实体稳定 ID 一致、审计/版本记录 ID 唯一且引用闭合的备份（工作项→任务、任务→工作项、草稿/绑定/重开/导出/定稿/比对报告/认定记录→工作项、班级成员/授予→班级、工作项 finalId ↔ 定稿快照且 pRev/rRev 一致；不要求 release→classGroup 闭合）；业务状态按备份恢复，审计日志（auditEvents）与状态变更版本记录（transitions）只追加合并（备份 ∪ 当前，按 id 去重，备份顺序在前），恢复前日志不得删除；成功写 SYSTEM_RESTORE 审计与幂等回执，读回失败回滚保留原可靠状态并追加 SYSTEM_RESTORE_FAILED 审计且返回 503 WRITE_UNAVAILABLE；恢复保留提交/裁定/发布锁定、版本标识（gRev/dRev/pRev/rRev）与教学班级授予有效性状态，回执随备份恢复以保持幂等重放。",
+      "sources": [
+        "FR-F16-08",
+        "UC V1.1 UC31",
+        "FR-F16-01",
+        "FR-F16-03",
+        "FR-F15-11"
+      ]
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"
