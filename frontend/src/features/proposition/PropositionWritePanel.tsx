@@ -13,9 +13,10 @@ type Props = {
   operation: PropositionOperation
   onSubmitted: (message: string) => void
   onDirtyChange: (dirty: boolean) => void
+  onBusyChange: (busy: boolean) => void
 }
 
-export function PropositionWritePanel({ source, actorId, operation, onSubmitted, onDirtyChange }: Props) {
+export function PropositionWritePanel({ source, actorId, operation, onSubmitted, onDirtyChange, onBusyChange }: Props) {
   const [draft, setDraft] = useState<DraftDetail | null>(null)
   const [content, setContent] = useState<DraftContent>({ elements: [], reason: '', guideClauses: [] })
   const [dirty, setDirty] = useState(false)
@@ -31,8 +32,8 @@ export function PropositionWritePanel({ source, actorId, operation, onSubmitted,
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; onDirtyChange(false) }
-  }, [onDirtyChange])
+    return () => { mounted.current = false; onDirtyChange(false); onBusyChange(false) }
+  }, [onDirtyChange, onBusyChange])
   function current() { return mounted.current && getActorId() === actorId }
   function markDirty(value: boolean) { setDirty(value); onDirtyChange(value) }
   function edit(next: DraftContent) {
@@ -52,12 +53,13 @@ export function PropositionWritePanel({ source, actorId, operation, onSubmitted,
   async function run(action: string, task: () => Promise<void>) {
     if (pending.current || !current()) return
     pending.current = true
+    onBusyChange(true)
     setBusy(action); setError(null); setNotice('')
     try { await task() }
     catch (failure) { if (current()) setError(failure) }
     finally {
       pending.current = false
-      if (current()) setBusy('')
+      if (current()) { setBusy(''); onBusyChange(false) }
     }
   }
 

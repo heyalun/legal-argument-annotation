@@ -105,7 +105,7 @@ export function AdjudicationRecordsPanel({ source, actorId }: { source: Reasonin
     {!record && !loadFailed && <LoadingLine />}
     {record && <>
       <p className="muted">{readOnly ? '当前轮次或任务状态只允许回读认定记录。'
-        : '认定记录独立保存；统一命题草稿的正式写入待平台接口接线。'}</p>
+        : '认定与疑难记录独立保存。请在统一裁定草稿中保存最终命题要素与裁定依据。'}</p>
       <label>当前正式比对报告
         <select value={reportId} disabled={saving || readOnly} onChange={event => {
           setReportId(event.target.value); setSelected(''); setConfirmedRecheck(false); changed()
