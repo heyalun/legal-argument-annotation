@@ -29,7 +29,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -708,19 +707,13 @@ public class PlatformReadController {
     return m;
   }
 
-  /** 教学侧练习发布（可见性 V-01：学生只能访问所在班级的练习）。 */
+  /** 教学侧练习发布（V-01/V-02：学生仅限本班有效成员，教师仅限本人任课班级）。 */
   @GetMapping("/api/v1/teaching/releases/{releaseId}")
   public ResponseEntity<?> getRelease(
       @PathVariable String releaseId,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
     Actor actor = kernel.authenticate(actorHeader);
-    Release release = store.release(releaseId);
-    boolean visible =
-        release != null
-            && (!actor.hasRole("STUDENT") || Objects.equals(actor.classId(), release.classId()));
-    if (!visible) {
-      throw new ApiException("NOT_VISIBLE");
-    }
+    Release release = kernel.visibleTeachingRelease(actor, releaseId);
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("releaseId", release.id());
     body.put("classId", release.classId());

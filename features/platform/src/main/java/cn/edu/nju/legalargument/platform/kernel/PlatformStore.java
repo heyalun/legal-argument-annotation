@@ -28,6 +28,9 @@ public class PlatformStore {
   private final Map<String, PropositionBinding> propositionBindings = new ConcurrentHashMap<>();
 
   private final Map<String, Release> releases = new ConcurrentHashMap<>();
+  /** 教学班级与成员（设计表 6-3；班级对象授权基础）。 */
+  private final Map<String, ClassGroup> classGroups = new ConcurrentHashMap<>();
+  private final Map<String, ClassMember> classMembers = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
   /** 导出作业（F8）：jobId → 作业与分卷内容；仅成功导出写入。 */
@@ -55,6 +58,8 @@ public class PlatformStore {
     drafts.clear();
     propositionBindings.clear();
     releases.clear();
+    classGroups.clear();
+    classMembers.clear();
     receipts.clear();
     reopenRequests.clear();
     exportJobs.clear();
@@ -125,6 +130,34 @@ public class PlatformStore {
 
   public Release release(String id) {
     return id == null ? null : releases.get(id);
+  }
+
+  public void putClassGroup(ClassGroup group) {
+    classGroups.put(group.groupId(), group);
+  }
+
+  public ClassGroup classGroup(String groupId) {
+    return groupId == null ? null : classGroups.get(groupId);
+  }
+
+  public void putClassMember(ClassMember member) {
+    classMembers.put(classMemberKey(member.groupId(), member.userId()), member);
+  }
+
+  public ClassMember classMember(String groupId, String userId) {
+    if (groupId == null || userId == null) {
+      return null;
+    }
+    return classMembers.get(classMemberKey(groupId, userId));
+  }
+
+  public boolean isActiveClassMember(String groupId, String userId) {
+    ClassMember member = classMember(groupId, userId);
+    return member != null && member.active();
+  }
+
+  private static String classMemberKey(String groupId, String userId) {
+    return groupId + "|" + userId;
   }
 
   public Receipt findReceipt(String principal, String action, String objectId, String key) {
@@ -337,6 +370,8 @@ public class PlatformStore {
         new LinkedHashMap<>(drafts),
         new LinkedHashMap<>(propositionBindings),
         new LinkedHashMap<>(releases),
+        new LinkedHashMap<>(classGroups),
+        new LinkedHashMap<>(classMembers),
         new java.util.ArrayList<>(receipts.values()),
         new LinkedHashMap<>(reopenRequests),
         new LinkedHashMap<>(exportJobs),
@@ -378,6 +413,12 @@ public class PlatformStore {
     }
     if (state.releases() != null) {
       releases.putAll(state.releases());
+    }
+    if (state.classGroups() != null) {
+      classGroups.putAll(state.classGroups());
+    }
+    if (state.classMembers() != null) {
+      classMembers.putAll(state.classMembers());
     }
     if (state.receipts() != null) {
       for (Receipt receipt : state.receipts()) {
@@ -421,6 +462,8 @@ public class PlatformStore {
       Map<String, Draft> drafts,
       Map<String, PropositionBinding> propositionBindings,
       Map<String, Release> releases,
+      Map<String, ClassGroup> classGroups,
+      Map<String, ClassMember> classMembers,
       List<Receipt> receipts,
       Map<String, ReopenRequest> reopenRequests,
       Map<String, ExportJob> exportJobs,
@@ -590,6 +633,13 @@ public class PlatformStore {
     compareReports.forEach((id, r) -> reportSig.put(id, r.signature()));
     Map<String, String> adjudicationRecordSig = new TreeMap<>();
     adjudicationRecords.forEach((id, r) -> adjudicationRecordSig.put(id, r.signature()));
+    Map<String, String> classGroupSig = new TreeMap<>();
+    classGroups.forEach(
+        (id, g) -> classGroupSig.put(id, g.groupId() + "|" + g.name() + "|" + g.teacherId()));
+    Map<String, String> classMemberSig = new TreeMap<>();
+    classMembers.forEach(
+        (id, m) ->
+            classMemberSig.put(id, m.groupId() + "|" + m.userId() + "|" + m.active()));
     return new Snapshot(
         workSig,
         draftSig,
@@ -602,7 +652,9 @@ public class PlatformStore {
         notificationSig,
         finalSig,
         reportSig,
-        adjudicationRecordSig);
+        adjudicationRecordSig,
+        classGroupSig,
+        classMemberSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -626,5 +678,7 @@ public class PlatformStore {
       List<String> notifications,
       Map<String, String> finalSnapshots,
       Map<String, String> compareReports,
-      Map<String, String> adjudicationRecords) {}
+      Map<String, String> adjudicationRecords,
+      Map<String, String> classGroups,
+      Map<String, String> classMembers) {}
 }
