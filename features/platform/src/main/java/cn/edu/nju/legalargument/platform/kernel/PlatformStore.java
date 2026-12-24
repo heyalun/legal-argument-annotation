@@ -31,6 +31,8 @@ public class PlatformStore {
   /** 教学班级与成员（设计表 6-3；班级对象授权基础）。 */
   private final Map<String, ClassGroup> classGroups = new ConcurrentHashMap<>();
   private final Map<String, ClassMember> classMembers = new ConcurrentHashMap<>();
+  /** 班级成员授予历史（v1.27）：grantId → 独立授予记录，撤回仅改指定记录且历史保留。 */
+  private final Map<String, TeachingGrant> grants = new ConcurrentHashMap<>();
   private final Map<String, Receipt> receipts = new ConcurrentHashMap<>();
   private final Map<String, ReopenRequest> reopenRequests = new ConcurrentHashMap<>();
   /** 导出作业（F8）：jobId → 作业与分卷内容；仅成功导出写入。 */
@@ -60,6 +62,7 @@ public class PlatformStore {
     releases.clear();
     classGroups.clear();
     classMembers.clear();
+    grants.clear();
     receipts.clear();
     reopenRequests.clear();
     exportJobs.clear();
@@ -153,11 +156,45 @@ public class PlatformStore {
 
   public boolean isActiveClassMember(String groupId, String userId) {
     ClassMember member = classMember(groupId, userId);
-    return member != null && member.active();
+    return (member != null && member.active()) || hasActiveGrant(groupId, userId);
   }
 
   private static String classMemberKey(String groupId, String userId) {
     return groupId + "|" + userId;
+  }
+
+  public void putGrant(TeachingGrant grant) {
+    grants.put(grant.grantId(), grant);
+  }
+
+  public TeachingGrant grant(String grantId) {
+    return grantId == null ? null : grants.get(grantId);
+  }
+
+  public List<TeachingGrant> activeGrants(String groupId, String userId) {
+    if (groupId == null || userId == null) {
+      return List.of();
+    }
+    return grants.values().stream()
+        .filter(
+            g ->
+                g.active()
+                    && Objects.equals(g.groupId(), groupId)
+                    && Objects.equals(g.userId(), userId))
+        .sorted(java.util.Comparator.comparing(TeachingGrant::grantId))
+        .toList();
+  }
+
+  public boolean hasActiveGrant(String groupId, String userId) {
+    if (groupId == null || userId == null) {
+      return false;
+    }
+    return grants.values().stream()
+        .anyMatch(
+            g ->
+                g.active()
+                    && Objects.equals(g.groupId(), groupId)
+                    && Objects.equals(g.userId(), userId));
   }
 
   public Receipt findReceipt(String principal, String action, String objectId, String key) {
@@ -372,6 +409,7 @@ public class PlatformStore {
         new LinkedHashMap<>(releases),
         new LinkedHashMap<>(classGroups),
         new LinkedHashMap<>(classMembers),
+        new LinkedHashMap<>(grants),
         new java.util.ArrayList<>(receipts.values()),
         new LinkedHashMap<>(reopenRequests),
         new LinkedHashMap<>(exportJobs),
@@ -420,6 +458,9 @@ public class PlatformStore {
     if (state.classMembers() != null) {
       classMembers.putAll(state.classMembers());
     }
+    if (state.grants() != null) {
+      grants.putAll(state.grants());
+    }
     if (state.receipts() != null) {
       for (Receipt receipt : state.receipts()) {
         putReceipt(receipt);
@@ -464,6 +505,7 @@ public class PlatformStore {
       Map<String, Release> releases,
       Map<String, ClassGroup> classGroups,
       Map<String, ClassMember> classMembers,
+      Map<String, TeachingGrant> grants,
       List<Receipt> receipts,
       Map<String, ReopenRequest> reopenRequests,
       Map<String, ExportJob> exportJobs,
@@ -639,7 +681,17 @@ public class PlatformStore {
     Map<String, String> classMemberSig = new TreeMap<>();
     classMembers.forEach(
         (id, m) ->
-            classMemberSig.put(id, m.groupId() + "|" + m.userId() + "|" + m.active()));
+            classMemberSig.put(
+                id,
+                m.groupId()
+                    + "|"
+                    + m.userId()
+                    + "|"
+                    + m.active()
+                    + "|"
+                    + m.externallyInitialized()));
+    Map<String, String> grantSig = new TreeMap<>();
+    grants.forEach((id, g) -> grantSig.put(id, g.signature()));
     return new Snapshot(
         workSig,
         draftSig,
@@ -654,7 +706,8 @@ public class PlatformStore {
         reportSig,
         adjudicationRecordSig,
         classGroupSig,
-        classMemberSig);
+        classMemberSig,
+        grantSig);
   }
 
   private static String assignmentsSig(WorkItem w) {
@@ -680,5 +733,6 @@ public class PlatformStore {
       Map<String, String> compareReports,
       Map<String, String> adjudicationRecords,
       Map<String, String> classGroups,
-      Map<String, String> classMembers) {}
+      Map<String, String> classMembers,
+      Map<String, String> grants) {}
 }

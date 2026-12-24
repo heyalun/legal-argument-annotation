@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.26",
+  "contractVersion": "v1.27",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -349,12 +349,24 @@
     },
     {
       "domain": "teaching",
+      "method": "POST",
+      "path": "/grants",
+      "note": "授予班级成员资格（v1.27，设计 §6.4 授权与恢复、UC V1.1 §5.3 UC04、FR-F14-08/FR-F16-01）：请求体 `{groupId,userId,scope?,reason?}`（scope 仅支持 `CLASS_MEMBER`，省略默认；未知字段/类型错误/空白/超长 422 `INVALID_OPERAND`）；判定顺序 认证 401 `UNAUTHENTICATED` → 幂等（缺键 400 `IDEMPOTENCY_KEY_REQUIRED`、同键同摘要重放原回执、同键异摘要 409 `KEY_REUSED`，回执对象 `grants`）→ 当前 TEACHER 角色 403 `SCOPE_DENIED` → 载荷结构 422 `INVALID_OPERAND` → 委派依据（目标班级任课教师，未知班级/异班/非 TEACHER 统一 403 `SCOPE_DENIED` 不泄露班级存在性）→ 受权人校验（已注册且持 STUDENT 角色、classId 与目标班级一致，否则 422 `VALIDATION_FAILED` 零副作用）→ 追加独立授予记录（`grantId`、active=true、revision=1，同一 (groupId,userId,scope) 可并存多条）；立即更新有效成员资格并写 GRANT 审计（category=PERSONNEL_CHANGE，object.type=GRANT，before=null，after=完整授予视图含 `classMemberActive`）；成功写回执并返回 200 授予视图 `{grantId,groupId,userId,scope,grantedBy,grantedAt,active,revokedBy,revokedAt,reason,revocationReason,revision,etag,classMemberActive}`；拒绝零副作用。"
+    },
+    {
+      "domain": "teaching",
+      "method": "POST",
+      "path": "/grants/{id}/revoke",
+      "note": "撤回指定班级成员授予（v1.27，设计 §6.4 授权与恢复、UC V1.1 §5.3 UC04、FR-F14-08/FR-F16-01）：请求体可选 `{reason?}`（未知字段/类型错误/空白/超长 422 `INVALID_OPERAND`）；判定顺序 认证 401 `UNAUTHENTICATED` → 可见性/原授予人校验（授予不存在或 grant.grantedBy != 当前主体统一 404 `NOT_VISIBLE`）→ 幂等（缺键 400、同键同摘要重放原回执、同键异摘要 409 `KEY_REUSED`，回执对象为路径 `grantId`）→ 当前 TEACHER 角色 403 `SCOPE_DENIED` → 状态（已撤回 409 `STAGE_CLOSED`）→ 载荷 422 `INVALID_OPERAND` → 仅将指定 grantId 置为非活动并记录 revokedBy/revokedAt/revocationReason、revision+1，其他独立授予与历史保留；重算有效成员资格（外部初始化基线不被改写）立即生效并写 REVOKE 审计（category=PERSONNEL_CHANGE，object.type=GRANT，before/after 为完整授予视图含 `classMemberActive`）；成功写回执并返回 200 授予视图；拒绝零副作用。"
+    },
+    {
+      "domain": "teaching",
       "method": "*",
       "path": "/…",
-      "note": "教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
+      "note": "其余教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",

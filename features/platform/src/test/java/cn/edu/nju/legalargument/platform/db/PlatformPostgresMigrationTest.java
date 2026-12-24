@@ -178,7 +178,7 @@ class PlatformPostgresMigrationTest {
       assertFalse(rerun.changed());
 
       MigrationRunner.Result teachingResult = MigrationRunner.migrate("TEACHING", teaching);
-      assertEquals(List.of(1, 2), teachingResult.appliedNow());
+      assertEquals(List.of(1, 2, 3), teachingResult.appliedNow());
 
       assertTrue(tableExists(formal, "work_item"));
       assertTrue(tableExists(formal, "frozen_version"));
@@ -188,6 +188,7 @@ class PlatformPostgresMigrationTest {
       assertTrue(tableExists(teaching, "attempt"));
       assertTrue(tableExists(teaching, "answer"));
       assertTrue(tableExists(teaching, "release_batch"));
+      assertTrue(tableExists(teaching, "class_member_grant"));
       assertFalse(tableExists(teaching, "work_item"));
       assertFalse(tableExists(teaching, "notification"));
       assertFalse(tableExists(teaching, "frozen_version"));
@@ -586,6 +587,28 @@ class PlatformPostgresMigrationTest {
           "INSERT INTO audit_event(event_id, occurred_at, action, target_id) VALUES ('tev1', now(), 'SUBMIT', 'A1')");
       failsWith(c, "UPDATE audit_event SET action = 'X' WHERE event_id = 'tev1'", "append-only");
       failsWith(c, "DELETE FROM audit_event WHERE event_id = 'tev1'", "append-only");
+
+      exec(
+          c,
+          """
+          INSERT INTO class_member_grant(grant_id, group_id, user_id, scope, granted_by, granted_at)
+          VALUES ('G1', 'g1', 'u_s', 'CLASS_MEMBER', 'u_t', now());
+          UPDATE class_member_grant
+          SET active = false, revoked_by = 'u_t', revoked_at = now(), revision = 2
+          WHERE grant_id = 'G1';
+          """);
+      failsWith(
+          c,
+          "INSERT INTO class_member_grant(grant_id, group_id, user_id, scope, granted_by, granted_at) VALUES ('G2', 'g1', 'u_s', 'OTHER', 'u_t', now())",
+          "class_member_grant_scope_check");
+      failsWith(
+          c,
+          "INSERT INTO class_member_grant(grant_id, group_id, user_id, scope, granted_by, granted_at, active) VALUES ('G3', 'g1', 'u_s', 'CLASS_MEMBER', 'u_t', now(), false)",
+          "class_member_grant_check");
+      failsWith(
+          c,
+          "INSERT INTO class_member_grant(grant_id, group_id, user_id, scope, granted_by, granted_at) VALUES ('G4', 'missing', 'u_s', 'CLASS_MEMBER', 'u_t', now())",
+          "foreign key");
     }
   }
 
