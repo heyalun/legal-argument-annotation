@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -694,6 +695,16 @@ public class PlatformInputController {
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.splitCut(cRev, ordinal, splitOffset16));
     Map<String, Object> resp = cutMutationResponse(work, view);
+    kernel.recordAudit(
+        actor,
+        action,
+        work.id,
+        "拆分切割单元：cRev="
+            + cRev
+            + "，ordinal="
+            + ordinal
+            + "，splitOffset16="
+            + splitOffset16);
     kernel.recordSuccess(actor, action, cRev, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
@@ -727,6 +738,17 @@ public class PlatformInputController {
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.mergeCut(cRev, fromOrdinal, toOrdinal, reason));
     Map<String, Object> resp = cutMutationResponse(work, view);
+    kernel.recordAudit(
+        actor,
+        action,
+        work.id,
+        "合并切割单元：cRev="
+            + cRev
+            + "，"
+            + fromOrdinal
+            + "→"
+            + toOrdinal
+            + (isBlank(reason) ? "" : "，理由：" + reason));
     kernel.recordSuccess(actor, action, cRev, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
@@ -760,6 +782,17 @@ public class PlatformInputController {
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.adjustCutBoundary(cRev, leftOrdinal, newBoundary16, reason));
     Map<String, Object> resp = cutMutationResponse(work, view);
+    kernel.recordAudit(
+        actor,
+        action,
+        work.id,
+        "调整切割边界：cRev="
+            + cRev
+            + "，leftOrdinal="
+            + leftOrdinal
+            + "，newBoundary16="
+            + newBoundary16
+            + (isBlank(reason) ? "" : "，理由：" + reason));
     kernel.recordSuccess(actor, action, cRev, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
@@ -798,6 +831,16 @@ public class PlatformInputController {
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.attachCutReason(cRev, ordinal, reasonCode, reason));
     Map<String, Object> resp = cutMutationResponse(work, view);
+    kernel.recordAudit(
+        actor,
+        action,
+        work.id,
+        "附加切割理由：cRev="
+            + cRev
+            + "，ordinal="
+            + ordinal
+            + (reasonCode == null ? "" : "，reasonCode=" + reasonCode.name())
+            + (isBlank(reason) ? "" : "，理由：" + reason));
     kernel.recordSuccess(actor, action, cRev, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
   }
@@ -832,8 +875,9 @@ public class PlatformInputController {
   }
 
   /**
-   * 发起切割一致性校验（T02）：调用输入域评估差异率并投影回填 {@link WorkItem#cut}，
-   * 若工作项处于 {@code PENDING_CUT} 则推进至 {@code CUT_VERIFYING} 并记 T02 迁移与通知。
+   * 发起切割一致性校验（T02）：要求全部有效命题标注员均已提交个人切割版，调用输入域评估差异率并投影回填
+   * {@link WorkItem#cut}；处于 {@code PENDING_CUT} 或 {@code CUT_ALIGNING} 时按 T02（START_CUT_VERIFY）
+   * 推进至 {@code CUT_VERIFYING}。T02 不在站内通知契约的 STAGE_ADVANCED 触发列表（仅 T03~T09），不写通知。
    */
   @PostMapping("/works/{workId}/cuts/verify")
   public ResponseEntity<?> verifyCutConsistency(
@@ -844,7 +888,7 @@ public class PlatformInputController {
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
     WorkItem work = kernel.visibleWork(actor, workId);
-    String action = "CUT_VERIFY";
+    String action = "START_CUT_VERIFY";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, workId, idemKey, requestHash);
     if (prior != null) {
@@ -853,6 +897,7 @@ public class PlatformInputController {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
+    requireEffectiveCutSubmissions(work);
 
     JsonNode payload = kernel.validatePayload(rawBody);
     String reportId =
@@ -876,11 +921,12 @@ public class PlatformInputController {
 
     syncCutContext(work, snapshot);
     String from = work.state;
-    if ("PENDING_CUT".equals(work.state)) {
+    boolean entersVerify =
+        "PENDING_CUT".equals(work.state) || "CUT_ALIGNING".equals(work.state);
+    if (entersVerify) {
       work.state = "CUT_VERIFYING";
       work.revision++;
       kernel.recordTransition("T02", action, from, work.state, actor, "发起切割一致性校验");
-      kernel.notifyStageAdvanced(work, actor, "T02", from, work.state);
     } else {
       work.revision++;
     }
@@ -977,6 +1023,41 @@ public class PlatformInputController {
     if (!CUT_EDITABLE_STATES.contains(work.state)) {
       throw kernel.rejectStage(
           work, "工作项处于待切割、待切割校验或切割待对齐", "切割阶段已关闭，当前仅可只读查看");
+    }
+  }
+
+  /**
+   * T02 守卫：已归集本轮全部有效命题标注员的切割提交（有效分配 ∩ 已注册且持角色；有效集为空时拒绝）。
+   * 被拒请求在调用输入域与修改工作项之前抛出，保持零副作用。
+   */
+  private void requireEffectiveCutSubmissions(WorkItem work) {
+    Set<String> effective =
+        kernel.effectiveAssigned(work, PlatformKernel.PROPOSITION_ANNOTATOR_ROLE);
+    if (effective.isEmpty()) {
+      throw kernel.rejectStage(
+          work,
+          "本轮尚无有效命题标注员分配，无法归集切割提交",
+          "先配置本轮有效命题标注员并待其提交个人切割版");
+    }
+    Set<String> submitted = new LinkedHashSet<>();
+    for (CutRevisionEditor.CutRevision rev : inputFacade.listWorkCuts(work.id)) {
+      if (rev.purpose() == CutRevisionEditor.Purpose.PERSONAL
+          && rev.submitted()
+          && effective.contains(rev.ownerId())) {
+        submitted.add(rev.ownerId());
+      }
+    }
+    if (!submitted.containsAll(effective)) {
+      List<String> missing = new ArrayList<>();
+      for (String id : effective) {
+        if (!submitted.contains(id)) {
+          missing.add(id);
+        }
+      }
+      throw kernel.rejectStage(
+          work,
+          "尚未归集全部有效命题标注员的切割提交（缺少：" + String.join("、", missing) + "）",
+          "待全部有效命题标注员提交个人切割版后再发起 T02 校验");
     }
   }
 
