@@ -637,6 +637,7 @@ public class PlatformInputController {
       @PathVariable String workId,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -650,6 +651,7 @@ public class PlatformInputController {
     kernel.requireWriteScope(actor, work, "CUT");
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     String requestedCRev = payload == null ? null : textOrNull(payload, "cRev");
@@ -660,6 +662,7 @@ public class PlatformInputController {
             new InputPlatformFacade.InitPersonalCutRequest(
                 cRev, work.id, work.docId, work.dRev, work.gRev, actor.id()));
     InputPlatformFacade.CutMutationView view = unwrap(result);
+    work.revision++;
 
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(actor, action, work.id, "初始化个人切割草稿 " + view.revision().cRev());
@@ -673,6 +676,7 @@ public class PlatformInputController {
       @PathVariable String cRev,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -687,6 +691,7 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireOwnedPersonalCut(actor, work, cRev);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     int ordinal = requireInt(payload, "ordinal", cRev);
@@ -694,6 +699,7 @@ public class PlatformInputController {
 
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.splitCut(cRev, ordinal, splitOffset16));
+    work.revision++;
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(
         actor,
@@ -715,6 +721,7 @@ public class PlatformInputController {
       @PathVariable String cRev,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -729,6 +736,7 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireOwnedPersonalCut(actor, work, cRev);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     int fromOrdinal = requireInt(payload, "fromOrdinal", cRev);
@@ -737,6 +745,7 @@ public class PlatformInputController {
 
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.mergeCut(cRev, fromOrdinal, toOrdinal, reason));
+    work.revision++;
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(
         actor,
@@ -759,6 +768,7 @@ public class PlatformInputController {
       @PathVariable String cRev,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -773,6 +783,7 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireOwnedPersonalCut(actor, work, cRev);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     int leftOrdinal = requireInt(payload, "leftOrdinal", cRev);
@@ -781,6 +792,7 @@ public class PlatformInputController {
 
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.adjustCutBoundary(cRev, leftOrdinal, newBoundary16, reason));
+    work.revision++;
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(
         actor,
@@ -803,6 +815,7 @@ public class PlatformInputController {
       @PathVariable String cRev,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -817,6 +830,7 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireOwnedPersonalCut(actor, work, cRev);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     int ordinal = requireInt(payload, "ordinal", cRev);
@@ -830,6 +844,7 @@ public class PlatformInputController {
 
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.attachCutReason(cRev, ordinal, reasonCode, reason));
+    work.revision++;
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(
         actor,
@@ -851,6 +866,7 @@ public class PlatformInputController {
       @PathVariable String cRev,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -865,9 +881,11 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireOwnedPersonalCut(actor, work, cRev);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     InputPlatformFacade.CutMutationView view =
         unwrap(inputFacade.submitPersonalCut(cRev, Instant.now()));
+    work.revision++;
     Map<String, Object> resp = cutMutationResponse(work, view);
     kernel.recordAudit(actor, action, work.id, "提交个人切割版 " + view.revision().cRev());
     kernel.recordSuccess(actor, action, cRev, idemKey, requestHash, 200, resp, work.revision);
@@ -884,6 +902,7 @@ public class PlatformInputController {
       @PathVariable String workId,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -898,6 +917,7 @@ public class PlatformInputController {
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
     requireEffectiveCutSubmissions(work);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     String reportId =
@@ -952,6 +972,7 @@ public class PlatformInputController {
       @PathVariable String workId,
       @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody(required = false) String rawBody,
       HttpServletRequest request) {
     Actor actor = kernel.authenticate(actorHeader);
@@ -965,6 +986,7 @@ public class PlatformInputController {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
     kernel.requireNotArchived(work);
     requireCutEditableState(work);
+    kernel.requireIfMatch(ifMatch, work.etag());
 
     JsonNode payload = kernel.validatePayload(rawBody);
     String cRev =

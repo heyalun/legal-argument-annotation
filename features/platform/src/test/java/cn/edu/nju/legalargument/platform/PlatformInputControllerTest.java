@@ -338,19 +338,70 @@ class PlatformInputControllerTest {
             .andReturn();
     assertEquals(404, outsiderGet.getResponse().getStatus());
 
-    // 4. p1、p2 各自初始化个人切割草稿
+    // 4. p1、p2 各自初始化个人切割草稿；切割写接口强制 If-Match
+    String workEtag = store.work(workId).etag();
+    long revisionBefore = store.work(workId).revision;
+    MvcResult initNoIfMatch =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/init", workId)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-init-no-if-match-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(428, initNoIfMatch.getResponse().getStatus());
+    assertEquals(
+        "PRECONDITION_REQUIRED", json(initNoIfMatch).path("error").path("code").asText());
+    assertEquals(revisionBefore, store.work(workId).revision);
+
+    MvcResult initStale =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/init", workId)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-init-stale-" + suffix)
+                    .header("If-Match", "\"999\"")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(412, initStale.getResponse().getStatus());
+    assertEquals("REV_CONFLICT", json(initStale).path("error").path("code").asText());
+    assertEquals(revisionBefore, store.work(workId).revision);
+
     MvcResult p1Init =
         mvc.perform(
                 post("/api/v1/annotation/works/{w}/cuts/init", workId)
                     .header("X-Actor-Id", "p1")
                     .header("Idempotency-Key", "e2e-p1-init-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{}"))
             .andReturn();
     assertEquals(200, p1Init.getResponse().getStatus());
+    String etagAfterP1Init = json(p1Init).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterP1Init);
+    assertFalse(etagAfterP1Init.equals(workEtag));
+    workEtag = etagAfterP1Init;
     JsonNode p1Cut = json(p1Init).path("cutRevision");
     String p1CRev = p1Cut.path("cRev").asText();
     assertTrue(p1Cut.path("units").size() >= 2);
+
+    // 个人切割编辑/提交路由缺失 If-Match 一律 428 PRECONDITION_REQUIRED 且零写入
+    for (String cutAction : List.of("split", "merge", "boundary", "reason", "submit")) {
+      MvcResult noIfMatch =
+          mvc.perform(
+                  post("/api/v1/annotation/works/{w}/cuts/{cRev}/" + cutAction, workId, p1CRev)
+                      .header("X-Actor-Id", "p1")
+                      .header("Idempotency-Key", "e2e-p1-" + cutAction + "-no-if-match-" + suffix)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("{}"))
+              .andReturn();
+      assertEquals(428, noIfMatch.getResponse().getStatus(), cutAction);
+      assertEquals(
+          "PRECONDITION_REQUIRED",
+          json(noIfMatch).path("error").path("code").asText(),
+          cutAction);
+      assertEquals(workEtag, store.work(workId).etag(), cutAction);
+    }
 
     // R-ROLE-06：p2 看不到 p1 的未提交草稿，也无法修改 p1 的 cRev（404）
     MvcResult p2ListBefore =
@@ -376,10 +427,15 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/init", workId)
                     .header("X-Actor-Id", "p2")
                     .header("Idempotency-Key", "e2e-p2-init-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{}"))
             .andReturn();
     assertEquals(200, p2Init.getResponse().getStatus());
+    String etagAfterP2Init = json(p2Init).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterP2Init);
+    assertFalse(etagAfterP2Init.equals(workEtag));
+    workEtag = etagAfterP2Init;
     String p2CRev = json(p2Init).path("cutRevision").path("cRev").asText();
 
     // p1 做一次拆分再合并回来，确保编辑接口工作正常
@@ -391,24 +447,53 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/{cRev}/split", workId, p1CRev)
                     .header("X-Actor-Id", "p1")
                     .header("Idempotency-Key", "e2e-p1-split-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(Map.of("ordinal", 1, "splitOffset16", mid))))
             .andReturn();
     assertEquals(200, p1Split.getResponse().getStatus());
     assertEquals(p1Cut.path("units").size() + 1, json(p1Split).path("cutRevision").path("units").size());
+    String etagBeforeMerge = workEtag;
+    String etagAfterSplit = json(p1Split).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterSplit);
+    assertFalse(etagAfterSplit.equals(etagBeforeMerge));
+    workEtag = etagAfterSplit;
+
+    String mergeBody =
+        mapper.writeValueAsString(
+            Map.of("fromOrdinal", 1, "toOrdinal", 2, "reason", "还原相邻单元"));
+    // 旧 ETag 412 REV_CONFLICT 且零写入
+    MvcResult staleMerge =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/merge", workId, p1CRev)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-merge-stale-" + suffix)
+                    .header("If-Match", etagBeforeMerge)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mergeBody))
+            .andReturn();
+    assertEquals(412, staleMerge.getResponse().getStatus());
+    assertEquals("REV_CONFLICT", json(staleMerge).path("error").path("code").asText());
+    assertEquals(workEtag, store.work(workId).etag());
+    assertTrue(
+        store.auditEvents().stream()
+            .noneMatch(e -> "CUT_MERGE".equals(e.action()) && workId.equals(e.objectId())));
 
     MvcResult p1Merge =
         mvc.perform(
                 post("/api/v1/annotation/works/{w}/cuts/{cRev}/merge", workId, p1CRev)
                     .header("X-Actor-Id", "p1")
                     .header("Idempotency-Key", "e2e-p1-merge-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        mapper.writeValueAsString(
-                            Map.of("fromOrdinal", 1, "toOrdinal", 2, "reason", "还原相邻单元"))))
+                    .content(mergeBody))
             .andReturn();
     assertEquals(200, p1Merge.getResponse().getStatus());
     assertEquals(p1Cut.path("units").size(), json(p1Merge).path("cutRevision").path("units").size());
+    String etagAfterMerge = json(p1Merge).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterMerge);
+    assertFalse(etagAfterMerge.equals(workEtag));
+    workEtag = etagAfterMerge;
     assertTrue(
         store.auditEvents().stream()
             .anyMatch(e -> "CUT_SPLIT".equals(e.action()) && workId.equals(e.objectId())));
@@ -422,11 +507,16 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/{cRev}/submit", workId, p1CRev)
                     .header("X-Actor-Id", "p1")
                     .header("Idempotency-Key", "e2e-p1-sub-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{}"))
             .andReturn();
     assertEquals(200, p1Sub.getResponse().getStatus());
     assertTrue(json(p1Sub).path("cutRevision").path("submitted").asBoolean());
+    String etagAfterP1Sub = json(p1Sub).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterP1Sub);
+    assertFalse(etagAfterP1Sub.equals(workEtag));
+    workEtag = etagAfterP1Sub;
 
     // T02 守卫：尚有有效命题标注员未提交时不得发起校验（409 STAGE_CLOSED，零写入）
     MvcResult missingSubmit =
@@ -447,10 +537,29 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/{cRev}/submit", workId, p2CRev)
                     .header("X-Actor-Id", "p2")
                     .header("Idempotency-Key", "e2e-p2-sub-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{}"))
             .andReturn();
     assertEquals(200, p2Sub.getResponse().getStatus());
+    String etagAfterP2Sub = json(p2Sub).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterP2Sub);
+    assertFalse(etagAfterP2Sub.equals(workEtag));
+    workEtag = etagAfterP2Sub;
+
+    MvcResult verifyNoIfMatch =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/verify", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-verify-no-if-match-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(428, verifyNoIfMatch.getResponse().getStatus());
+    assertEquals(
+        "PRECONDITION_REQUIRED", json(verifyNoIfMatch).path("error").path("code").asText());
+    assertEquals("PENDING_CUT", store.work(workId).state);
+    assertTrue(store.transitions().isEmpty());
 
     // 6. pa 发起 T02 切割一致性校验（PENDING_CUT -> CUT_VERIFYING）
     MvcResult verifyRes =
@@ -458,6 +567,7 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/verify", workId)
                     .header("X-Actor-Id", "pa")
                     .header("Idempotency-Key", "e2e-verify-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         mapper.writeValueAsString(
@@ -467,6 +577,10 @@ class PlatformInputControllerTest {
     JsonNode verifyJson = json(verifyRes);
     assertEquals("CUT_VERIFYING", verifyJson.path("state").asText());
     assertEquals("PASS_DIFF_RATE", verifyJson.path("snapshot").path("recommendedRoute").asText());
+    String etagAfterVerify = verifyJson.path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterVerify);
+    assertFalse(etagAfterVerify.equals(workEtag));
+    workEtag = etagAfterVerify;
     assertEquals("START_CUT_VERIFY", store.transitions().get(0).action());
     assertEquals("PENDING_CUT", store.transitions().get(0).fromState());
     assertEquals("CUT_VERIFYING", store.transitions().get(0).toState());
@@ -482,6 +596,7 @@ class PlatformInputControllerTest {
                 post("/api/v1/annotation/works/{w}/cuts/verify", workId)
                     .header("X-Actor-Id", "pa")
                     .header("Idempotency-Key", "e2e-verify-realign-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         mapper.writeValueAsString(
@@ -492,6 +607,10 @@ class PlatformInputControllerTest {
             .andReturn();
     assertEquals(200, realignVerify.getResponse().getStatus());
     assertEquals("CUT_VERIFYING", json(realignVerify).path("state").asText());
+    String etagAfterRealign = json(realignVerify).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterRealign);
+    assertFalse(etagAfterRealign.equals(workEtag));
+    workEtag = etagAfterRealign;
     assertTrue(
         store.transitions().stream()
             .anyMatch(
@@ -501,12 +620,26 @@ class PlatformInputControllerTest {
                         && "CUT_ALIGNING".equals(t.fromState())
                         && "CUT_VERIFYING".equals(t.toState())));
 
+    MvcResult unifiedNoIfMatch =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/unified", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-unified-no-if-match-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(428, unifiedNoIfMatch.getResponse().getStatus());
+    assertEquals(
+        "PRECONDITION_REQUIRED", json(unifiedNoIfMatch).path("error").path("code").asText());
+    assertEquals(workEtag, store.work(workId).etag());
+
     // 7. pa 生成统一切割版
     MvcResult unifiedRes =
         mvc.perform(
                 post("/api/v1/annotation/works/{w}/cuts/unified", workId)
                     .header("X-Actor-Id", "pa")
                     .header("Idempotency-Key", "e2e-unified-" + suffix)
+                    .header("If-Match", workEtag)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         mapper.writeValueAsString(
@@ -518,6 +651,8 @@ class PlatformInputControllerTest {
             .andReturn();
     assertEquals(200, unifiedRes.getResponse().getStatus());
     String etagAfterUnified = json(unifiedRes).path("etag").asText();
+    assertEquals(store.work(workId).etag(), etagAfterUnified);
+    assertFalse(etagAfterUnified.equals(workEtag));
     String unifiedCRev = json(unifiedRes).path("unifiedCut").path("cRev").asText();
     assertFalse(unifiedCRev.isBlank());
 
