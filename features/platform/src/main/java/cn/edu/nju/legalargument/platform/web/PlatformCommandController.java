@@ -43,6 +43,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
@@ -1724,16 +1725,15 @@ public class PlatformCommandController {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
     kernel.requireNotArchived(work);
 
-    CutContext cut = work.cut;
+    CutContext cut = projectCutContext(workId, work.cut);
     String route;
 
     if ("CUT_VERIFYING".equals(work.state)) {
-      boolean zeroDenominator =
-          cut.cutCount >= 2 && cut.medianDenominator != null && cut.medianDenominator == 0;
+      boolean zeroDenominator = cut.medianDenominator != null && cut.medianDenominator == 0;
       if (zeroDenominator) {
         throw kernel.rejectStage(
             work,
-            "存在多份切割且中位分母 m=0（d/m 不可定义），须先完成切割并补齐有效切割结果",
+            "切割基准边界数为 0（中位分母 m=0，d/m 不可定义），须先完成切割并补齐有效切割结果",
             "补齐或重切切割后经 T02 重新校验");
       }
       if (cut.cutCount <= 1) {
@@ -1837,6 +1837,35 @@ public class PlatformCommandController {
     resp.put("etag", work.etag());
     kernel.recordSuccess(actor, action, workId, idemKey, requestHash, 200, resp, work.revision);
     return kernel.jsonOk(resp);
+  }
+
+  /**
+   * 输入域已产出切割校验快照时以其回填平台 CutContext（T02→T03/T04 门禁唯一口径，不在平台层重复计算
+   * 差异率与争议轮次）；尚未接入输入状态时沿用工作项既有 cut 值，保持既有行为不变。
+   */
+  private CutContext projectCutContext(String workId, CutContext fallback) {
+    InputPlatformFacade input = inputFacadeProvider.getIfAvailable();
+    if (input == null) {
+      return fallback;
+    }
+    Optional<InputPlatformFacade.CutVerificationSnapshot> found =
+        input.getCutVerificationSnapshot(workId);
+    if (found.isEmpty()) {
+      return fallback;
+    }
+    InputPlatformFacade.CutVerificationSnapshot snapshot = found.get();
+    CutContext projected = new CutContext();
+    projected.cutCount = snapshot.cutCount();
+    projected.medianDenominator = snapshot.medianDenominator();
+    projected.diffRate = snapshot.diffRate() == null ? 0.0 : snapshot.diffRate();
+    projected.threshold = snapshot.threshold();
+    projected.verifyRounds = snapshot.verifyRounds();
+    projected.recutPerformed = snapshot.recutPerformed();
+    projected.proportionDisputeRaised = snapshot.proportionDisputeRaised();
+    projected.independentReports = new ArrayList<>(snapshot.independentReportIds());
+    projected.adjudicatorUnifiedCut = snapshot.adjudicatorUnifiedCut();
+    projected.adjudicatorBenchmarkCut = snapshot.adjudicatorBenchmarkCut();
+    return projected;
   }
 
   /**
