@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
@@ -650,6 +651,8 @@ final class ContractCaseSupport {
     }
     store.putWork(work);
     seedAdjudicatorRelations(work, g, store);
+    // v1.26（issue #102 / NC-87~89）：物化当前有效关系裁定者的关系轮认定记录
+    seedRelationAdjudicationRecord(work, g, store);
     // v1.11：为种子工作项绑定默认命题工作区（T06 真实冻结与关系校验均需要当前冻结快照）
     PropositionTestSupport.attach(store, work);
     return work;
@@ -705,6 +708,88 @@ final class ContractCaseSupport {
     draft.graphRevision = draft.relations.size();
     draft.graphDirty = !draft.relations.isEmpty();
     store.putDraft(draft);
+  }
+
+  /**
+   * v1.26（issue #102 / NC-87~89）：以 given.relationAdjudicationRecord 物化当前有效关系裁定者的关系轮认定记录。
+   */
+  private static void seedRelationAdjudicationRecord(
+      WorkItem work, JsonNode g, PlatformStore store) {
+    JsonNode rec = g.path("relationAdjudicationRecord");
+    if (!rec.isObject()) {
+      return;
+    }
+    if (!g.has("adjudicatorRelations")) {
+      // @TestFactory 动态用例共享同一内存 store：未给出权威关系草稿时清除前序用例遗留草稿，按零关系语义构造
+      List<String> stale =
+          store.drafts().values().stream()
+              .filter(
+                  d ->
+                      work.id.equals(d.workId)
+                          && "RELATION".equals(d.kind)
+                          && "ADJUDICATE_RELATION".equals(d.operation))
+              .map(d -> d.id)
+              .toList();
+      stale.forEach(id -> store.drafts().remove(id));
+    }
+    String owner = firstEffectiveAdjudicator(work, store);
+    List<AdjudicationRecord.Item> items = new ArrayList<>();
+    int n = 0;
+    for (JsonNode item : rec.path("items")) {
+      n++;
+      String type = null;
+      List<String> operands = new ArrayList<>();
+      JsonNode signature = item.path("signature");
+      if (signature.isObject()) {
+        type = signature.path("type").asText("");
+        for (JsonNode op : signature.path("operands")) {
+          operands.add(op.asText(""));
+        }
+      }
+      List<String> versionUserIds = new ArrayList<>();
+      for (JsonNode u : item.path("versionUserIds")) {
+        versionUserIds.add(u.asText());
+      }
+      AdjudicationRecord.Target target =
+          new AdjudicationRecord.Target(
+              "RELATION",
+              item.path("differenceCode").asText("DIRECTION_OR_TARGET_MISMATCH"),
+              null,
+              item.hasNonNull("relationId") ? item.get("relationId").asText() : null,
+              type == null || type.isBlank() ? null : type,
+              type == null || type.isBlank() ? List.of() : operands,
+              versionUserIds);
+      List<String> clauses = new ArrayList<>();
+      for (JsonNode c : item.path("guideClauses")) {
+        clauses.add(c.asText());
+      }
+      if (clauses.isEmpty()) {
+        clauses.add("指南 §5.1");
+      }
+      items.add(
+          new AdjudicationRecord.Item(
+              item.path("recordId").asText("adj_item_" + n),
+              target,
+              item.path("method").asText("ADOPT_ANNOTATOR"),
+              item.hasNonNull("sourceSubmissionId") ? item.get("sourceSubmissionId").asText() : null,
+              null,
+              clauses,
+              item.path("reason").asText("对照认定"),
+              owner,
+              "2026-12-24T00:00:00Z"));
+    }
+    store.putAdjudicationRecord(
+        new AdjudicationRecord(
+            rec.path("recordId").asText("adr_rel_seed"),
+            work.id,
+            "RELATION",
+            owner,
+            1,
+            rec.path("reportId").asText("cr_seed"),
+            rec.path("submissionSetDigest").asText("digest"),
+            items,
+            List.of(),
+            "2026-12-24T00:00:00Z"));
   }
 
   private static String firstEffectiveAdjudicator(WorkItem work, PlatformStore store) {

@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.25",
+  "contractVersion": "v1.26",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-24",
   "sources": [
     "SRS v4.0 FR-F2-01~FR-F2-10",
     "SRS v4.0 FR-F1-08",
@@ -477,7 +477,8 @@
         "定稿前结构完整性校验通过：关系编号连续、每条关系两端存在、无指向未冻结要素的悬空关系、嵌套括号逐层匹配、无循环引用（FR-F7-08）",
         "提交集合摘要与当前集合一致（设计 §3.5.2）",
         "v1.17（FR-F7-08 / 设计 §3.5.2）：定稿请求须显式 confirm=true（零关系同样须确认；缺失/null/false/非布尔 → 422 VALIDATION_FAILED）并携带非空提交集合摘要 submissionDigest（GET /works/{w} 的 relationSubmissionDigest；缺失/null/非字符串/空串/空白 → 422 INVALID_OPERAND，平台不补默认值；不一致 → 409 BASE_CHANGED）；以当前 ACTIVE 冻结命题快照为权威命题集、以权威关系集调用 relation-render 域 RelationFinalizeCheck.check(scope, propositions, entries, Numbering(1, relationId→seq))：显示号取草稿持久化 seq（1 起），混排命题按显示号在前、子关系按 relationId 字典序在后，Entries 传已持久化 expression 原串；任一阻断问题（FN-03~08：编号连续唯一、关系两端存在且属本文书当前冻结 pRev、子关系存在、嵌套模板与 J/I 规范化顺序、无环、S/A 冲突须有例外理由、表达式逐词匹配）→ 422 VALIDATION_FAILED 并逐项定位，不签发 rRev/finalId",
-        "v1.17 权威关系集口径：本工作项当前活跃 pRev 上当前唯一有效关系裁定者（已注册且持 RELATION_ADJUDICATOR ∩ 本工作项分配）的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）的 relations[]；该裁定者无此类草稿或草稿为空 → 权威关系集为空集（零关系，manualConfirmationRequired=true，仍须 confirm）；同一裁定者在活跃 pRev 上多于一份关系定稿草稿 → 409 STAGE_CLOSED（无法确定权威关系集）；旧 pRev 草稿视为历史不参与；缺失 ACTIVE 冻结快照或绑定不一致 → 409 BASE_CHANGED（不回退其他版本）；F6 告警（NESTING_TOO_DEEP 等）仅在响应 warnings 回显、不阻断，CROSS_TYPE_ATTACK / UNUSUAL_SUPPORT 的确认理由已在新增关系时按门禁校验"
+        "v1.17 权威关系集口径：本工作项当前活跃 pRev 上当前唯一有效关系裁定者（已注册且持 RELATION_ADJUDICATOR ∩ 本工作项分配）的关系定稿草稿（kind=RELATION、operation=ADJUDICATE_RELATION、boundPRev=activePRev）的 relations[]；该裁定者无此类草稿或草稿为空 → 权威关系集为空集（零关系，manualConfirmationRequired=true，仍须 confirm）；同一裁定者在活跃 pRev 上多于一份关系定稿草稿 → 409 STAGE_CLOSED（无法确定权威关系集）；旧 pRev 草稿视为历史不参与；缺失 ACTIVE 冻结快照或绑定不一致 → 409 BASE_CHANGED（不回退其他版本）；F6 告警（NESTING_TOO_DEEP 等）仅在响应 warnings 回显、不阻断，CROSS_TYPE_ATTACK / UNUSUAL_SUPPORT 的确认理由已在新增关系时按门禁校验",
+          "v1.26（issue #102）：定稿前须将当前唯一有效关系裁定者的关系轮逐条认定记录（GET /works/{w}/adjudication-records/RELATION）与权威关系集对照：权威关系集非空时，记录中每条 method=ADOPT_ANNOTATOR 认定的目标关系规范签名（目标 signature，缺省时按记录 reportId 的来源版本 relationId 定位）必须出现在权威关系集规范签名（与正式关系比对报告同口径）中，否则 422 VALIDATION_FAILED（details 定位 adjudicationRecord.items[i]，零副作用）；权威关系集缺失或为空时，记录含 ADOPT_ANNOTATOR 项直接 422 VALIDATION_FAILED（须先保存权威关系裁定草稿或修正认定记录，不得以零关系确认绕过），仅含 REDRAW 等非采纳项须请求体显式 noRelationConfirmed=true（缺失/非布尔 true → 422 VALIDATION_FAILED，details.field=noRelationConfirmed）；无记录或记录 items[] 为空时维持 v1.17 口径（confirm=true 即可，manualConfirmationRequired=true）；本对照在结构完整性 422 之后、状态写入之前执行，失败不写状态/rRev/FinalSnapshot/审计/回执/通知"
       ],
       "effects": [
         "同一事务冻结 rRev 与 FinalSnapshot（finalId 固定 workId、pRev、rRev、gRev、dRev 及两轮裁定链）",
@@ -495,7 +496,7 @@
         "FR-F15-06",
         "BR13"
       ],
-      "note": " v1.17（FR-F7-08 / 设计 §3.5.2）：定稿接入 RelationFinalizeCheck 与提交集合摘要；请求体 `{confirm: true, submissionDigest}`，判定顺序 状态/人员/提交齐备 409 → If-Match 428/412 → 载荷 422 → confirm 422 → 摘要缺失 422 INVALID_OPERAND / 过期 409 BASE_CHANGED → 冻结快照/权威关系集 409 → 结构完整性 422 → 提交 200。"
+      "note": " v1.17（FR-F7-08 / 设计 §3.5.2）：定稿接入 RelationFinalizeCheck 与提交集合摘要；请求体 `{confirm: true, submissionDigest[, noRelationConfirmed]}`，判定顺序 状态/人员/提交齐备 409 → If-Match 428/412 → 载荷 422 → confirm 422 → 摘要缺失 422 INVALID_OPERAND / 过期 409 BASE_CHANGED → 冻结快照/权威关系集 409 → 结构完整性 422 → 认定记录与权威关系集对照 422 → 提交 200。 v1.26（issue #102）：认定对照规则见 guards（ADOPT 采纳项须在权威草稿中；零关系且仅有非采纳认定项须显式 noRelationConfirmed=true）。"
     },
     {
       "id": "T09",

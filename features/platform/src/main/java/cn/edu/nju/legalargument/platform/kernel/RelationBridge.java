@@ -3,6 +3,7 @@ package cn.edu.nju.legalargument.platform.kernel;
 import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.relationrender.RelationFinalizeCheck;
+import cn.edu.nju.legalargument.relationrender.RelationSignatures;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -189,6 +190,44 @@ public final class RelationBridge {
         "VALIDATION_FAILED",
         details,
         "定稿前关系结构完整性校验未通过（FR-F7-08）：" + result.issues().size() + " 项阻断");
+  }
+
+  /**
+   * 权威关系集规范签名（v1.26，issue #102）：与正式关系比对报告同口径，按 relationId → Signature(type, operands)
+   * 返回；调用前须已通过 {@link RelationFinalizeCheck#check}。空关系集返回空映射。
+   */
+  public static Map<String, RelationSignatures.Signature> signatures(
+      List<RelationFinalizeCheck.Entry> entries,
+      RelationValidator.Scope scope,
+      List<RelationValidator.Proposition> propositions) {
+    if (entries.isEmpty()) {
+      return Map.of();
+    }
+    List<RelationValidator.Relation> relations = new ArrayList<>();
+    for (RelationFinalizeCheck.Entry entry : entries) {
+      relations.add(entry.relation());
+    }
+    try {
+      List<RelationSignatures.Signed> signed =
+          RelationSignatures.sameVersion(
+                  List.of(new RelationValidator.Context(scope, propositions, relations)))
+              .getFirst();
+      Map<String, RelationSignatures.Signature> out = new LinkedHashMap<>();
+      for (RelationSignatures.Signed item : signed) {
+        out.put(item.original().id(), item.signature());
+      }
+      return out;
+    } catch (RelationSignatures.Incomparable ex) {
+      throw new ApiException(
+          "VALIDATION_FAILED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "relations",
+                  ex.original() == null ? null : ex.original().id(),
+                  "权威关系集无法生成规范签名：" + ex.getMessage(),
+                  null)),
+          "定稿前无法核对权威关系集规范签名");
+    }
   }
 
   /** F6 告警回显（非阻断）：层级过深/跨类型反对/不典型支持已在新增关系时按确认理由门禁处理。 */

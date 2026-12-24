@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
@@ -502,6 +503,137 @@ class PlatformFinalizeFlowTest {
     assertTrue(combined.contains("无法确定权威关系集"), "拒绝应说明多份草稿原因：" + raw(multi));
     assertEquals(before, store.snapshot(), "多份定稿草稿拒绝不得产生任何副作用");
     assertEquals("PENDING_RELATION_ADJUDICATION", store.work(multiWorkId).state);
+  }
+
+  /**
+   * 5）v1.26（issue #102）：关系认定记录与权威关系集对照守卫——
+   * 采纳项签名匹配权威草稿时放行；不匹配或权威草稿缺失且有采纳项 → 422 零副作用；
+   * 零关系仅 REDRAW 认定须显式 noRelationConfirmed=true，非布尔 true 同样拒绝。
+   */
+  @Test
+  void relationAdjudicationRecordMustMatchAuthoritativeDraftAtFinalize() throws Exception {
+    // 采纳签名与权威草稿一致 → 200
+    String matchedWork = publishWork("k-adj-match");
+    String matchedPRev = toRelationAdjudication(matchedWork, "k-adj-match");
+    Draft matchedDraft = adjudicatorDraft(matchedWork, matchedPRev);
+    matchedDraft.relations.add(
+        storedRelation(
+            "R-01", "S", matchedPRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    relationAdjudicationRecord(matchedWork, "ADOPT_ANNOTATOR", "R-01", "S", List.of("Pp1", "Pp2"));
+    MvcResult matched =
+        finalize(matchedWork, "k-adj-match-final", finalizeBody(relationDigest(matchedWork, "ra")));
+    assertEquals(200, matched.getResponse().getStatus(), raw(matched));
+    assertEquals(1, json(matched).path("relationCount").asInt());
+    assertEquals("FINALIZED", store.work(matchedWork).state);
+
+    // 采纳签名（方向相反）未出现在权威草稿 → 422 VALIDATION_FAILED 定位且零副作用
+    String mismatchWork = publishWork("k-adj-mismatch");
+    String mismatchPRev = toRelationAdjudication(mismatchWork, "k-adj-mismatch");
+    Draft mismatchDraft = adjudicatorDraft(mismatchWork, mismatchPRev);
+    mismatchDraft.relations.add(
+        storedRelation(
+            "R-01", "S", mismatchPRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    relationAdjudicationRecord(mismatchWork, "ADOPT_ANNOTATOR", "R-01", "S", List.of("Pp2", "Pp1"));
+    String mismatchDigest = relationDigest(mismatchWork, "ra");
+    var before = store.snapshot();
+    MvcResult mismatch =
+        finalize(mismatchWork, "k-adj-mismatch-final", finalizeBody(mismatchDigest));
+    assertEquals(422, mismatch.getResponse().getStatus(), raw(mismatch));
+    JsonNode mismatchBody = json(mismatch);
+    assertEquals("VALIDATION_FAILED", mismatchBody.path("error").path("code").asText(), raw(mismatch));
+    String details = mismatchBody.path("error").path("details").toString();
+    assertTrue(details.contains("adjudicationRecord.items[0]"), "details 应定位认定项：" + details);
+    assertTrue(details.contains("S(Pp2,Pp1)"), "details 应给出采纳签名：" + details);
+    assertEquals(before, store.snapshot(), "认定对照拒绝不得产生副作用");
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(mismatchWork).state);
+
+    // 权威草稿缺失但存在 ADOPT_ANNOTATOR → 即使 noRelationConfirmed=true 也拒绝
+    String adoptZeroWork = publishWork("k-adj-adopt-zero");
+    toRelationAdjudication(adoptZeroWork, "k-adj-adopt-zero");
+    relationAdjudicationRecord(adoptZeroWork, "ADOPT_ANNOTATOR", "R-01", "S", List.of("Pp1", "Pp2"));
+    String adoptZeroDigest = relationDigest(adoptZeroWork, "ra");
+    var adoptBefore = store.snapshot();
+    MvcResult adoptZero =
+        finalize(
+            adoptZeroWork,
+            "k-adj-adopt-zero-final",
+            "{\"confirm\":true,\"submissionDigest\":\""
+                + adoptZeroDigest
+                + "\",\"noRelationConfirmed\":true}");
+    assertEquals(422, adoptZero.getResponse().getStatus(), raw(adoptZero));
+    String adoptDetails = json(adoptZero).path("error").path("details").toString();
+    assertTrue(adoptDetails.contains("adjudicationRecord.items[0]"), adoptDetails);
+    assertTrue(adoptDetails.contains("R-01"), adoptDetails);
+    assertEquals(adoptBefore, store.snapshot(), "零关系含采纳项拒绝不得产生副作用");
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(adoptZeroWork).state);
+
+    // 零关系仅 REDRAW 认定：未带/非布尔 true → 422；显式 noRelationConfirmed=true → 200 零关系定稿
+    String redrawWork = publishWork("k-adj-redraw");
+    toRelationAdjudication(redrawWork, "k-adj-redraw");
+    relationAdjudicationRecord(redrawWork, "REDRAW", "R-01", "S", List.of("Pp1", "Pp2"));
+    String redrawDigest = relationDigest(redrawWork, "ra");
+    var redrawBefore = store.snapshot();
+    for (String body :
+        new String[] {
+          finalizeBody(redrawDigest),
+          "{\"confirm\":true,\"submissionDigest\":\"" + redrawDigest + "\",\"noRelationConfirmed\":\"true\"}",
+          "{\"confirm\":true,\"submissionDigest\":\"" + redrawDigest + "\",\"noRelationConfirmed\":false}"
+        }) {
+      MvcResult rejected = finalize(redrawWork, "k-adj-redraw-final", body);
+      assertEquals(422, rejected.getResponse().getStatus(), raw(rejected));
+      assertTrue(
+          json(rejected).path("error").path("details").toString().contains("noRelationConfirmed"),
+          raw(rejected));
+      assertEquals(redrawBefore, store.snapshot(), "未显式确认零关系不得产生副作用");
+      assertEquals("PENDING_RELATION_ADJUDICATION", store.work(redrawWork).state);
+    }
+    MvcResult redrawFinal =
+        finalize(
+            redrawWork,
+            "k-adj-redraw-final",
+            "{\"confirm\":true,\"submissionDigest\":\""
+                + redrawDigest
+                + "\",\"noRelationConfirmed\":true}");
+    assertEquals(200, redrawFinal.getResponse().getStatus(), raw(redrawFinal));
+    assertEquals("FINALIZED", json(redrawFinal).path("state").asText());
+    assertEquals(0, json(redrawFinal).path("relationCount").asInt());
+    assertTrue(json(redrawFinal).path("manualConfirmationRequired").asBoolean());
+  }
+
+  private void relationAdjudicationRecord(
+      String workId, String method, String relationId, String type, List<String> operands) {
+    AdjudicationRecord.Target target =
+        new AdjudicationRecord.Target(
+            "RELATION",
+            "DIRECTION_OR_TARGET_MISMATCH",
+            null,
+            relationId,
+            type,
+            operands,
+            List.of("r2"));
+    AdjudicationRecord.Item item =
+        new AdjudicationRecord.Item(
+            "adj_item_1",
+            target,
+            method,
+            "ADOPT_ANNOTATOR".equals(method) ? "sub_r2" : null,
+            null,
+            List.of("指南 §5.1"),
+            "对照认定",
+            "ra",
+            "2026-12-24T00:00:00Z");
+    store.putAdjudicationRecord(
+        new AdjudicationRecord(
+            "adr_rel_test",
+            workId,
+            "RELATION",
+            "ra",
+            1,
+            "cr_test",
+            "digest",
+            List.of(item),
+            List.of(),
+            "2026-12-24T00:00:00Z"));
   }
 
   private static StoredRelation storedRelation(

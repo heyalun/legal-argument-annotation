@@ -73,7 +73,7 @@ class PlatformNegativeCasesTest {
   @TestFactory
   Stream<DynamicTest> platformNegativeCases() {
     List<DynamicTest> tests = new ArrayList<>();
-    assertEquals(86, cases.size(), "contracts/platform/negative-cases.json 应含 86 条用例（v1.22）");
+    assertEquals(89, cases.size(), "contracts/platform/negative-cases.json 应含 89 条用例（v1.26）");
     for (JsonNode c : cases) {
       String id = c.path("id").asText();
       String title = c.path("title").asText();
