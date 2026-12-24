@@ -548,6 +548,12 @@ public final class CompareBridge {
     return PropositionWorkspace.hash(sb.toString());
   }
 
+  /** 关系正式比对报告口径的提交集合摘要（保存报告与 current 判定同口径）。 */
+  public static String relationReportDigest(
+      PlatformKernel kernel, PlatformStore store, WorkItem work) {
+    return relationSubmissionDigest(kernel, store, work);
+  }
+
   private static String relationSubmissionDigest(
       PlatformKernel kernel, PlatformStore store, WorkItem work) {
     Set<String> users = effectiveAnnotators(kernel, work, PlatformKernel.RELATION_ANNOTATOR_ROLE);

@@ -2,7 +2,10 @@ package cn.edu.nju.legalargument.platform;
 
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
+import cn.edu.nju.legalargument.platform.kernel.CompareBridge;
+import cn.edu.nju.legalargument.platform.kernel.CompareReport;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
+import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
@@ -54,6 +57,7 @@ class PlatformFinalizeFlowTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private PlatformStore store;
+  @Autowired private PlatformKernel kernel;
   @Autowired private ObjectMapper mapper;
 
   @BeforeEach
@@ -600,8 +604,192 @@ class PlatformFinalizeFlowTest {
     assertTrue(json(redrawFinal).path("manualConfirmationRequired").asBoolean());
   }
 
-  private void relationAdjudicationRecord(
+  /**
+   * v1.26（issue #102 / PR #108 review）：同 pRev 下提交集合或版本已更新时，认定记录关联的旧报告已过期，
+   * 进入对照守卫前须明确 422 要求重新比对并复核，不得按当前草稿直接放行。
+   */
+  @Test
+  void staleSamePRevAdjudicationReportRequiresReconfirmationBeforeFinalize() throws Exception {
+    String workId = publishWork("k-adj-stale");
+    String pRev = toRelationAdjudication(workId, "k-adj-stale");
+    Draft adj = adjudicatorDraft(workId, pRev);
+    adj.relations.add(
+        storedRelation(
+            "R-01", "S", pRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    String staleReportId =
+        relationAdjudicationRecord(
+            workId,
+            "ADOPT_ANNOTATOR",
+            "R-01",
+            "S",
+            List.of("Pp1", "Pp2"),
+            "stale-digest");
+    String digest = relationDigest(workId, "ra");
+    var before = store.snapshot();
+
+    MvcResult rejected = finalize(workId, "k-adj-stale-final", finalizeBody(digest));
+    assertEquals(422, rejected.getResponse().getStatus(), raw(rejected));
+    JsonNode error = json(rejected);
+    assertEquals("VALIDATION_FAILED", error.path("error").path("code").asText(), raw(rejected));
+    String details = error.path("error").path("details").toString();
+    assertTrue(details.contains("adjudicationRecord.reportId"), details);
+    assertTrue(details.contains(staleReportId), details);
+    assertTrue(details.contains("过期"), details);
+    assertEquals(before, store.snapshot(), "过期报告拒绝不得产生副作用");
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+  }
+
+  /**
+   * v1.26（issue #102 / PR #108 review）：T09 回退 → 重冻结生成新 pRev → 新一轮两人提交零关系 → T08，
+   * 旧 pRev 的正式报告与 ADOPT 认定记录继续保留供复核，但不得被当成本轮认定误阻断定稿。
+   */
+  @Test
+  void historicalPRevAdjudicationRecordDoesNotBlockNewRoundFinalize() throws Exception {
+    String workId = publishWork("k-adj-reopen");
+    String oldPRev = toRelationAnnotation(workId, "k-adj-reopen");
+    Draft oldR1 = store.draft("d_rel_" + workId + "_r1");
+    oldR1.relations.add(
+        storedRelation(
+            "R-01", "S", oldPRev, "SOURCE", "PROPOSITION", "TARGET", "PROPOSITION", "S(p1, p2)"));
+    assertEquals(
+        200,
+        submit(workId, "r1", "k-adj-reopen-sr1", "d_rel_" + workId + "_r1")
+            .getResponse()
+            .getStatus());
+    assertEquals(
+        200,
+        submit(workId, "r2", "k-adj-reopen-sr2", "d_rel_" + workId + "_r2")
+            .getResponse()
+            .getStatus());
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+
+    String oldDigest = CompareBridge.relationReportDigest(kernel, store, store.work(workId));
+    String oldReportId = "cr_old_" + workId;
+    seedRelationReport(workId, oldReportId, oldPRev, oldDigest);
+    putRelationAdjudicationRecord(
+        workId,
+        "ADOPT_ANNOTATOR",
+        "R-01",
+        "S",
+        List.of("Pp1", "Pp2"),
+        oldReportId,
+        oldDigest);
+
+    String reopenUrl = "/api/v1/annotation/works/" + workId + "/reopen-requests";
+    MvcResult submittedReopen =
+        postJson(
+            reopenUrl,
+            "ra",
+            "k-adj-reopen-req1",
+            store.work(workId).etag(),
+            "{\"reason\":\"关系认定需随命题修订复核\",\"impactPreview\":\"旧 pRev 认定仅保留历史\"}");
+    assertEquals(200, submittedReopen.getResponse().getStatus(), raw(submittedReopen));
+    String requestId = json(submittedReopen).path("requestId").asText();
+    MvcResult approved =
+        postJson(
+            reopenUrl + "/" + requestId + "/approve",
+            "creator",
+            "k-adj-reopen-req2",
+            store.work(workId).etag(),
+            null);
+    assertEquals(200, approved.getResponse().getStatus(), raw(approved));
+    MvcResult executed =
+        postJson(
+            reopenUrl + "/" + requestId + "/execute",
+            "pa",
+            "k-adj-reopen-req3",
+            store.work(workId).etag(),
+            null);
+    assertEquals(200, executed.getResponse().getStatus(), raw(executed));
+    assertEquals(oldPRev, store.work(workId).archivedPRev);
+    assertNull(store.work(workId).activePRev);
+
+    store.work(workId).propositionSubmitters.add("p1");
+    store.work(workId).propositionSubmitters.add("p2");
+    MvcResult refrozen = freeze(workId, "pa", "k-adj-reopen-freeze2");
+    assertEquals(200, refrozen.getResponse().getStatus(), raw(refrozen));
+    String newPRev = store.work(workId).activePRev;
+    assertNotNull(newPRev);
+    assertNotEquals(oldPRev, newPRev);
+
+    draft("d_rel2_" + workId + "_r1", workId, "r1", "RELATION", "ANNOTATE_RELATION", newPRev);
+    draft("d_rel2_" + workId + "_r2", workId, "r2", "RELATION", "ANNOTATE_RELATION", newPRev);
+    assertEquals(
+        200,
+        submit(workId, "r1", "k-adj-reopen-nr1", "d_rel2_" + workId + "_r1")
+            .getResponse()
+            .getStatus());
+    MvcResult secondSubmit = submit(workId, "r2", "k-adj-reopen-nr2", "d_rel2_" + workId + "_r2");
+    assertEquals(200, secondSubmit.getResponse().getStatus(), raw(secondSubmit));
+    assertEquals("PENDING_RELATION_ADJUDICATION", store.work(workId).state);
+    assertEquals(newPRev, store.work(workId).activePRev);
+
+    String newDigest = relationDigest(workId, "ra");
+    MvcResult finalized =
+        finalize(
+            workId,
+            "k-adj-reopen-final",
+            "{\"confirm\":true,\"submissionDigest\":\""
+                + newDigest
+                + "\",\"noRelationConfirmed\":true}");
+    assertEquals(200, finalized.getResponse().getStatus(), raw(finalized));
+    assertEquals("FINALIZED", json(finalized).path("state").asText());
+    assertEquals(0, json(finalized).path("relationCount").asInt());
+    assertTrue(json(finalized).path("manualConfirmationRequired").asBoolean());
+  }
+
+  private String relationAdjudicationRecord(
       String workId, String method, String relationId, String type, List<String> operands) {
+    return relationAdjudicationRecord(workId, method, relationId, type, operands, null);
+  }
+
+  private String relationAdjudicationRecord(
+      String workId,
+      String method,
+      String relationId,
+      String type,
+      List<String> operands,
+      String reportDigest) {
+    WorkItem work = store.work(workId);
+    String digest =
+        reportDigest != null
+            ? reportDigest
+            : CompareBridge.relationReportDigest(kernel, store, work);
+    String reportId = "cr_" + workId;
+    seedRelationReport(workId, reportId, work.activePRev, digest);
+    putRelationAdjudicationRecord(workId, method, relationId, type, operands, reportId, digest);
+    return reportId;
+  }
+
+  private void seedRelationReport(String workId, String reportId, String pRev, String digest) {
+    WorkItem work = store.work(workId);
+    var binding = store.propositionBinding(workId);
+    store.putCompareReport(
+        new CompareReport(
+            reportId,
+            work.id,
+            work.taskId,
+            work.docId,
+            "RELATION",
+            work.dRev,
+            work.gRev,
+            binding == null ? "cRev_unified_auto" : binding.cRev,
+            pRev,
+            "rel-compare-v1",
+            digest,
+            "2026-12-24T00:00:00Z",
+            "ra",
+            new java.util.LinkedHashMap<>()));
+  }
+
+  private void putRelationAdjudicationRecord(
+      String workId,
+      String method,
+      String relationId,
+      String type,
+      List<String> operands,
+      String reportId,
+      String digest) {
     AdjudicationRecord.Target target =
         new AdjudicationRecord.Target(
             "RELATION",
@@ -629,8 +817,8 @@ class PlatformFinalizeFlowTest {
             "RELATION",
             "ra",
             1,
-            "cr_test",
-            "digest",
+            reportId,
+            digest,
             List.of(item),
             List.of(),
             "2026-12-24T00:00:00Z"));

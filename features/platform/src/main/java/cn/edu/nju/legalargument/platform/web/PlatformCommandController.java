@@ -6,6 +6,7 @@ import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
+import cn.edu.nju.legalargument.platform.kernel.CompareBridge;
 import cn.edu.nju.legalargument.platform.kernel.CompareReport;
 import cn.edu.nju.legalargument.platform.kernel.CutContext;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
@@ -1630,19 +1631,43 @@ public class PlatformCommandController {
     if (!structureCheck.passed()) {
       throw RelationBridge.structureRejected(structureCheck);
     }
-    // v1.26（issue #102）：逐条认定记录与权威关系集定稿前对照，防止认定与最终快照脱节
+    // v1.26（issue #102）：逐条认定记录与权威关系集定稿前对照，防止认定与最终快照脱节；
+    // 先核验认定记录关联报告的轮次与活跃 pRev：历史 pRev 记录保留但不参与本轮对照，同 pRev 过期报告要求复核。
     boolean noRelationConfirmed =
         payload != null
             && payload.isObject()
             && payload.path("noRelationConfirmed").isBoolean()
             && payload.get("noRelationConfirmed").asBoolean();
-    List<ErrorResponse.Detail> adjudicationMismatches =
-        relationAdjudicationMismatches(
-            currentRelationAdjudicationRecord(work),
-            entries,
-            relationScope,
-            frozenPropositions,
-            noRelationConfirmed);
+    AdjudicationRecord relationRecord = currentRelationAdjudicationRecord(work);
+    List<ErrorResponse.Detail> adjudicationMismatches = List.of();
+    if (relationRecord != null && !relationRecord.items.isEmpty()) {
+      CompareReport recordReport = store.compareReport(relationRecord.reportId);
+      boolean historical =
+          recordReport == null
+              || !Objects.equals(recordReport.workId, work.id)
+              || !"RELATION".equals(recordReport.round)
+              || !Objects.equals(recordReport.pRev, work.activePRev);
+      if (!historical) {
+        if (!CompareBridge.reportCurrent(kernel, store, work, recordReport)) {
+          throw new ApiException(
+              "VALIDATION_FAILED",
+              List.of(
+                  new ErrorResponse.Detail(
+                      "adjudicationRecord.reportId",
+                      recordReport.reportId,
+                      "关系认定记录关联的正式比对报告已过期（活跃 pRev 未变，但提交集合、版本或冻结状态已更新），须重新生成当前轮正式关系比对报告并复核认定记录后再定稿",
+                      "当前有效正式关系比对报告")),
+              "定稿前关系认定记录关联的报告已过期，须重新比对并复核关系认定记录");
+        }
+        adjudicationMismatches =
+            relationAdjudicationMismatches(
+                relationRecord,
+                entries,
+                relationScope,
+                frozenPropositions,
+                noRelationConfirmed);
+      }
+    }
     if (!adjudicationMismatches.isEmpty()) {
       throw new ApiException(
           "VALIDATION_FAILED",

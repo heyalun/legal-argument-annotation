@@ -4229,6 +4229,94 @@
         "data-model.json INV-21",
         "issue #102"
       ]
+    },
+    {
+      "id": "NC-90",
+      "kind": "NEGATIVE",
+      "title": "关系认定记录关联报告在同一 pRev 下已过期（提交集合或版本变化）未重新比对复核即定稿被拒",
+      "given": {
+        "state": "PENDING_RELATION_ADJUDICATION",
+        "required": 2,
+        "submitted": 2,
+        "actorRoles": [
+          "RELATION_ADJUDICATOR"
+        ],
+        "adjudicatorRelations": [
+          {
+            "relationId": "R-01",
+            "kind": "S",
+            "operands": [
+              {
+                "role": "SOURCE",
+                "kind": "PROPOSITION",
+                "id": "p1"
+              },
+              {
+                "role": "TARGET",
+                "kind": "PROPOSITION",
+                "id": "p2"
+              }
+            ],
+            "expression": "S(p1, p2)"
+          }
+        ],
+        "relationAdjudicationRecord": {
+          "reportId": "cr_stale",
+          "reportDigest": "stale-digest",
+          "items": [
+            {
+              "recordId": "adj_item_1",
+              "differenceCode": "DIRECTION_OR_TARGET_MISMATCH",
+              "relationId": "R-01",
+              "signature": {
+                "type": "S",
+                "operands": [
+                  "Pp1",
+                  "Pp2"
+                ]
+              },
+              "versionUserIds": [
+                "u_relann_2"
+              ],
+              "method": "ADOPT_ANNOTATOR",
+              "sourceSubmissionId": "sub_r1",
+              "guideClauses": [
+                "指南 §5.1"
+              ],
+              "reason": "认可标注员 r1 的支持关系"
+            }
+          ]
+        }
+      },
+      "when": {
+        "method": "POST",
+        "path": "/works/w_2026_001/finalize",
+        "headers": [
+          "Idempotency-Key",
+          "If-Match"
+        ],
+        "body": {
+          "confirm": true,
+          "submissionDigest": "{{currentRelation}}"
+        }
+      },
+      "expect": {
+        "httpStatus": 422,
+        "errorCode": "VALIDATION_FAILED",
+        "stateAfter": "PENDING_RELATION_ADJUDICATION",
+        "persisted": false,
+        "detailsContain": [
+          "adjudicationRecord.reportId",
+          "过期"
+        ]
+      },
+      "basis": "v1.26（issue #102、PR #108 复核）/ INV-21：进入对照守卫前核验认定记录关联报告的轮次与活跃 pRev；活跃 pRev 未变但报告非当前有效（提交集合、版本或冻结状态变化）时，不得按当前权威草稿直接放行，须 422 VALIDATION_FAILED 定位 adjudicationRecord.reportId 并要求重新生成正式比对报告并复核认定记录；历史 pRev 记录保留但不参与新一轮对照。",
+      "note": "认定记录引用同 pRev 但提交集合已过期的正式报告（reportDigest 不同，current=false）→ 422 VALIDATION_FAILED，details 定位 adjudicationRecord.reportId 并说明过期；零副作用，不写 rRev/T08/审计/回执/通知。",
+      "sources": [
+        "states.json T08",
+        "data-model.json INV-21",
+        "issue #102"
+      ]
     }
   ]
 }
