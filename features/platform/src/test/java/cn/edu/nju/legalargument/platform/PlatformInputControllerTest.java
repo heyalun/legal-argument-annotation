@@ -409,6 +409,12 @@ class PlatformInputControllerTest {
             .andReturn();
     assertEquals(200, p1Merge.getResponse().getStatus());
     assertEquals(p1Cut.path("units").size(), json(p1Merge).path("cutRevision").path("units").size());
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(e -> "CUT_SPLIT".equals(e.action()) && workId.equals(e.objectId())));
+    assertTrue(
+        store.auditEvents().stream()
+            .anyMatch(e -> "CUT_MERGE".equals(e.action()) && workId.equals(e.objectId())));
 
     // 5. p1 和 p2 提交个人切割版
     MvcResult p1Sub =
@@ -421,6 +427,20 @@ class PlatformInputControllerTest {
             .andReturn();
     assertEquals(200, p1Sub.getResponse().getStatus());
     assertTrue(json(p1Sub).path("cutRevision").path("submitted").asBoolean());
+
+    // T02 守卫：尚有有效命题标注员未提交时不得发起校验（409 STAGE_CLOSED，零写入）
+    MvcResult missingSubmit =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/verify", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-verify-missing-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(409, missingSubmit.getResponse().getStatus());
+    assertEquals("STAGE_CLOSED", json(missingSubmit).path("error").path("code").asText());
+    assertEquals("PENDING_CUT", store.work(workId).state);
+    assertTrue(store.transitions().isEmpty());
 
     MvcResult p2Sub =
         mvc.perform(
@@ -447,6 +467,39 @@ class PlatformInputControllerTest {
     JsonNode verifyJson = json(verifyRes);
     assertEquals("CUT_VERIFYING", verifyJson.path("state").asText());
     assertEquals("PASS_DIFF_RATE", verifyJson.path("snapshot").path("recommendedRoute").asText());
+    assertEquals("START_CUT_VERIFY", store.transitions().get(0).action());
+    assertEquals("PENDING_CUT", store.transitions().get(0).fromState());
+    assertEquals("CUT_VERIFYING", store.transitions().get(0).toState());
+    assertTrue(
+        store.notifications().stream()
+            .noneMatch(n -> "STAGE_ADVANCED".equals(n.kind())),
+        "T02 不属于 STAGE_ADVANCED 通知触发迁移（仅 T03~T09）");
+
+    // T02 亦支持从 CUT_ALIGNING 重新发起校验并迁回 CUT_VERIFYING
+    store.work(workId).state = "CUT_ALIGNING";
+    MvcResult realignVerify =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/verify", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-verify-realign-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of(
+                                "reportId", "rep_realign_" + suffix,
+                                "toleranceChars", 2,
+                                "diffThreshold", 0.10))))
+            .andReturn();
+    assertEquals(200, realignVerify.getResponse().getStatus());
+    assertEquals("CUT_VERIFYING", json(realignVerify).path("state").asText());
+    assertTrue(
+        store.transitions().stream()
+            .anyMatch(
+                t ->
+                    "T02".equals(t.transitionId())
+                        && "START_CUT_VERIFY".equals(t.action())
+                        && "CUT_ALIGNING".equals(t.fromState())
+                        && "CUT_VERIFYING".equals(t.toState())));
 
     // 7. pa 生成统一切割版
     MvcResult unifiedRes =
