@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
@@ -19,6 +19,25 @@ import {
 import './input.css'
 
 type PrepTab = 'guide' | 'document' | 'dictionary'
+type DuplicatePolicy = 'REJECT_OR_PROMPT' | 'SAVE_AS_NEW' | 'OVERWRITE' | 'USE_EXISTING' | 'SKIP'
+
+type ServerGuideRecord = {
+  gRev: string
+  versionNumber: string
+  title?: string
+  status: string
+  importedAtUtc?: string
+  boundAtUtc?: string | null
+  boundBy?: string | null
+}
+
+type ServerDocumentRecord = {
+  docId: string
+  dRev: string
+  documentType: string
+  caseNo: string
+  createdAtUtc?: string
+}
 
 export function InputPrepPage() {
   const actorId = useActorId()
@@ -33,9 +52,13 @@ export function InputPrepPage() {
   const [manualElements, setManualElements] = useState('')
   const [manualRelations, setManualRelations] = useState('')
   const [manualDiagrams, setManualDiagrams] = useState('')
+  const [guideDuplicatePolicy, setGuideDuplicatePolicy] =
+    useState<DuplicatePolicy>('REJECT_OR_PROMPT')
   const [guideSubmitting, setGuideSubmitting] = useState(false)
+  const [guideConfirming, setGuideConfirming] = useState<string | null>(null)
   const [guideResult, setGuideResult] = useState<unknown>(null)
   const [guideError, setGuideError] = useState<unknown>(null)
+  const [serverGuides, setServerGuides] = useState<ServerGuideRecord[]>([])
 
   // ---------- 文书导入状态 ----------
   const [docType, setDocType] = useState<DocumentType>('ORDINARY_JUDGMENT')
@@ -49,19 +72,42 @@ export function InputPrepPage() {
   const [caseName, setCaseName] = useState('甲某诉某商贸服务部房屋租赁合同纠纷案')
   const [manualStart, setManualStart] = useState('')
   const [manualEnd, setManualEnd] = useState('')
+  const [docDuplicatePolicy, setDocDuplicatePolicy] = useState<DuplicatePolicy>('REJECT_OR_PROMPT')
   const [docSubmitting, setDocSubmitting] = useState(false)
   const [docResult, setDocResult] = useState<unknown>(null)
   const [docError, setDocError] = useState<unknown>(null)
+  const [serverDocs, setServerDocs] = useState<ServerDocumentRecord[]>([])
+
+  const refreshServerLists = useCallback(async (expectedActor: string) => {
+    if (!expectedActor) {
+      setServerGuides([])
+      setServerDocs([])
+      return
+    }
+    try {
+      const [gRes, dRes] = await Promise.all([
+        apiRequest<{ guides: ServerGuideRecord[] }>('annotation/guides'),
+        apiRequest<{ documents: ServerDocumentRecord[] }>('annotation/documents'),
+      ])
+      if (getActorId() !== expectedActor) return
+      setServerGuides(Array.isArray(gRes.guides) ? gRes.guides : [])
+      setServerDocs(Array.isArray(dRes.documents) ? dRes.documents : [])
+    } catch {
+      // 未登录或服务端尚未启动时静默降级，不阻断本地预览
+    }
+  }, [])
 
   // 切换操作人时立即清空服务端响应、错误与在途提交态，避免切主体后按钮卡死或串数据
   useEffect(() => {
     setGuideSubmitting(false)
+    setGuideConfirming(null)
     setGuideResult(null)
     setGuideError(null)
     setDocSubmitting(false)
     setDocResult(null)
     setDocError(null)
-  }, [actorId])
+    void refreshServerLists(actorId)
+  }, [actorId, refreshServerLists])
 
   const guideAnalysis = useMemo(
     () =>
@@ -155,28 +201,59 @@ export function InputPrepPage() {
     setGuideSubmitting(true)
     setGuideError(null)
     setGuideResult(null)
+    const ext = fileName.includes('.') ? fileName.split('.').pop()?.toUpperCase() : 'MD'
     try {
       const response = await apiRequest<unknown>('annotation/guides/import', {
         method: 'POST',
         autoIdempotency: true,
         body: {
           extractionMode,
-          versionNumber: guideAnalysis.versionNumber,
-          gRev: guideAnalysis.gRev,
-          title: coverText,
+          fileFormat: ext || 'MD',
+          coverText,
           fileName,
-          sections: guideAnalysis.sections,
-          extractedCodes: guideAnalysis.extractedCodes,
+          bodyText: guideBody,
+          manualVersionOverride: manualVersion.trim() || undefined,
+          manualElementTypesSection: manualElements || undefined,
+          manualRelationTypesSection: manualRelations || undefined,
+          manualDiagramSymbolsSection: manualDiagrams || undefined,
+          duplicatePolicy: guideDuplicatePolicy,
         },
       })
       if (getActorId() !== requestActor) return
       setGuideResult(response)
+      await refreshServerLists(requestActor)
     } catch (err) {
       if (getActorId() !== requestActor) return
       setGuideError(err)
     } finally {
       if (getActorId() === requestActor) {
         setGuideSubmitting(false)
+      }
+    }
+  }
+
+  async function confirmGuideBind(gRev: string) {
+    const requestActor = getActorId()
+    setGuideConfirming(gRev)
+    setGuideError(null)
+    try {
+      const response = await apiRequest<unknown>(
+        `annotation/guides/${encodeURIComponent(gRev)}/confirm`,
+        {
+          method: 'POST',
+          autoIdempotency: true,
+          body: {},
+        },
+      )
+      if (getActorId() !== requestActor) return
+      setGuideResult(response)
+      await refreshServerLists(requestActor)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setGuideError(err)
+    } finally {
+      if (getActorId() === requestActor) {
+        setGuideConfirming(null)
       }
     }
   }
@@ -193,17 +270,20 @@ export function InputPrepPage() {
         autoIdempotency: true,
         body: {
           documentType: docType,
+          fileFormat: 'TXT',
           caseNo: caseNo.trim(),
-          reasoningRange: effectiveRange,
+          manualRangeOverride: effectiveRange,
           fullText: normalizedDocText,
+          duplicatePolicy: docDuplicatePolicy,
           metadata:
             docType === 'ORDINARY_JUDGMENT'
-              ? { court, trialLevel, judgmentDate, causeOfAction }
-              : { caseType, caseName },
+              ? { caseNo: caseNo.trim(), court, trialLevel, judgmentDate, causeOfAction }
+              : { caseNo: caseNo.trim(), caseType, caseName },
         },
       })
       if (getActorId() !== requestActor) return
       setDocResult(response)
+      await refreshServerLists(requestActor)
     } catch (err) {
       if (getActorId() !== requestActor) return
       setDocError(err)
@@ -298,6 +378,18 @@ export function InputPrepPage() {
                 value={manualVersion}
                 onChange={(e) => setManualVersion(e.target.value)}
               />
+            </div>
+            <div className="input-field">
+              <label htmlFor="guide-dup">同版本号冲突策略</label>
+              <select
+                id="guide-dup"
+                value={guideDuplicatePolicy}
+                onChange={(e) => setGuideDuplicatePolicy(e.target.value as DuplicatePolicy)}
+              >
+                <option value="REJECT_OR_PROMPT">REJECT_OR_PROMPT · 冲突提示</option>
+                <option value="SAVE_AS_NEW">SAVE_AS_NEW · 另存为新版本</option>
+                <option value="OVERWRITE">OVERWRITE · 覆盖未绑定版本</option>
+              </select>
             </div>
           </div>
 
@@ -401,6 +493,43 @@ export function InputPrepPage() {
             </div>
           </div>
 
+          {serverGuides.length > 0 && (
+            <div style={{ marginTop: 14 }} data-panel="server-guides">
+              <h3 className="sub-heading">服务端已登记指南版本（{serverGuides.length}）</h3>
+              <ul className="input-report-list">
+                {serverGuides.map((g) => (
+                  <li key={g.gRev} className="input-report-item ok">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        <strong>{g.gRev}</strong> · {g.versionNumber} · 状态：
+                        <strong>{g.status}</strong>
+                        {g.boundBy && <>（绑定人：{g.boundBy}）</>}
+                      </span>
+                      {g.status === 'PENDING_CONFIRM' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={guideConfirming === g.gRev}
+                          onClick={() => confirmGuideBind(g.gRev)}
+                        >
+                          {guideConfirming === g.gRev ? '绑定中…' : '确认绑定（BOUND）'}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <h3 className="sub-heading">校验报告（五类：CONSISTENT / MISSING / EXTRA / CODE_CONFLICT / SEMANTIC_CONFLICT）</h3>
           <ul className="input-report-list">
             {guideAnalysis.reportItems.map((item, idx) => (
@@ -453,6 +582,18 @@ export function InputPrepPage() {
                 value={caseNo}
                 onChange={(e) => setCaseNo(e.target.value)}
               />
+            </div>
+            <div className="input-field">
+              <label htmlFor="doc-dup">重案号去重策略</label>
+              <select
+                id="doc-dup"
+                value={docDuplicatePolicy}
+                onChange={(e) => setDocDuplicatePolicy(e.target.value as DuplicatePolicy)}
+              >
+                <option value="REJECT_OR_PROMPT">REJECT_OR_PROMPT · 重复提示</option>
+                <option value="USE_EXISTING">USE_EXISTING · 复用已有版本</option>
+                <option value="SAVE_AS_NEW">SAVE_AS_NEW · 另存为新版本</option>
+              </select>
             </div>
             {docType === 'ORDINARY_JUDGMENT' ? (
               <>
@@ -610,6 +751,22 @@ export function InputPrepPage() {
               {docSubmitting ? '提交中…' : '确认固定并导入（POST /documents/import）'}
             </button>
           </div>
+
+          {serverDocs.length > 0 && (
+            <div style={{ marginTop: 14 }} data-panel="server-documents">
+              <h3 className="sub-heading">服务端已固定文书版本（{serverDocs.length}）</h3>
+              <ul className="input-report-list">
+                {serverDocs.map((d) => (
+                  <li key={`${d.docId}-${d.dRev}`} className="input-report-item ok">
+                    <strong>
+                      {d.docId} / {d.dRev}
+                    </strong>{' '}
+                    · {d.documentType} · 案号：{d.caseNo}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <ErrorNotice error={docError} />
           {docResult !== null && <JsonDetails value={docResult} label="查看文书导入接口回执" />}

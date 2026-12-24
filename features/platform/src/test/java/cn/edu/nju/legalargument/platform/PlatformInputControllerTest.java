@@ -1,0 +1,503 @@
+package cn.edu.nju.legalargument.platform;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
+import cn.edu.nju.legalargument.platform.kernel.WorkItem;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * 输入域平台 HTTP 路由（PlatformInputController）集成测试：
+ * 覆盖指南导入/绑定、文书导入/查询、认证/权限/幂等/同轮隔离（R-ROLE-06）、
+ * 个人切割编辑与提交、T02 一致性校验、统一切割版确认，以及与既有 cut-verify-pass 衔接建 PropositionBinding。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class PlatformInputControllerTest {
+
+  private static final String SAMPLE_GUIDE_BODY =
+      """
+      §4 要素类型体系
+      非命题要素：Non-O 其他非命题、Non-F 事实陈述、Non-C 案件背景、Non-P 诉讼请求、Non-E 证据陈述、Non-M 程序性说明。
+      命题要素：IS 争议焦点、MC 最终结论、SC 中间结论、GM-L 法律规定、GM-E 一般经验、SM-F 案件事实、SM-C 合同及合同解释、SM-R 裁判规则、SM-P 当事人主张。
+
+      §5 命题间关系类型
+      支持 S、反驳 A、联合支持 J、涵摄 M、相互独立 I。
+
+      §6 图示规则
+      命题用圆角矩形表示，S 实线箭头、A 虚线箭头、J 汇总节点、M 双线箭头、I 虚线无向连线。
+      """;
+
+  private static final String SAMPLE_JUDGMENT_TEXT =
+      """
+      某市某区人民法院
+      民事判决书
+      (2026)苏0106民初9801号
+      原告甲某与被告乙某劳务合同纠纷一案，本院于2026年3月1日立案后，依法适用简易程序公开开庭进行了审理。
+      本院认为，原告甲某接受被告乙某指派提供劳务，双方之间形成事实上的劳务合同关系。被告乙某未按约支付劳务报酬，构成违约。原告要求被告支付拖欠劳务费的诉讼请求，事实清楚、证据充分，本院予以支持。
+      综上所述，依照《中华人民共和国民法典》第五百零九条之规定，判决如下：
+      被告乙某于本判决生效之日起十日内向原告甲某支付劳务费12000元。
+      """;
+
+  @Autowired private MockMvc mvc;
+  @Autowired private PlatformStore store;
+  @Autowired private ObjectMapper mapper;
+
+  @BeforeEach
+  void seed() {
+    store.reset();
+    putActor("creator", "TASK_CREATOR");
+    putActor("p1", "PROPOSITION_ANNOTATOR");
+    putActor("p2", "PROPOSITION_ANNOTATOR");
+    putActor("pa", "PROPOSITION_ADJUDICATOR");
+    putActor("r1", "RELATION_ANNOTATOR");
+    putActor("r2", "RELATION_ANNOTATOR");
+    putActor("ra", "RELATION_ADJUDICATOR");
+    putActor("outsider", "PROPOSITION_ANNOTATOR");
+  }
+
+  private void putActor(String id, String... roles) {
+    store.putActor(new Actor(id, new LinkedHashSet<>(List.of(roles)), null));
+  }
+
+  @Test
+  void guideImportAuthIdempotencyConfirmAndBlockingValidation() throws Exception {
+    String ver = "v9." + Math.abs(UUID.randomUUID().hashCode() % 10000);
+    String payload =
+        mapper.writeValueAsString(
+            Map.of(
+                "extractionMode", "PARSED",
+                "fileFormat", "MD",
+                "fileName", "guide_" + ver + ".md",
+                "coverText", "中文裁判文书法律论证标注指南 " + ver,
+                "bodyText", SAMPLE_GUIDE_BODY));
+
+    // 1. 未认证 401
+    MvcResult unauth =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("Idempotency-Key", "k-unauth-" + ver)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+            .andReturn();
+    assertEquals(401, unauth.getResponse().getStatus());
+
+    // 2. 非 TASK_CREATOR 403
+    MvcResult denied =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "k-deny-" + ver)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+            .andReturn();
+    assertEquals(403, denied.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(denied).path("error").path("code").asText());
+
+    // 3. 缺 Idempotency-Key 400
+    MvcResult noKey =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "creator")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+            .andReturn();
+    assertEquals(400, noKey.getResponse().getStatus());
+
+    // 4. 含非法编码 GM-C 阻断 422 INVALID_OPERAND
+    String badPayload =
+        mapper.writeValueAsString(
+            Map.of(
+                "extractionMode", "PARSED",
+                "fileFormat", "MD",
+                "fileName", "guide_bad_" + ver + ".md",
+                "coverText", "指南 " + ver,
+                "bodyText", SAMPLE_GUIDE_BODY.replace("SM-C 合同及合同解释", "GM-C 合同及合同解释")));
+    MvcResult bad =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "k-bad-" + ver)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(badPayload))
+            .andReturn();
+    assertEquals(422, bad.getResponse().getStatus());
+    assertEquals("INVALID_OPERAND", json(bad).path("error").path("code").asText());
+
+    // 5. 正常导入 + 同键重放
+    String idemKey = "k-guide-" + ver;
+    MvcResult ok1 =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", idemKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+            .andReturn();
+    assertEquals(200, ok1.getResponse().getStatus());
+    JsonNode ok1Json = json(ok1);
+    String gRev = ok1Json.path("gRev").asText();
+    assertEquals("PENDING_CONFIRM", ok1Json.path("status").asText());
+
+    MvcResult replay =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", idemKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+            .andReturn();
+    assertEquals(200, replay.getResponse().getStatus());
+    assertEquals(gRev, json(replay).path("gRev").asText());
+
+    // 6. 确认绑定 PENDING_CONFIRM -> BOUND
+    MvcResult confirm =
+        mvc.perform(
+                post("/api/v1/annotation/guides/{gRev}/confirm", gRev)
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "k-confirm-" + ver)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, confirm.getResponse().getStatus());
+    assertEquals("BOUND", json(confirm).path("status").asText());
+
+    // 7. GET 列表与详情可读
+    MvcResult detail =
+        mvc.perform(
+                get("/api/v1/annotation/guides/{gRev}", gRev).header("X-Actor-Id", "p1"))
+            .andReturn();
+    assertEquals(200, detail.getResponse().getStatus());
+    assertEquals("BOUND", json(detail).path("status").asText());
+  }
+
+  @Test
+  void multipartDocumentImportAndNegativeFormatCase() throws Exception {
+    String suffix = String.valueOf(Math.abs(UUID.randomUUID().hashCode() % 100000));
+    String uniqueText = SAMPLE_JUDGMENT_TEXT.replace("9801", suffix);
+    String caseNo = "(2026)苏0106民初" + suffix + "号";
+
+    // 不支持的格式 422 FORMAT_UNSUPPORTED
+    MockMultipartFile badFile =
+        new MockMultipartFile(
+            "file", "bad.jpg", "image/jpeg", uniqueText.getBytes(StandardCharsets.UTF_8));
+    MvcResult bad =
+        mvc.perform(
+                multipart("/api/v1/annotation/documents/import")
+                    .file(badFile)
+                    .param("documentType", "ORDINARY_JUDGMENT")
+                    .param("caseNo", caseNo)
+                    .param("court", "某市某区人民法院")
+                    .param("trialLevel", "一审")
+                    .param("judgmentDate", "2026-03-18")
+                    .param("causeOfAction", "劳务合同纠纷")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "k-doc-bad-" + suffix))
+            .andReturn();
+    assertEquals(422, bad.getResponse().getStatus());
+    assertEquals("FORMAT_UNSUPPORTED", json(bad).path("error").path("code").asText());
+
+    // 合法 TXT multipart 导入
+    MockMultipartFile txtFile =
+        new MockMultipartFile(
+            "file",
+            "judgment_" + suffix + ".txt",
+            "text/plain",
+            uniqueText.getBytes(StandardCharsets.UTF_8));
+    MvcResult ok =
+        mvc.perform(
+                multipart("/api/v1/annotation/documents/import")
+                    .file(txtFile)
+                    .param("docId", "doc_mp_" + suffix)
+                    .param("dRev", "dRev_mp_" + suffix)
+                    .param("documentType", "ORDINARY_JUDGMENT")
+                    .param("caseNo", caseNo)
+                    .param("court", "某市某区人民法院")
+                    .param("trialLevel", "一审")
+                    .param("judgmentDate", "2026-03-18")
+                    .param("causeOfAction", "劳务合同纠纷")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "k-doc-ok-" + suffix))
+            .andReturn();
+    assertEquals(200, ok.getResponse().getStatus());
+    JsonNode okJson = json(ok);
+    assertEquals("doc_mp_" + suffix, okJson.path("docId").asText());
+    assertEquals("dRev_mp_" + suffix, okJson.path("dRev").asText());
+
+    // 回读文书详情含 reasoningText
+    MvcResult getDoc =
+        mvc.perform(
+                get("/api/v1/annotation/documents/{docId}/{dRev}", "doc_mp_" + suffix, "dRev_mp_" + suffix)
+                    .header("X-Actor-Id", "p1"))
+            .andReturn();
+    assertEquals(200, getDoc.getResponse().getStatus());
+    assertTrue(json(getDoc).path("reasoningText").asText().contains("原告甲某接受被告乙某指派提供劳务"));
+  }
+
+  @Test
+  void endToEndCutWorkflowConnectsToPlatformCutVerifyPassAndPropositionBinding() throws Exception {
+    String suffix = String.valueOf(Math.abs(UUID.randomUUID().hashCode() % 100000));
+    String ver = "v8." + suffix;
+    String docId = "doc_e2e_" + suffix;
+    String dRev = "dRev_e2e_" + suffix;
+    String uniqueText = SAMPLE_JUDGMENT_TEXT.replace("9801", suffix);
+    String caseNo = "(2026)苏0106民初" + suffix + "号";
+
+    // 1. 导入并绑定指南
+    MvcResult gRes =
+        mvc.perform(
+                post("/api/v1/annotation/guides/import")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "e2e-g-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of(
+                                "extractionMode", "PARSED",
+                                "fileFormat", "MD",
+                                "fileName", "guide_" + ver + ".md",
+                                "coverText", "标注指南 " + ver,
+                                "bodyText", SAMPLE_GUIDE_BODY))))
+            .andReturn();
+    assertEquals(200, gRes.getResponse().getStatus());
+    String gRev = json(gRes).path("gRev").asText();
+
+    MvcResult gConfirm =
+        mvc.perform(
+                post("/api/v1/annotation/guides/{gRev}/confirm", gRev)
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "e2e-gc-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, gConfirm.getResponse().getStatus());
+
+    // 2. 导入文书
+    MvcResult dRes =
+        mvc.perform(
+                post("/api/v1/annotation/documents/import")
+                    .header("X-Actor-Id", "creator")
+                    .header("Idempotency-Key", "e2e-d-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of(
+                                "docId", docId,
+                                "dRev", dRev,
+                                "documentType", "ORDINARY_JUDGMENT",
+                                "fullText", uniqueText,
+                                "caseNo", caseNo,
+                                "metadata",
+                                    Map.of(
+                                        "court", "某市某区人民法院",
+                                        "trialLevel", "一审",
+                                        "judgmentDate", "2026-03-18",
+                                        "causeOfAction", "劳务合同纠纷")))))
+            .andReturn();
+    assertEquals(200, dRes.getResponse().getStatus());
+
+    // 3. 构造一个已由 T01 发布的 PENDING_CUT 工作项
+    String workId = "w_cut_e2e_" + suffix;
+    WorkItem work = new WorkItem(workId, "PENDING_CUT");
+    work.taskId = "t_cut_e2e_" + suffix;
+    work.docId = docId;
+    work.dRev = dRev;
+    work.gRev = gRev;
+    work.assigned("TASK_CREATOR").add("creator");
+    work.assigned("PROPOSITION_ANNOTATOR").addAll(List.of("p1", "p2"));
+    work.assigned("PROPOSITION_ADJUDICATOR").add("pa");
+    work.assigned("RELATION_ANNOTATOR").addAll(List.of("r1", "r2"));
+    work.assigned("RELATION_ADJUDICATOR").add("ra");
+    store.putWork(work);
+
+    // 非本工作项成员不可见 404
+    MvcResult outsiderGet =
+        mvc.perform(get("/api/v1/annotation/works/{w}/cuts", workId).header("X-Actor-Id", "outsider"))
+            .andReturn();
+    assertEquals(404, outsiderGet.getResponse().getStatus());
+
+    // 4. p1、p2 各自初始化个人切割草稿
+    MvcResult p1Init =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/init", workId)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-init-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, p1Init.getResponse().getStatus());
+    JsonNode p1Cut = json(p1Init).path("cutRevision");
+    String p1CRev = p1Cut.path("cRev").asText();
+    assertTrue(p1Cut.path("units").size() >= 2);
+
+    // R-ROLE-06：p2 看不到 p1 的未提交草稿，也无法修改 p1 的 cRev（404）
+    MvcResult p2ListBefore =
+        mvc.perform(get("/api/v1/annotation/works/{w}/cuts", workId).header("X-Actor-Id", "p2"))
+            .andReturn();
+    assertEquals(200, p2ListBefore.getResponse().getStatus());
+    assertEquals(0, json(p2ListBefore).path("cuts").size());
+    assertTrue(json(p2ListBefore).path("documentLoaded").asBoolean());
+    assertTrue(json(p2ListBefore).path("reasoningText").asText().contains("原告甲某接受被告乙某指派提供劳务"));
+
+    MvcResult p2TouchP1 =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/submit", workId, p1CRev)
+                    .header("X-Actor-Id", "p2")
+                    .header("Idempotency-Key", "e2e-p2-steal-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(404, p2TouchP1.getResponse().getStatus());
+
+    MvcResult p2Init =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/init", workId)
+                    .header("X-Actor-Id", "p2")
+                    .header("Idempotency-Key", "e2e-p2-init-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, p2Init.getResponse().getStatus());
+    String p2CRev = json(p2Init).path("cutRevision").path("cRev").asText();
+
+    // p1 做一次拆分再合并回来，确保编辑接口工作正常
+    int u1Start = p1Cut.path("units").get(0).path("interval").path("start16").asInt();
+    int u1End = p1Cut.path("units").get(0).path("interval").path("end16").asInt();
+    int mid = u1Start + (u1End - u1Start) / 2;
+    MvcResult p1Split =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/split", workId, p1CRev)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-split-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(Map.of("ordinal", 1, "splitOffset16", mid))))
+            .andReturn();
+    assertEquals(200, p1Split.getResponse().getStatus());
+    assertEquals(p1Cut.path("units").size() + 1, json(p1Split).path("cutRevision").path("units").size());
+
+    MvcResult p1Merge =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/merge", workId, p1CRev)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-merge-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of("fromOrdinal", 1, "toOrdinal", 2, "reason", "还原相邻单元"))))
+            .andReturn();
+    assertEquals(200, p1Merge.getResponse().getStatus());
+    assertEquals(p1Cut.path("units").size(), json(p1Merge).path("cutRevision").path("units").size());
+
+    // 5. p1 和 p2 提交个人切割版
+    MvcResult p1Sub =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/submit", workId, p1CRev)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-p1-sub-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, p1Sub.getResponse().getStatus());
+    assertTrue(json(p1Sub).path("cutRevision").path("submitted").asBoolean());
+
+    MvcResult p2Sub =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/{cRev}/submit", workId, p2CRev)
+                    .header("X-Actor-Id", "p2")
+                    .header("Idempotency-Key", "e2e-p2-sub-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, p2Sub.getResponse().getStatus());
+
+    // 6. pa 发起 T02 切割一致性校验（PENDING_CUT -> CUT_VERIFYING）
+    MvcResult verifyRes =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/verify", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-verify-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of("toleranceChars", 2, "diffThreshold", 0.10))))
+            .andReturn();
+    assertEquals(200, verifyRes.getResponse().getStatus());
+    JsonNode verifyJson = json(verifyRes);
+    assertEquals("CUT_VERIFYING", verifyJson.path("state").asText());
+    assertEquals("PASS_DIFF_RATE", verifyJson.path("snapshot").path("recommendedRoute").asText());
+
+    // 7. pa 生成统一切割版
+    MvcResult unifiedRes =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/unified", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-unified-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of(
+                                "baseCutCRev", p1CRev,
+                                "sourceCRevs", List.of(p1CRev, p2CRev),
+                                "principlesApplied", List.of("语义完整优先"),
+                                "mode", "NORMAL_PASS"))))
+            .andReturn();
+    assertEquals(200, unifiedRes.getResponse().getStatus());
+    String etagAfterUnified = json(unifiedRes).path("etag").asText();
+    String unifiedCRev = json(unifiedRes).path("unifiedCut").path("cRev").asText();
+    assertFalse(unifiedCRev.isBlank());
+
+    // 8. 衔接甲现有的 POST /works/{w}/cut-verify-pass -> 自动进入 PENDING_ELEMENT_ANNOTATION 并建 PropositionBinding
+    MvcResult passRes =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cut-verify-pass", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-pass-" + suffix)
+                    .header("If-Match", etagAfterUnified)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(200, passRes.getResponse().getStatus());
+    assertEquals("PENDING_ELEMENT_ANNOTATION", json(passRes).path("state").asText());
+    assertEquals(unifiedCRev, store.work(workId).unifiedCutVersion);
+    assertNotNull(store.propositionBinding(workId));
+    assertEquals(unifiedCRev, store.propositionBinding(workId).cRev);
+
+    // 9. 放行后切割阶段关闭（409 STAGE_CLOSED）
+    MvcResult lateInit =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cuts/init", workId)
+                    .header("X-Actor-Id", "p1")
+                    .header("Idempotency-Key", "e2e-late-" + suffix)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(409, lateInit.getResponse().getStatus());
+    assertEquals("STAGE_CLOSED", json(lateInit).path("error").path("code").asText());
+  }
+
+  private JsonNode json(MvcResult result) throws Exception {
+    return mapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+  }
+}
