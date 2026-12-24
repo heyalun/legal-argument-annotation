@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
@@ -32,7 +32,64 @@ type WorkSummary = {
   revision?: number
 }
 
+type ServerCutUnit = {
+  ordinal: number
+  interval: { start16: number; end16: number }
+  text: string
+  crossParagraph: boolean
+  reasonCode?: string | null
+  reason?: string | null
+}
+
+type ServerCutRevision = {
+  cRev: string
+  workId: string
+  dRev: string
+  gRev: string
+  ownerId?: string | null
+  purpose: 'PERSONAL' | 'UNIFIED'
+  units: ServerCutUnit[]
+  unitCount: number
+  avgLength: number
+  submitted: boolean
+  submittedAtUtc?: string | null
+}
+
+type ServerCutVerificationSnapshot = {
+  workId: string
+  cutCount: number
+  medianDenominator: number | null
+  diffRate: number | null
+  guideConsistency: number | null
+  threshold: number
+  outcome: string
+  recommendedRoute: string
+  verifyRounds: number
+  recutPerformed: boolean
+  proportionDisputeRaised: boolean
+  disputeReason?: string | null
+  independentReportIds: string[]
+  adjudicatorUnifiedCut?: string | null
+  adjudicatorBenchmarkCut?: string | null
+}
+
+type ServerWorkCutsPayload = {
+  workId: string
+  state: string
+  revision: number
+  etag: string
+  canCut: boolean
+  canAdjudicate: boolean
+  documentLoaded: boolean
+  reasoningText?: string | null
+  myLatestCut?: ServerCutRevision | null
+  cuts: ServerCutRevision[]
+  unifiedCut?: ServerCutRevision | null
+  verificationSnapshot?: ServerCutVerificationSnapshot | null
+}
+
 type PeerMode = 'ALIGNED_PASS' | 'DIVERGENT_FAIL' | 'ZERO_DENOMINATOR' | 'SINGLE_RESULT'
+type UnifiedCutMode = 'NORMAL_PASS' | 'ALIGNMENT_ONLY' | 'DISPUTE_BENCHMARK'
 
 function defaultReasoningText(): string {
   const located = locateDocumentReasoning('ORDINARY_JUDGMENT', DEMO_ORDINARY_JUDGMENT)
@@ -41,6 +98,24 @@ function defaultReasoningText(): string {
     return DEMO_ORDINARY_JUDGMENT.slice(start16, end16)
   }
   return DEMO_ORDINARY_JUDGMENT
+}
+
+function mapServerUnits(serverUnits: ServerCutUnit[]): CutUnit[] {
+  return serverUnits.map((u) => ({
+    ordinal: u.ordinal,
+    start16: u.interval.start16,
+    end16: u.interval.end16,
+    text: u.text,
+    crossParagraph: u.crossParagraph,
+    reason: u.reason ?? undefined,
+  }))
+}
+
+function detectReasonCode(unit: CutUnit): 'TOO_LONG' | 'TOO_SHORT' | 'CROSS_PARAGRAPH' {
+  const len = unit.end16 - unit.start16
+  if (len > 200) return 'TOO_LONG'
+  if (len < 8) return 'TOO_SHORT'
+  return 'CROSS_PARAGRAPH'
 }
 
 export function WorkCutPage({
@@ -57,13 +132,24 @@ export function WorkCutPage({
   const [workLoading, setWorkLoading] = useState(false)
   const [workError, setWorkError] = useState<unknown>(null)
 
-  const [reasoningText] = useState<string>(defaultReasoningText)
+  const [reasoningText, setReasoningText] = useState<string>(defaultReasoningText)
   const [units, setUnits] = useState<CutUnit[]>(() => initialCut(defaultReasoningText()))
   const [submitted, setSubmitted] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [splitInputs, setSplitInputs] = useState<Record<number, string>>({})
 
-  // 一致性比对与 P-06 颗粒度争议状态
+  // 服务端真实切割状态
+  const [documentLoaded, setDocumentLoaded] = useState(false)
+  const [canCut, setCanCut] = useState(false)
+  const [canAdjudicate, setCanAdjudicate] = useState(false)
+  const [serverCut, setServerCut] = useState<ServerCutRevision | null>(null)
+  const [serverCuts, setServerCuts] = useState<ServerCutRevision[]>([])
+  const [unifiedCut, setUnifiedCut] = useState<ServerCutRevision | null>(null)
+  const [serverSnapshot, setServerSnapshot] = useState<ServerCutVerificationSnapshot | null>(null)
+  const [mutating, setMutating] = useState(false)
+  const [unifiedMode, setUnifiedMode] = useState<UnifiedCutMode>('NORMAL_PASS')
+
+  // 本地预览一致性比对与 P-06 颗粒度争议状态
   const [peerMode, setPeerMode] = useState<PeerMode>('ALIGNED_PASS')
   const [diffThreshold, setDiffThreshold] = useState(0.1)
   const [toleranceChars, setToleranceChars] = useState(2)
@@ -74,7 +160,46 @@ export function WorkCutPage({
   const [verifyResult, setVerifyResult] = useState<unknown>(null)
   const [verifyError, setVerifyError] = useState<unknown>(null)
 
-  // 按 workId + actorId 隔离重置本地草稿与拉取工作项摘要，切主体/切工作项立即清旧数据、复位在途态并丢弃过期回包
+  const applyServerCuts = useCallback((payload: ServerWorkCutsPayload) => {
+    setDocumentLoaded(payload.documentLoaded)
+    setCanCut(payload.canCut)
+    setCanAdjudicate(payload.canAdjudicate)
+    setServerCuts(Array.isArray(payload.cuts) ? payload.cuts : [])
+    setUnifiedCut(payload.unifiedCut ?? null)
+    setServerSnapshot(payload.verificationSnapshot ?? null)
+    setWork((prev) =>
+      prev
+        ? { ...prev, state: payload.state, revision: payload.revision, etag: payload.etag }
+        : { workId: payload.workId, state: payload.state, revision: payload.revision, etag: payload.etag },
+    )
+    if (payload.reasoningText) {
+      setReasoningText(payload.reasoningText)
+    }
+    if (payload.myLatestCut) {
+      setServerCut(payload.myLatestCut)
+      setUnits(mapServerUnits(payload.myLatestCut.units))
+      setSubmitted(payload.myLatestCut.submitted)
+    } else {
+      setServerCut(null)
+      setSubmitted(false)
+      if (payload.reasoningText) {
+        setUnits(initialCut(payload.reasoningText))
+      }
+    }
+  }, [])
+
+  const reloadServerCuts = useCallback(
+    async (expectedActor: string) => {
+      const cutsPayload = await apiRequest<ServerWorkCutsPayload>(
+        `annotation/works/${encodeURIComponent(workId)}/cuts`,
+      )
+      if (getActorId() !== expectedActor) return
+      applyServerCuts(cutsPayload)
+    },
+    [workId, applyServerCuts],
+  )
+
+  // 按 workId + actorId 隔离重置本地草稿与拉取工作项摘要及切割状态，切主体/切工作项立即清旧数据、复位在途态并丢弃过期回包
   useEffect(() => {
     const requestActor = getActorId()
     setWork(null)
@@ -83,14 +208,24 @@ export function WorkCutPage({
     setVerifySubmitting(false)
     setVerifyResult(null)
     setVerifyError(null)
+    setMutating(false)
     if (!standalonePreview) {
-      setUnits(initialCut(reasoningText))
+      const fallback = defaultReasoningText()
+      setReasoningText(fallback)
+      setUnits(initialCut(fallback))
       setSubmitted(false)
       setEditError(null)
       setSplitInputs({})
       setHistoryReports([])
       setRecutPerformed(false)
       setDisputeReason('')
+      setDocumentLoaded(false)
+      setCanCut(false)
+      setCanAdjudicate(false)
+      setServerCut(null)
+      setServerCuts([])
+      setUnifiedCut(null)
+      setServerSnapshot(null)
     }
 
     if (!requestActor || standalonePreview) {
@@ -98,10 +233,18 @@ export function WorkCutPage({
     }
     let cancelled = false
     setWorkLoading(true)
-    apiRequest<WorkSummary>(`annotation/works/${encodeURIComponent(workId)}`)
-      .then((data) => {
+    Promise.all([
+      apiRequest<WorkSummary>(`annotation/works/${encodeURIComponent(workId)}`),
+      apiRequest<ServerWorkCutsPayload>(`annotation/works/${encodeURIComponent(workId)}/cuts`).catch(
+        () => null,
+      ),
+    ])
+      .then(([workData, cutsData]) => {
         if (cancelled || getActorId() !== requestActor) return
-        setWork(data)
+        setWork(workData)
+        if (cutsData) {
+          applyServerCuts(cutsData)
+        }
       })
       .catch((err) => {
         if (cancelled || getActorId() !== requestActor) return
@@ -116,7 +259,7 @@ export function WorkCutPage({
     return () => {
       cancelled = true
     }
-  }, [workId, actorId, standalonePreview, reasoningText])
+  }, [workId, actorId, standalonePreview, applyServerCuts])
 
   const warnings = useMemo(() => inspectCutWarnings(units), [units])
   const warningByOrdinal = useMemo(() => {
@@ -162,7 +305,33 @@ export function WorkCutPage({
     [historyReports, recutPerformed],
   )
 
-  function handleSplit(unit: CutUnit) {
+  async function handleInitServerCut() {
+    const requestActor = getActorId()
+    setEditError(null)
+    setMutating(true)
+    try {
+      const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+        `annotation/works/${encodeURIComponent(workId)}/cuts/init`,
+        {
+          method: 'POST',
+          autoIdempotency: true,
+          body: {},
+        },
+      )
+      if (getActorId() !== requestActor) return
+      setServerCut(res.cutRevision)
+      setUnits(mapServerUnits(res.cutRevision.units))
+      setSubmitted(res.cutRevision.submitted)
+      await reloadServerCuts(requestActor)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setEditError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (getActorId() === requestActor) setMutating(false)
+    }
+  }
+
+  async function handleSplit(unit: CutUnit) {
     setEditError(null)
     if (submitted) {
       setEditError('已提交切割版只读，不得再修改；如需重切请新建重切版本。')
@@ -174,6 +343,30 @@ export function WorkCutPage({
       setEditError(`拆分位置须为 1..${unit.end16 - unit.start16 - 1} 之间的整数偏移`)
       return
     }
+    if (!standalonePreview && serverCut) {
+      const requestActor = getActorId()
+      setMutating(true)
+      try {
+        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+          `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/split`,
+          {
+            method: 'POST',
+            autoIdempotency: true,
+            body: { ordinal: unit.ordinal, splitOffset16: unit.start16 + rel },
+          },
+        )
+        if (getActorId() !== requestActor) return
+        setServerCut(res.cutRevision)
+        setUnits(mapServerUnits(res.cutRevision.units))
+        setSplitInputs((prev) => ({ ...prev, [unit.ordinal]: '' }))
+      } catch (err) {
+        if (getActorId() !== requestActor) return
+        setEditError(err instanceof Error ? err.message : String(err))
+      } finally {
+        if (getActorId() === requestActor) setMutating(false)
+      }
+      return
+    }
     try {
       setUnits((prev) => splitCutUnit(prev, reasoningText, unit.ordinal, unit.start16 + rel))
       setSplitInputs((prev) => ({ ...prev, [unit.ordinal]: '' }))
@@ -182,10 +375,33 @@ export function WorkCutPage({
     }
   }
 
-  function handleMergeNext(ordinal: number) {
+  async function handleMergeNext(ordinal: number) {
     setEditError(null)
     if (submitted) {
       setEditError('已提交切割版只读，不得再修改。')
+      return
+    }
+    if (!standalonePreview && serverCut) {
+      const requestActor = getActorId()
+      setMutating(true)
+      try {
+        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+          `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/merge`,
+          {
+            method: 'POST',
+            autoIdempotency: true,
+            body: { fromOrdinal: ordinal, toOrdinal: ordinal + 1, reason: '合并相邻单元' },
+          },
+        )
+        if (getActorId() !== requestActor) return
+        setServerCut(res.cutRevision)
+        setUnits(mapServerUnits(res.cutRevision.units))
+      } catch (err) {
+        if (getActorId() !== requestActor) return
+        setEditError(err instanceof Error ? err.message : String(err))
+      } finally {
+        if (getActorId() === requestActor) setMutating(false)
+      }
       return
     }
     try {
@@ -195,6 +411,65 @@ export function WorkCutPage({
     }
   }
 
+  async function handleSaveServerReason(unit: CutUnit) {
+    if (standalonePreview || !serverCut || !unit.reason?.trim()) return
+    const requestActor = getActorId()
+    setEditError(null)
+    setMutating(true)
+    try {
+      const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+        `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/reason`,
+        {
+          method: 'POST',
+          autoIdempotency: true,
+          body: {
+            ordinal: unit.ordinal,
+            reasonCode: detectReasonCode(unit),
+            reason: unit.reason.trim(),
+          },
+        },
+      )
+      if (getActorId() !== requestActor) return
+      setServerCut(res.cutRevision)
+      setUnits(mapServerUnits(res.cutRevision.units))
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setEditError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (getActorId() === requestActor) setMutating(false)
+    }
+  }
+
+  async function handleSubmitPersonalCut() {
+    if (!standalonePreview && serverCut) {
+      const requestActor = getActorId()
+      setEditError(null)
+      setMutating(true)
+      try {
+        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+          `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/submit`,
+          {
+            method: 'POST',
+            autoIdempotency: true,
+            body: {},
+          },
+        )
+        if (getActorId() !== requestActor) return
+        setServerCut(res.cutRevision)
+        setUnits(mapServerUnits(res.cutRevision.units))
+        setSubmitted(true)
+        await reloadServerCuts(requestActor)
+      } catch (err) {
+        if (getActorId() !== requestActor) return
+        setEditError(err instanceof Error ? err.message : String(err))
+      } finally {
+        if (getActorId() === requestActor) setMutating(false)
+      }
+      return
+    }
+    setSubmitted(true)
+  }
+
   function handleRecordRound() {
     const roundId = `rep-round-${historyReports.length + 1}`
     const snapshot: CutReport = { ...comparisonReport, reportId: roundId }
@@ -202,9 +477,98 @@ export function WorkCutPage({
   }
 
   function handleStartRecut() {
+    if (!standalonePreview && documentLoaded) {
+      void handleInitServerCut()
+      return
+    }
     setSubmitted(false)
     setRecutPerformed(true)
     setEditError(null)
+  }
+
+  async function handleServerVerifyT02() {
+    const requestActor = getActorId()
+    setVerifySubmitting(true)
+    setVerifyError(null)
+    setVerifyResult(null)
+    try {
+      const response = await apiRequest<{
+        state: string
+        revision: number
+        etag: string
+        snapshot: ServerCutVerificationSnapshot
+      }>(`annotation/works/${encodeURIComponent(workId)}/cuts/verify`, {
+        method: 'POST',
+        autoIdempotency: true,
+        body: {
+          toleranceChars,
+          diffThreshold,
+        },
+      })
+      if (getActorId() !== requestActor) return
+      setVerifyResult(response)
+      setServerSnapshot(response.snapshot)
+      setWork((prev) =>
+        prev
+          ? { ...prev, state: response.state, revision: response.revision, etag: response.etag }
+          : prev,
+      )
+      await reloadServerCuts(requestActor)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setVerifyError(err)
+    } finally {
+      if (getActorId() === requestActor) setVerifySubmitting(false)
+    }
+  }
+
+  async function handleServerBuildUnified() {
+    const requestActor = getActorId()
+    const submittedCuts = serverCuts.filter((c) => c.purpose === 'PERSONAL' && c.submitted)
+    const baseCut = submittedCuts[0]
+    if (!baseCut) {
+      setVerifyError(new Error('暂无已提交的个人切割版，无法生成统一切割版。'))
+      return
+    }
+    setVerifySubmitting(true)
+    setVerifyError(null)
+    setVerifyResult(null)
+    try {
+      const response = await apiRequest<{
+        state: string
+        revision: number
+        etag: string
+        unifiedCut: ServerCutRevision
+        verificationSnapshot: ServerCutVerificationSnapshot | null
+      }>(`annotation/works/${encodeURIComponent(workId)}/cuts/unified`, {
+        method: 'POST',
+        autoIdempotency: true,
+        body: {
+          baseCutCRev: baseCut.cRev,
+          sourceCRevs: submittedCuts.map((c) => c.cRev),
+          principlesApplied: ['语义完整优先'],
+          mode: unifiedMode,
+          disputeReason: unifiedMode === 'DISPUTE_BENCHMARK' ? disputeReason.trim() : undefined,
+        },
+      })
+      if (getActorId() !== requestActor) return
+      setVerifyResult(response)
+      setUnifiedCut(response.unifiedCut)
+      if (response.verificationSnapshot) {
+        setServerSnapshot(response.verificationSnapshot)
+      }
+      setWork((prev) =>
+        prev
+          ? { ...prev, state: response.state, revision: response.revision, etag: response.etag }
+          : prev,
+      )
+      await reloadServerCuts(requestActor)
+    } catch (err) {
+      if (getActorId() !== requestActor) return
+      setVerifyError(err)
+    } finally {
+      if (getActorId() === requestActor) setVerifySubmitting(false)
+    }
   }
 
   async function submitCutVerifyPass() {
@@ -213,23 +577,38 @@ export function WorkCutPage({
     setVerifyError(null)
     setVerifyResult(null)
     try {
-      const response = await apiRequest<unknown>(
+      const response = await apiRequest<WorkSummary>(
         `annotation/works/${encodeURIComponent(workId)}/cut-verify-pass`,
         {
           method: 'POST',
           autoIdempotency: true,
           ifMatch: work?.etag,
           body: {
-            reportId: comparisonReport.reportId,
-            recommendedRoute: canEscalate
-              ? 'PASS_PROPORTION_DISPUTE'
-              : comparisonReport.recommendedRoute,
-            disputeReason: canEscalate ? disputeReason.trim() : undefined,
+            reportId:
+              serverSnapshot?.independentReportIds?.at(-1) ?? comparisonReport.reportId,
+            recommendedRoute: serverSnapshot
+              ? serverSnapshot.recommendedRoute
+              : canEscalate
+                ? 'PASS_PROPORTION_DISPUTE'
+                : comparisonReport.recommendedRoute,
+            disputeReason: disputeReason.trim() || undefined,
           },
         },
       )
       if (getActorId() !== requestActor) return
       setVerifyResult(response)
+      if (response?.state) {
+        setWork((prev) =>
+          prev
+            ? {
+                ...prev,
+                state: response.state,
+                revision: response.revision ?? prev.revision,
+                etag: response.etag ?? prev.etag,
+              }
+            : prev,
+        )
+      }
     } catch (err) {
       if (getActorId() !== requestActor) return
       setVerifyError(err)
@@ -254,7 +633,8 @@ export function WorkCutPage({
     workState: work?.state,
   })
   const canRenderWorkspace = access.visible
-  const isReadOnly = submitted || !access.editable
+  const isReadOnly = submitted || !access.editable || mutating
+  const useServerMode = !standalonePreview && documentLoaded
 
   return (
     <div className="page" data-input-page="work-cut" data-work-id={workId}>
@@ -268,6 +648,7 @@ export function WorkCutPage({
             {work?.state && <> · 当前状态：{work.state}</>}
             {work?.dRev && <> · dRev：{work.dRev}</>}
             {work?.gRev && <> · gRev：{work.gRev}</>}
+            {serverCut && <> · 本人 cRev：{serverCut.cRev}</>}
           </>
         }
         actions={
@@ -288,271 +669,381 @@ export function WorkCutPage({
       <ErrorNotice error={workError} />
 
       {canRenderWorkspace && (
-      <div className="input-grid-2">
-        <section className="panel" data-panel="cut-editor">
-          {access.readOnlyReason && (
-            <div className="notice" role="status" style={{ marginBottom: 10 }}>
-              {access.readOnlyReason}
+        <div className="input-grid-2">
+          <section className="panel" data-panel="cut-editor">
+            {access.readOnlyReason && (
+              <div className="notice" role="status" style={{ marginBottom: 10 }}>
+                {access.readOnlyReason}
+              </div>
+            )}
+            {!standalonePreview && !documentLoaded && (
+              <div className="notice" role="status" style={{ marginBottom: 10 }}>
+                该工作项对应的文书（{work?.docId ?? '-'} / {work?.dRev ?? '-'}
+                ）尚未在输入准备页导入固定，当前展示本地演示预览；请先在「输入准备」导入文书后再初始化真实切割草稿。
+              </div>
+            )}
+            <div className="badge-row">
+              <span className="badge badge-ok">单元数：{units.length}</span>
+              <span className="badge badge-muted">均长：{avgLen} 字</span>
+              <span className="badge badge-muted">内部切点：{myInternalCuts.length}</span>
+              <span className={`badge ${isReadOnly ? 'badge-warn' : 'badge-ok'}`}>
+                {!access.editable
+                  ? '阶段已关闭（只读）'
+                  : submitted
+                    ? '已提交（只读锁定）'
+                    : useServerMode && !serverCut
+                      ? '待初始化个人切割草稿'
+                      : '个人草稿（可编辑）'}
+              </span>
             </div>
-          )}
-          <div className="badge-row">
-            <span className="badge badge-ok">单元数：{units.length}</span>
-            <span className="badge badge-muted">均长：{avgLen} 字</span>
-            <span className="badge badge-muted">内部切点：{myInternalCuts.length}</span>
-            <span className={`badge ${isReadOnly ? 'badge-warn' : 'badge-ok'}`}>
-              {!access.editable
-                ? '阶段已关闭（只读）'
-                : submitted
-                  ? '已提交（只读锁定）'
-                  : '个人草稿（可编辑）'}
-            </span>
-          </div>
 
-          <div className="placeholder-actions" style={{ margin: '10px 0 14px' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={isReadOnly}
-              onClick={() => {
-                setUnits(initialCut(reasoningText))
-                setEditError(null)
-              }}
-            >
-              重置为初切 U 单元
-            </button>
-            {!submitted ? (
+            <div className="placeholder-actions" style={{ margin: '10px 0 14px' }}>
+              {useServerMode && !serverCut && canCut && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!access.editable || mutating}
+                  onClick={handleInitServerCut}
+                >
+                  {mutating ? '初始化中…' : '初始化个人切割草稿（POST /cuts/init）'}
+                </button>
+              )}
+              {!useServerMode && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isReadOnly}
+                  onClick={() => {
+                    setUnits(initialCut(reasoningText))
+                    setEditError(null)
+                  }}
+                >
+                  重置为初切 U 单元
+                </button>
+              )}
+              {!submitted ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!access.editable || mutating || (useServerMode && !serverCut)}
+                  onClick={handleSubmitPersonalCut}
+                >
+                  {mutating ? '提交中…' : '提交个人切割版'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!access.editable || mutating}
+                  onClick={handleStartRecut}
+                >
+                  新建重切版本（标记已重切）
+                </button>
+              )}
+            </div>
+
+            {editError && (
+              <div className="notice notice-error" role="alert" style={{ marginBottom: 10 }}>
+                {editError}
+              </div>
+            )}
+
+            <div className="input-cut-list">
+              {units.map((unit) => {
+                const len = unit.end16 - unit.start16
+                const unitWarnings = warningByOrdinal.get(unit.ordinal) ?? []
+                return (
+                  <article
+                    key={`${unit.ordinal}-${unit.start16}-${unit.end16}`}
+                    className={`input-cut-card ${unitWarnings.length > 0 ? 'has-warning' : ''}`}
+                    data-cut-ordinal={unit.ordinal}
+                  >
+                    <div className="input-cut-head">
+                      <strong>
+                        #{unit.ordinal} · [{unit.start16}, {unit.end16}) · {len} 字
+                      </strong>
+                      {unit.crossParagraph && <span className="badge badge-warn">跨段</span>}
+                    </div>
+                    <p className="input-cut-text">{unit.text}</p>
+
+                    {unitWarnings.length > 0 && (
+                      <ul className="detail-list" style={{ marginBottom: 8 }}>
+                        {unitWarnings.map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {!isReadOnly && (!useServerMode || serverCut !== null) && (
+                      <div className="input-cut-controls">
+                        <input
+                          type="number"
+                          min={1}
+                          max={Math.max(1, len - 1)}
+                          style={{ width: 96, padding: '4px 6px' }}
+                          placeholder={`拆点(1..${Math.max(1, len - 1)})`}
+                          aria-label={`单元 ${unit.ordinal} 拆分位置`}
+                          value={splitInputs[unit.ordinal] ?? ''}
+                          onChange={(e) =>
+                            setSplitInputs((prev) => ({
+                              ...prev,
+                              [unit.ordinal]: e.target.value,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={len < 2 || mutating}
+                          onClick={() => handleSplit(unit)}
+                        >
+                          拆分
+                        </button>
+                        {unit.ordinal < units.length && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={mutating}
+                            onClick={() => handleMergeNext(unit.ordinal)}
+                          >
+                            与 #{unit.ordinal + 1} 合并
+                          </button>
+                        )}
+                        {(len > 200 || len < 8 || unit.crossParagraph) && (
+                          <>
+                            <input
+                              type="text"
+                              style={{ flex: 1, minWidth: 140, padding: '4px 8px' }}
+                              placeholder="填写保留理由（FR-F3-04）"
+                              aria-label={`单元 ${unit.ordinal} 保留理由`}
+                              value={unit.reason ?? ''}
+                              onChange={(e) =>
+                                setUnits((prev) =>
+                                  attachCutReason(prev, unit.ordinal, e.target.value),
+                                )
+                              }
+                            />
+                            {useServerMode && serverCut && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost"
+                                disabled={mutating || !unit.reason?.trim()}
+                                onClick={() => handleSaveServerReason(unit)}
+                              >
+                                保存理由
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+
+          <section className="panel" data-panel="cut-consistency">
+            <h3 className="sub-heading" style={{ marginTop: 0 }}>
+              切割一致性校验与 P-06 颗粒度争议（SRS 差异率门禁 + 指南 80% 参考）
+            </h3>
+
+            <div className="input-field-row">
+              {!useServerMode && (
+                <div className="input-field">
+                  <label htmlFor="peer-mode">对照切割场景</label>
+                  <select
+                    id="peer-mode"
+                    value={peerMode}
+                    onChange={(e) => setPeerMode(e.target.value as PeerMode)}
+                  >
+                    <option value="ALIGNED_PASS">双人一致达标（PASS_DIFF_RATE）</option>
+                    <option value="DIVERGENT_FAIL">双人差异超阈值（FAIL_ALIGNING）</option>
+                    <option value="ZERO_DENOMINATOR">多份零分母 m=0（T04 独立失败出口）</option>
+                    <option value="SINGLE_RESULT">单份合法切割（FR-F3-11 PASS_SINGLE_RESULT）</option>
+                  </select>
+                </div>
+              )}
+              <div className="input-field">
+                <label htmlFor="diff-threshold">SRS 差异率阈值（0.05~0.30）</label>
+                <input
+                  id="diff-threshold"
+                  type="number"
+                  step="0.01"
+                  min={0.05}
+                  max={0.3}
+                  value={diffThreshold}
+                  onChange={(e) => setDiffThreshold(Number(e.target.value) || 0.1)}
+                />
+              </div>
+              <div className="input-field">
+                <label htmlFor="cut-tolerance">容差（0~10 代码单元）</label>
+                <input
+                  id="cut-tolerance"
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={toleranceChars}
+                  onChange={(e) => setToleranceChars(Number(e.target.value) || 0)}
+                />
+              </div>
+              {useServerMode && (
+                <div className="input-field">
+                  <label htmlFor="unified-mode">统一切割版模式</label>
+                  <select
+                    id="unified-mode"
+                    value={unifiedMode}
+                    onChange={(e) => setUnifiedMode(e.target.value as UnifiedCutMode)}
+                  >
+                    <option value="NORMAL_PASS">NORMAL_PASS · 常规校验通过</option>
+                    <option value="ALIGNMENT_ONLY">ALIGNMENT_ONLY · 对齐参考统一版</option>
+                    <option value="DISPUTE_BENCHMARK">DISPUTE_BENCHMARK · 颗粒度争议基准</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {useServerMode ? (
+              <div className="input-metrics">
+                <div className="input-metric-card">
+                  <div className="input-metric-label">可见已提交个人版</div>
+                  <div className="input-metric-value">
+                    {serverCuts.filter((c) => c.purpose === 'PERSONAL' && c.submitted).length} 份
+                  </div>
+                </div>
+                <div className="input-metric-card">
+                  <div className="input-metric-label">服务端 SRS 差异率</div>
+                  <div className="input-metric-value">
+                    {serverSnapshot
+                      ? serverSnapshot.diffRate === null
+                        ? 'N/A（m=0）'
+                        : `${(serverSnapshot.diffRate * 100).toFixed(2)}%`
+                      : '待执行 T02 校验'}
+                  </div>
+                </div>
+                <div className="input-metric-card">
+                  <div className="input-metric-label">建议路径 / 轮次</div>
+                  <div className="input-metric-value">
+                    {serverSnapshot
+                      ? `${serverSnapshot.recommendedRoute}（第 ${serverSnapshot.verifyRounds} 轮）`
+                      : '未校验'}
+                  </div>
+                </div>
+                <div className="input-metric-card">
+                  <div className="input-metric-label">统一切割版</div>
+                  <div className="input-metric-value">{unifiedCut?.cRev ?? '未生成'}</div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="input-metrics">
+                  <div className="input-metric-card">
+                    <div className="input-metric-label">SRS 差异率（唯一数值门禁）</div>
+                    <div className="input-metric-value">
+                      {comparisonReport.diffRate === null
+                        ? 'N/A（m=0）'
+                        : `${(comparisonReport.diffRate * 100).toFixed(2)}%`}
+                    </div>
+                  </div>
+                  <div className="input-metric-card">
+                    <div className="input-metric-label">指南双人一致率（人工参考）</div>
+                    <div className="input-metric-value">
+                      {comparisonReport.guideConsistency === null
+                        ? 'N/A'
+                        : `${(comparisonReport.guideConsistency * 100).toFixed(2)}%`}
+                    </div>
+                  </div>
+                  <div className="input-metric-card">
+                    <div className="input-metric-label">判定结果 / 建议路径</div>
+                    <div className="input-metric-value">{comparisonReport.recommendedRoute}</div>
+                  </div>
+                  <div className="input-metric-card">
+                    <div className="input-metric-label">有效超阈值轮次（P-06）</div>
+                    <div className="input-metric-value">
+                      {
+                        historyReports.filter(
+                          (r) =>
+                            !r.singleResult &&
+                            r.medianBoundaryCount > 0 &&
+                            r.diffRate !== null &&
+                            r.diffRate > r.threshold,
+                        ).length
+                      }{' '}
+                      / ≥2（已重切：{recutPerformed ? '是' : '否'}）
+                    </div>
+                  </div>
+                </div>
+                <p className="muted">{comparisonReport.note}</p>
+                <div className="placeholder-actions" style={{ margin: '10px 0' }}>
+                  <button type="button" className="btn btn-secondary" onClick={handleRecordRound}>
+                    登记本轮独立校验报告（已记 {historyReports.length} 轮）
+                  </button>
+                </div>
+              </>
+            )}
+
+            <div className="input-field" style={{ marginTop: 10 }}>
+              <label htmlFor="dispute-reason">
+                颗粒度争议升级原因（满足 ≥2 轮独立有效 m&gt;0 报告 + 已重切时启用，FR-F3-10）
+              </label>
+              <input
+                id="dispute-reason"
+                disabled={!useServerMode && !canEscalate}
+                placeholder={
+                  useServerMode || canEscalate
+                    ? '填写争议升级原因以确认基准切割'
+                    : '尚未满足 P-06 门槛'
+                }
+                value={disputeReason}
+                onChange={(e) => setDisputeReason(e.target.value)}
+              />
+            </div>
+
+            <div className="placeholder-actions" style={{ marginTop: 12 }}>
+              {useServerMode && canAdjudicate && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!access.editable || verifySubmitting}
+                    onClick={handleServerVerifyT02}
+                  >
+                    {verifySubmitting ? '校验中…' : '1. 发起 T02 一致性校验（POST /cuts/verify）'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!access.editable || verifySubmitting}
+                    onClick={handleServerBuildUnified}
+                  >
+                    {verifySubmitting ? '生成中…' : '2. 生成统一切割版（POST /cuts/unified）'}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!access.editable}
-                onClick={() => setSubmitted(true)}
+                disabled={
+                  !access.editable ||
+                  verifySubmitting ||
+                  (!useServerMode &&
+                    comparisonReport.outcome !== 'PASS' &&
+                    (!canEscalate || !disputeReason.trim()))
+                }
+                onClick={submitCutVerifyPass}
               >
-                提交个人切割版
+                {verifySubmitting
+                  ? '提交中…'
+                  : '请求切割校验放行（POST /works/{w}/cut-verify-pass）'}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={!access.editable}
-                onClick={handleStartRecut}
-              >
-                新建重切版本（标记已重切）
-              </button>
+            </div>
+
+            <ErrorNotice error={verifyError} />
+            {verifyResult !== null && (
+              <JsonDetails value={verifyResult} label="查看切割校验/放行接口回执" />
             )}
-          </div>
-
-          {editError && (
-            <div className="notice notice-error" role="alert" style={{ marginBottom: 10 }}>
-              {editError}
-            </div>
-          )}
-
-          <div className="input-cut-list">
-            {units.map((unit) => {
-              const len = unit.end16 - unit.start16
-              const unitWarnings = warningByOrdinal.get(unit.ordinal) ?? []
-              return (
-                <article
-                  key={`${unit.ordinal}-${unit.start16}-${unit.end16}`}
-                  className={`input-cut-card ${unitWarnings.length > 0 ? 'has-warning' : ''}`}
-                  data-cut-ordinal={unit.ordinal}
-                >
-                  <div className="input-cut-head">
-                    <strong>
-                      #{unit.ordinal} · [{unit.start16}, {unit.end16}) · {len} 字
-                    </strong>
-                    {unit.crossParagraph && <span className="badge badge-warn">跨段</span>}
-                  </div>
-                  <p className="input-cut-text">{unit.text}</p>
-
-                  {unitWarnings.length > 0 && (
-                    <ul className="detail-list" style={{ marginBottom: 8 }}>
-                      {unitWarnings.map((w) => (
-                        <li key={w}>{w}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {!isReadOnly && (
-                    <div className="input-cut-controls">
-                      <input
-                        type="number"
-                        min={1}
-                        max={Math.max(1, len - 1)}
-                        style={{ width: 96, padding: '4px 6px' }}
-                        placeholder={`拆点(1..${Math.max(1, len - 1)})`}
-                        aria-label={`单元 ${unit.ordinal} 拆分位置`}
-                        value={splitInputs[unit.ordinal] ?? ''}
-                        onChange={(e) =>
-                          setSplitInputs((prev) => ({
-                            ...prev,
-                            [unit.ordinal]: e.target.value,
-                          }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={len < 2}
-                        onClick={() => handleSplit(unit)}
-                      >
-                        拆分
-                      </button>
-                      {unit.ordinal < units.length && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => handleMergeNext(unit.ordinal)}
-                        >
-                          与 #{unit.ordinal + 1} 合并
-                        </button>
-                      )}
-                      {(len > 200 || len < 8 || unit.crossParagraph) && (
-                        <input
-                          type="text"
-                          style={{ flex: 1, minWidth: 140, padding: '4px 8px' }}
-                          placeholder="填写保留理由（FR-F3-04）"
-                          aria-label={`单元 ${unit.ordinal} 保留理由`}
-                          value={unit.reason ?? ''}
-                          onChange={(e) =>
-                            setUnits((prev) => attachCutReason(prev, unit.ordinal, e.target.value))
-                          }
-                        />
-                      )}
-                    </div>
-                  )}
-                </article>
-              )
-            })}
-          </div>
-        </section>
-
-        <section className="panel" data-panel="cut-consistency">
-          <h3 className="sub-heading" style={{ marginTop: 0 }}>
-            切割一致性校验与 P-06 颗粒度争议（SRS 差异率门禁 + 指南 80% 参考）
-          </h3>
-
-          <div className="input-field-row">
-            <div className="input-field">
-              <label htmlFor="peer-mode">对照切割场景</label>
-              <select
-                id="peer-mode"
-                value={peerMode}
-                onChange={(e) => setPeerMode(e.target.value as PeerMode)}
-              >
-                <option value="ALIGNED_PASS">双人一致达标（PASS_DIFF_RATE）</option>
-                <option value="DIVERGENT_FAIL">双人差异超阈值（FAIL_ALIGNING）</option>
-                <option value="ZERO_DENOMINATOR">多份零分母 m=0（T04 独立失败出口）</option>
-                <option value="SINGLE_RESULT">单份合法切割（FR-F3-11 PASS_SINGLE_RESULT）</option>
-              </select>
-            </div>
-            <div className="input-field">
-              <label htmlFor="diff-threshold">SRS 差异率阈值（0.05~0.30）</label>
-              <input
-                id="diff-threshold"
-                type="number"
-                step="0.01"
-                min={0.05}
-                max={0.3}
-                value={diffThreshold}
-                onChange={(e) => setDiffThreshold(Number(e.target.value) || 0.1)}
-              />
-            </div>
-            <div className="input-field">
-              <label htmlFor="cut-tolerance">容差（0~10 代码单元）</label>
-              <input
-                id="cut-tolerance"
-                type="number"
-                min={0}
-                max={10}
-                value={toleranceChars}
-                onChange={(e) => setToleranceChars(Number(e.target.value) || 0)}
-              />
-            </div>
-          </div>
-
-          <div className="input-metrics">
-            <div className="input-metric-card">
-              <div className="input-metric-label">SRS 差异率（唯一数值门禁）</div>
-              <div className="input-metric-value">
-                {comparisonReport.diffRate === null
-                  ? 'N/A（m=0）'
-                  : `${(comparisonReport.diffRate * 100).toFixed(2)}%`}
-              </div>
-            </div>
-            <div className="input-metric-card">
-              <div className="input-metric-label">指南双人一致率（人工参考）</div>
-              <div className="input-metric-value">
-                {comparisonReport.guideConsistency === null
-                  ? 'N/A'
-                  : `${(comparisonReport.guideConsistency * 100).toFixed(2)}%`}
-              </div>
-            </div>
-            <div className="input-metric-card">
-              <div className="input-metric-label">判定结果 / 建议路径</div>
-              <div className="input-metric-value">{comparisonReport.recommendedRoute}</div>
-            </div>
-            <div className="input-metric-card">
-              <div className="input-metric-label">有效超阈值轮次（P-06）</div>
-              <div className="input-metric-value">
-                {
-                  historyReports.filter(
-                    (r) =>
-                      !r.singleResult &&
-                      r.medianBoundaryCount > 0 &&
-                      r.diffRate !== null &&
-                      r.diffRate > r.threshold,
-                  ).length
-                }{' '}
-                / ≥2（已重切：{recutPerformed ? '是' : '否'}）
-              </div>
-            </div>
-          </div>
-
-          <p className="muted">{comparisonReport.note}</p>
-
-          <div className="placeholder-actions" style={{ margin: '10px 0' }}>
-            <button type="button" className="btn btn-secondary" onClick={handleRecordRound}>
-              登记本轮独立校验报告（已记 {historyReports.length} 轮）
-            </button>
-          </div>
-
-          <div className="input-field" style={{ marginTop: 10 }}>
-            <label htmlFor="dispute-reason">
-              颗粒度争议升级原因（满足 ≥2 轮独立有效 m&gt;0 报告 + 已重切时启用，FR-F3-10）
-            </label>
-            <input
-              id="dispute-reason"
-              disabled={!canEscalate}
-              placeholder={canEscalate ? '填写争议升级原因以确认基准切割' : '尚未满足 P-06 门槛'}
-              value={disputeReason}
-              onChange={(e) => setDisputeReason(e.target.value)}
-            />
-          </div>
-
-          <div className="placeholder-actions" style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={
-                !access.editable ||
-                verifySubmitting ||
-                (comparisonReport.outcome !== 'PASS' && (!canEscalate || !disputeReason.trim()))
-              }
-              onClick={submitCutVerifyPass}
-            >
-              {verifySubmitting
-                ? '提交中…'
-                : '请求切割校验放行（POST /works/{w}/cut-verify-pass）'}
-            </button>
-          </div>
-
-          <ErrorNotice error={verifyError} />
-          {verifyResult !== null && (
-            <JsonDetails value={verifyResult} label="查看切割放行接口回执" />
-          )}
-        </section>
-      </div>
+          </section>
+        </div>
       )}
     </div>
   )
