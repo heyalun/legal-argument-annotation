@@ -90,6 +90,10 @@ class PlatformDatabaseSettingsTest {
     assertEquals("db/migration/formal/V1__formal_core.sql", formal.get(0).resource());
     MigrationCatalog.Script teachingScript = MigrationCatalog.scriptsFor("TEACHING").get(0);
     assertEquals("db/migration/teaching/V1__teaching_core.sql", teachingScript.resource());
+    assertEquals(3, MigrationCatalog.scriptsFor("TEACHING").size());
+    assertEquals(
+        "db/migration/teaching/V3__class_member_grant.sql",
+        MigrationCatalog.scriptsFor("TEACHING").get(2).resource());
     assertTrue(formal.get(0).checksum().matches("^[0-9a-f]{64}$"));
     assertTrue(teachingScript.checksum().matches("^[0-9a-f]{64}$"));
     assertFalse(formal.get(0).checksum().equals(teachingScript.checksum()));

@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.26",
+  "contractVersion": "v1.27",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -433,6 +433,41 @@
           "FR-F14-04",
           "UC V1.1 §2.2 教学支持权限",
           "UC V1.1 §2.3"
+        ]
+      }
+    },
+    "operations": {
+      "GRANT_CLASS_MEMBER": {
+        "object": "ClassMemberGrant",
+        "allowedRoles": [
+          "TEACHER"
+        ],
+        "grantBasis": "仅目标班级任课教师（group.teacherId == actor.id）且当前仍持 TEACHER 角色；受权人须为已注册、持 STUDENT 角色且 classId 与目标班级一致的主体。未知班级、异班教师与非 TEACHER 主体统一 403 SCOPE_DENIED（不泄露班级存在性）；兼任不扩权。",
+        "route": "POST /api/v1/teaching/grants",
+        "effects": "仅追加一条独立授予记录（初始 active=true、revision=1）；同一 (groupId, userId, scope) 可并存多条独立授予；立即影响有效班级成员资格并写 GRANT 审计（category=PERSONNEL_CHANGE，before=null，after=授予视图含 classMemberActive）；须 Idempotency-Key，成功写回执；拒绝零副作用。",
+        "sources": [
+          "UC V1.1 §5.3 UC04",
+          "UC V1.1 §2.2 教学支持权限",
+          "FR-F14-08",
+          "FR-F16-01",
+          "设计 §6.4 授权与恢复"
+        ]
+      },
+      "REVOKE_CLASS_MEMBER": {
+        "object": "ClassMemberGrant",
+        "allowedRoles": [
+          "TEACHER"
+        ],
+        "grantBasis": "仅原授予人（grant.grantedBy == actor.id）且当前仍持 TEACHER 角色；授予不存在或非原授予人统一 404 NOT_VISIBLE；已撤回再次撤回 409 STAGE_CLOSED；独立授予互不影响。",
+        "route": "POST /api/v1/teaching/grants/{id}/revoke",
+        "receiptSubject": "路径中的 grantId",
+        "effects": "仅将指定 grantId 置为非活动并记录 revokedBy/revokedAt/revocationReason、revision+1；其他独立授予与历史记录保留；重算有效班级成员资格（仅外部初始化成员基线不受撤回改写）；立即生效并写 REVOKE 审计（category=PERSONNEL_CHANGE，before/after 含 classMemberActive）；须 Idempotency-Key，成功写回执；拒绝零副作用。",
+        "sources": [
+          "UC V1.1 §5.3 UC04",
+          "UC V1.1 §2.2 教学支持权限",
+          "FR-F14-08",
+          "FR-F16-01",
+          "设计 §6.4 授权与恢复"
         ]
       }
     }

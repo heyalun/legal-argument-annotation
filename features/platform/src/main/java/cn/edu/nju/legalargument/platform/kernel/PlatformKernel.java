@@ -165,6 +165,41 @@ public class PlatformKernel {
         && store.isActiveClassMember(release.classId(), actor.id());
   }
 
+  /** 教学域教师角色上限：无当前 TEACHER 角色 403 SCOPE_DENIED（兼任不扩权，R-ROLE-02/03）。 */
+  public void requireTeacherRole(Actor actor, String operation, String objectId) {
+    if (actor != null && actor.hasRole(TEACHER_ROLE)) {
+      return;
+    }
+    throw new ApiException(
+        "SCOPE_DENIED",
+        List.of(
+            new ErrorResponse.Detail(
+                "operation",
+                objectId,
+                "当前角色不具备教学班级授予/撤回权限（须当前 TEACHER 角色）",
+                operation)));
+  }
+
+  /**
+   * 班级成员授予的委派依据（v1.27 / UC04）：仅目标班级任课教师可授予；未知班级与异班统一 403 SCOPE_DENIED，
+   * 不泄露班级存在性，仅持业务角色或兼任其他角色不自动取得授予权。
+   */
+  public ClassGroup requireTaughtClass(Actor actor, String groupId, String operation) {
+    requireTeacherRole(actor, operation, groupId);
+    ClassGroup group = store.classGroup(groupId);
+    if (group == null || !Objects.equals(group.teacherId(), actor.id())) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "groupId",
+                  groupId,
+                  "仅目标班级任课教师具备该班级成员授予的委派依据",
+                  operation)));
+    }
+    return group;
+  }
+
   public boolean taskVisibleTo(Actor actor, Task task) {
     if (task == null || actor == null) {
       return false;

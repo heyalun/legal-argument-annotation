@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.26",
+  "contractVersion": "v1.27",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-24",
@@ -281,6 +281,17 @@
       "sources": [
         "设计表 6-3"
       ]
+    },
+    {
+      "name": "ClassMemberGrant",
+      "key": "grantId",
+      "fieldsSummary": "v1.27 班级成员授予历史：groupId/userId/scope（固定 CLASS_MEMBER）/grantedBy/grantedAt/active/revokedBy/revokedAt/reason/revocationReason/revision；同一 (groupId, userId, scope) 可并存多条独立授予，撤回仅改指定 grantId 且历史保留；class_member.externally_initialized 区分外部成员基线与授予管理状态",
+      "sources": [
+        "设计 §6.4 授权与恢复",
+        "UC V1.1 §5.3 UC04",
+        "FR-F14-08",
+        "FR-F16-01"
+      ]
     }
   ],
   "invariants": [
@@ -408,6 +419,11 @@
       "id": "INV-25",
       "ownerDomain": "platform",
       "text": "（v1.24，issue #75 / FR-F5-05/06/12/13、FR-F7-07/13、ADJ-01~04/07）逐条认定记录：命题轮与关系轮共用 GET/PUT /works/{w}/adjudication-records/{round}，按「workId + round + adjudicatorId」各存一份可自动保存的整份记录（沿用既有 item/issue 稳定 ID、revision+1、ETag），不修改工作项、草稿或正式比对报告；仅当前有效裁定者本人可读写（复用 ADJUDICATE_PROPOSITION / ADJUDICATE_RELATION，兼任不扩权），只读 GET 零副作用不写审计，写 PUT 须 Idempotency-Key 与 If-Match（首次基准 \"0\"）并写审计与回执；所引用 reportId 必须属于本工作项本轮且为当前有效正式比对报告（报告过期 409 BASE_CHANGED），过期引用零副作用；每条差异须记录方式（ADOPT_ANNOTATOR|REDRAW）、来源提交（以报告 versions[].submissionId 校验；目标与来源均须命中报告 comparisons 中真实差异对，ADOPT 来源用户不得为当前裁定者本人）、指南条款与理由，疑难单列；当前裁定者作为实际差异参与版本作者提交涉及的争议项/疑难须回避（ADJ-04，不按跨版本裸 ID 判定，且不得通过伪造/省略 versionUserIds 绕过），拒绝 422 且零副作用；未决（OPEN）疑难不计入已决（FZ-08），并作为 T06 命题冻结前置阻断冻结（422 VALIDATION_FAILED 且零副作用，全部 RESOLVED 后方可冻结），不因提交集合变化或重新生成 ID 而消除；冻结/定稿后写命令 409 STAGE_CLOSED，历史记录只读回读（ADJ-07）。（v1.25 未决疑难承接）旧裁定者记录与真实 issueId 保留不删除，不因人员合法更换或撤权忽略既有 OPEN；当前有效替代裁定者 GET 返回 handoverOpenIssues（即使 exists=false），PUT 可携带其他裁定者既有 OPEN 的 issueId 承接并显式 RESOLVED，写入 handoverFromAdjudicatorId / handoverFromRecordId 并保留原 createdAt，审计摘要保留 openIssueIds / handoverIssueIds；原裁定者撤权后读写 404 NOT_VISIBLE、无权主体仍 403 SCOPE_DENIED；T06/FZ-08 按同 issueId 跨记录最新状态判定，承接解决前仍 422、解决后放行，禁止以同目标新 ID 视为原疑难已处理。"
+    },
+    {
+      "id": "INV-26",
+      "ownerDomain": "platform",
+      "text": "（v1.27，UC V1.1 §5.3 UC04 / FR-F14-08 / FR-F16-01）教学班级成员授予与撤回：授予须当前持 TEACHER 角色且为目标班级任课教师（未知班级/异班/非 TEACHER 统一 403 SCOPE_DENIED，兼任不扩权），受权人须为已注册且持 STUDENT 角色、classId 与目标班级一致的主体（否则 422 VALIDATION_FAILED）；每次授予追加独立 grantId 记录（scope=CLASS_MEMBER、active=true、revision=1），同一 (groupId,userId,scope) 可并存多条；撤回仅限原授予人（不存在/非原授予人统一 404 NOT_VISIBLE），须当前仍持 TEACHER 角色，已撤回 409 STAGE_CLOSED，且只将指定 grantId 置为非活动（revision+1），其他独立授予与历史记录保留；有效班级成员资格按 class_member 外部基线（externally_initialized=true）或任一 active 授予即时计算，授予/撤回立即生效并分别写 GRANT/REVOKE 审计（category=PERSONNEL_CHANGE，before/after 含授予视图与 classMemberActive，历史只追加）；写命令须 Idempotency-Key 并写回执，同键同摘要重放原回执、同键异摘要 409 KEY_REUSED；拒绝请求零副作用。"
     }
   ],
   "ownershipNote": "ownerDomain 是本契约按 AGENTS.md 目录归属给出的默认落点，供四域签收时确认：platform 另有 §3 共享内核；input / proposition / relation-render 的实体字段细节由各自契约展开，本文件只锁名称、键与不变量引用。"
