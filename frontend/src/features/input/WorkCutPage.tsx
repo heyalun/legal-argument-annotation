@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { apiRequest, getActorId } from '../../api/client'
+import { ApiError, apiRequest, getActorId, type ApiRequestOptions } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
@@ -116,6 +116,15 @@ function detectReasonCode(unit: CutUnit): 'TOO_LONG' | 'TOO_SHORT' | 'CROSS_PARA
   if (len > 200) return 'TOO_LONG'
   if (len < 8) return 'TOO_SHORT'
   return 'CROSS_PARAGRAPH'
+}
+
+export function buildCutWriteRequestOptions(body: unknown, workEtag?: string): ApiRequestOptions {
+  return {
+    method: 'POST',
+    autoIdempotency: true,
+    ifMatch: workEtag,
+    body,
+  }
 }
 
 export function WorkCutPage({
@@ -305,27 +314,63 @@ export function WorkCutPage({
     [historyReports, recutPerformed],
   )
 
+  function syncWorkVersion(res?: { state?: string; revision?: number; etag?: string }) {
+    if (!res || (res.state === undefined && res.revision === undefined && res.etag === undefined)) {
+      return
+    }
+    setWork((prev) =>
+      prev
+        ? {
+            ...prev,
+            state: res.state ?? prev.state,
+            revision: res.revision ?? prev.revision,
+            etag: res.etag ?? prev.etag,
+          }
+        : prev,
+    )
+  }
+
+  async function handleMutationError(err: unknown, requestActor: string, target: 'edit' | 'verify') {
+    if (getActorId() !== requestActor) return
+    if (err instanceof ApiError && err.status === 412) {
+      await reloadServerCuts(requestActor).catch(() => null)
+      if (getActorId() !== requestActor) return
+      const hint = '工作项版本已变化（412 If-Match 冲突），已自动刷新最新切割状态，请确认后重试。'
+      if (target === 'edit') {
+        setEditError(hint)
+      } else {
+        setVerifyError(new ApiError(412, hint, err.code, err.details))
+      }
+      return
+    }
+    if (target === 'edit') {
+      setEditError(err instanceof Error ? err.message : String(err))
+    } else {
+      setVerifyError(err)
+    }
+  }
+
   async function handleInitServerCut() {
     const requestActor = getActorId()
     setEditError(null)
     setMutating(true)
     try {
-      const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+      const res = await apiRequest<{
+        cutRevision: ServerCutRevision
+        revision?: number
+        etag?: string
+      }>(
         `annotation/works/${encodeURIComponent(workId)}/cuts/init`,
-        {
-          method: 'POST',
-          autoIdempotency: true,
-          body: {},
-        },
+        buildCutWriteRequestOptions({}, work?.etag),
       )
       if (getActorId() !== requestActor) return
       setServerCut(res.cutRevision)
       setUnits(mapServerUnits(res.cutRevision.units))
       setSubmitted(res.cutRevision.submitted)
+      syncWorkVersion(res)
       await reloadServerCuts(requestActor)
     } catch (err) {
-      if (getActorId() !== requestActor) return
-      setEditError(err instanceof Error ? err.message : String(err))
+      await handleMutationError(err, requestActor, 'edit')
     } finally {
       if (getActorId() === requestActor) setMutating(false)
     }
@@ -347,21 +392,25 @@ export function WorkCutPage({
       const requestActor = getActorId()
       setMutating(true)
       try {
-        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+        const res = await apiRequest<{
+          cutRevision: ServerCutRevision
+          revision?: number
+          etag?: string
+        }>(
           `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/split`,
-          {
-            method: 'POST',
-            autoIdempotency: true,
-            body: { ordinal: unit.ordinal, splitOffset16: unit.start16 + rel },
-          },
+          buildCutWriteRequestOptions(
+            { ordinal: unit.ordinal, splitOffset16: unit.start16 + rel },
+            work?.etag,
+          ),
         )
         if (getActorId() !== requestActor) return
         setServerCut(res.cutRevision)
         setUnits(mapServerUnits(res.cutRevision.units))
         setSplitInputs((prev) => ({ ...prev, [unit.ordinal]: '' }))
+        syncWorkVersion(res)
+        await reloadServerCuts(requestActor)
       } catch (err) {
-        if (getActorId() !== requestActor) return
-        setEditError(err instanceof Error ? err.message : String(err))
+        await handleMutationError(err, requestActor, 'edit')
       } finally {
         if (getActorId() === requestActor) setMutating(false)
       }
@@ -385,20 +434,24 @@ export function WorkCutPage({
       const requestActor = getActorId()
       setMutating(true)
       try {
-        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+        const res = await apiRequest<{
+          cutRevision: ServerCutRevision
+          revision?: number
+          etag?: string
+        }>(
           `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/merge`,
-          {
-            method: 'POST',
-            autoIdempotency: true,
-            body: { fromOrdinal: ordinal, toOrdinal: ordinal + 1, reason: '合并相邻单元' },
-          },
+          buildCutWriteRequestOptions(
+            { fromOrdinal: ordinal, toOrdinal: ordinal + 1, reason: '合并相邻单元' },
+            work?.etag,
+          ),
         )
         if (getActorId() !== requestActor) return
         setServerCut(res.cutRevision)
         setUnits(mapServerUnits(res.cutRevision.units))
+        syncWorkVersion(res)
+        await reloadServerCuts(requestActor)
       } catch (err) {
-        if (getActorId() !== requestActor) return
-        setEditError(err instanceof Error ? err.message : String(err))
+        await handleMutationError(err, requestActor, 'edit')
       } finally {
         if (getActorId() === requestActor) setMutating(false)
       }
@@ -417,24 +470,28 @@ export function WorkCutPage({
     setEditError(null)
     setMutating(true)
     try {
-      const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+      const res = await apiRequest<{
+        cutRevision: ServerCutRevision
+        revision?: number
+        etag?: string
+      }>(
         `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/reason`,
-        {
-          method: 'POST',
-          autoIdempotency: true,
-          body: {
+        buildCutWriteRequestOptions(
+          {
             ordinal: unit.ordinal,
             reasonCode: detectReasonCode(unit),
             reason: unit.reason.trim(),
           },
-        },
+          work?.etag,
+        ),
       )
       if (getActorId() !== requestActor) return
       setServerCut(res.cutRevision)
       setUnits(mapServerUnits(res.cutRevision.units))
+      syncWorkVersion(res)
+      await reloadServerCuts(requestActor)
     } catch (err) {
-      if (getActorId() !== requestActor) return
-      setEditError(err instanceof Error ? err.message : String(err))
+      await handleMutationError(err, requestActor, 'edit')
     } finally {
       if (getActorId() === requestActor) setMutating(false)
     }
@@ -446,22 +503,22 @@ export function WorkCutPage({
       setEditError(null)
       setMutating(true)
       try {
-        const res = await apiRequest<{ cutRevision: ServerCutRevision }>(
+        const res = await apiRequest<{
+          cutRevision: ServerCutRevision
+          revision?: number
+          etag?: string
+        }>(
           `annotation/works/${encodeURIComponent(workId)}/cuts/${encodeURIComponent(serverCut.cRev)}/submit`,
-          {
-            method: 'POST',
-            autoIdempotency: true,
-            body: {},
-          },
+          buildCutWriteRequestOptions({}, work?.etag),
         )
         if (getActorId() !== requestActor) return
         setServerCut(res.cutRevision)
         setUnits(mapServerUnits(res.cutRevision.units))
         setSubmitted(true)
+        syncWorkVersion(res)
         await reloadServerCuts(requestActor)
       } catch (err) {
-        if (getActorId() !== requestActor) return
-        setEditError(err instanceof Error ? err.message : String(err))
+        await handleMutationError(err, requestActor, 'edit')
       } finally {
         if (getActorId() === requestActor) setMutating(false)
       }
@@ -497,26 +554,17 @@ export function WorkCutPage({
         revision: number
         etag: string
         snapshot: ServerCutVerificationSnapshot
-      }>(`annotation/works/${encodeURIComponent(workId)}/cuts/verify`, {
-        method: 'POST',
-        autoIdempotency: true,
-        body: {
-          toleranceChars,
-          diffThreshold,
-        },
-      })
+      }>(
+        `annotation/works/${encodeURIComponent(workId)}/cuts/verify`,
+        buildCutWriteRequestOptions({ toleranceChars, diffThreshold }, work?.etag),
+      )
       if (getActorId() !== requestActor) return
       setVerifyResult(response)
       setServerSnapshot(response.snapshot)
-      setWork((prev) =>
-        prev
-          ? { ...prev, state: response.state, revision: response.revision, etag: response.etag }
-          : prev,
-      )
+      syncWorkVersion(response)
       await reloadServerCuts(requestActor)
     } catch (err) {
-      if (getActorId() !== requestActor) return
-      setVerifyError(err)
+      await handleMutationError(err, requestActor, 'verify')
     } finally {
       if (getActorId() === requestActor) setVerifySubmitting(false)
     }
@@ -540,32 +588,29 @@ export function WorkCutPage({
         etag: string
         unifiedCut: ServerCutRevision
         verificationSnapshot: ServerCutVerificationSnapshot | null
-      }>(`annotation/works/${encodeURIComponent(workId)}/cuts/unified`, {
-        method: 'POST',
-        autoIdempotency: true,
-        body: {
-          baseCutCRev: baseCut.cRev,
-          sourceCRevs: submittedCuts.map((c) => c.cRev),
-          principlesApplied: ['语义完整优先'],
-          mode: unifiedMode,
-          disputeReason: unifiedMode === 'DISPUTE_BENCHMARK' ? disputeReason.trim() : undefined,
-        },
-      })
+      }>(
+        `annotation/works/${encodeURIComponent(workId)}/cuts/unified`,
+        buildCutWriteRequestOptions(
+          {
+            baseCutCRev: baseCut.cRev,
+            sourceCRevs: submittedCuts.map((c) => c.cRev),
+            principlesApplied: ['语义完整优先'],
+            mode: unifiedMode,
+            disputeReason: unifiedMode === 'DISPUTE_BENCHMARK' ? disputeReason.trim() : undefined,
+          },
+          work?.etag,
+        ),
+      )
       if (getActorId() !== requestActor) return
       setVerifyResult(response)
       setUnifiedCut(response.unifiedCut)
       if (response.verificationSnapshot) {
         setServerSnapshot(response.verificationSnapshot)
       }
-      setWork((prev) =>
-        prev
-          ? { ...prev, state: response.state, revision: response.revision, etag: response.etag }
-          : prev,
-      )
+      syncWorkVersion(response)
       await reloadServerCuts(requestActor)
     } catch (err) {
-      if (getActorId() !== requestActor) return
-      setVerifyError(err)
+      await handleMutationError(err, requestActor, 'verify')
     } finally {
       if (getActorId() === requestActor) setVerifySubmitting(false)
     }
@@ -579,11 +624,8 @@ export function WorkCutPage({
     try {
       const response = await apiRequest<WorkSummary>(
         `annotation/works/${encodeURIComponent(workId)}/cut-verify-pass`,
-        {
-          method: 'POST',
-          autoIdempotency: true,
-          ifMatch: work?.etag,
-          body: {
+        buildCutWriteRequestOptions(
+          {
             reportId:
               serverSnapshot?.independentReportIds?.at(-1) ?? comparisonReport.reportId,
             recommendedRoute: serverSnapshot
@@ -593,25 +635,14 @@ export function WorkCutPage({
                 : comparisonReport.recommendedRoute,
             disputeReason: disputeReason.trim() || undefined,
           },
-        },
+          work?.etag,
+        ),
       )
       if (getActorId() !== requestActor) return
       setVerifyResult(response)
-      if (response?.state) {
-        setWork((prev) =>
-          prev
-            ? {
-                ...prev,
-                state: response.state,
-                revision: response.revision ?? prev.revision,
-                etag: response.etag ?? prev.etag,
-              }
-            : prev,
-        )
-      }
+      syncWorkVersion(response)
     } catch (err) {
-      if (getActorId() !== requestActor) return
-      setVerifyError(err)
+      await handleMutationError(err, requestActor, 'verify')
     } finally {
       if (getActorId() === requestActor) {
         setVerifySubmitting(false)

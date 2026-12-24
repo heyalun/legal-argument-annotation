@@ -229,3 +229,65 @@ test('InputPrepPage 与 WorkCutPage SSR 渲染结构完整且无运行时错误'
     }
   }
 })
+
+test('WorkCutPage 切割写请求统一携带工作项 ETag 的 If-Match 与 Idempotency-Key', async () => {
+  const prevWindow = globalThis.window
+  const prevFetch = globalThis.fetch
+  const captured = []
+  globalThis.window = {
+    location: { hash: '#/platform/works/w_demo_01/cut' },
+    localStorage: {
+      getItem: () => 'u_prop_ann_01',
+      setItem: () => {},
+      removeItem: () => {},
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }
+  globalThis.fetch = async (url, init) => {
+    captured.push({ url, init })
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  const server = await createServer({
+    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const { buildCutWriteRequestOptions } = await server.ssrLoadModule(
+      '/src/features/input/WorkCutPage.tsx',
+    )
+    const { apiRequest } = await server.ssrLoadModule('/src/api/client.ts')
+
+    const opts = buildCutWriteRequestOptions({ ordinal: 1, splitOffset16: 12 }, '"7"')
+    assert.equal(opts.method, 'POST')
+    assert.equal(opts.autoIdempotency, true)
+    assert.equal(opts.ifMatch, '"7"')
+
+    await apiRequest('annotation/works/w_demo_01/cuts/cRev-1/split', opts)
+    await apiRequest(
+      'annotation/works/w_demo_01/cuts/verify',
+      buildCutWriteRequestOptions({ toleranceChars: 2, diffThreshold: 0.1 }, '"7"'),
+    )
+    await apiRequest(
+      'annotation/works/w_demo_01/cuts/unified',
+      buildCutWriteRequestOptions({ baseCutCRev: 'cRev-1', mode: 'NORMAL_PASS' }, '"8"'),
+    )
+
+    assert.equal(captured.length, 3)
+    assert.equal(captured[0].init.headers['If-Match'], '"7"')
+    assert.ok(captured[0].init.headers['Idempotency-Key'])
+    assert.equal(captured[1].init.headers['If-Match'], '"7"')
+    assert.equal(captured[2].init.headers['If-Match'], '"8"')
+  } finally {
+    await server.close()
+    globalThis.fetch = prevFetch
+    if (prevWindow === undefined) {
+      delete globalThis.window
+    } else {
+      globalThis.window = prevWindow
+    }
+  }
+})
