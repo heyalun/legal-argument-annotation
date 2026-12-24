@@ -360,6 +360,189 @@ class PlatformDemo01BindingCrossDomainTest {
     }
   }
 
+  @Test
+  void cutVerifyPassUsesInputSnapshotOverThresholdToEnterAligning() throws Exception {
+    String fullText = readFixture("demo-01-ordinary-judgment.txt");
+    JsonNode gold = mapper.readTree(readFixture("demo-01-gold-cut.json"));
+    String reasoningText = reasoningText(fullText, gold);
+    String docId = "doc_cut_snapshot_fail";
+    String dRev = "dRev-cut-snapshot-fail";
+    String workId = publishTask("cut-snap-fail", docId, dRev);
+    WorkItem work = store.work(workId);
+
+    importDemoDocument(inputFacade, "snapfail", docId, dRev, fullText, gold);
+    submitDemoCut(inputFacade, "cRev-snapfail-a1", workId, docId, dRev, "u_ann_1", gold, reasoningText, 0);
+    submitDemoCut(inputFacade, "cRev-snapfail-b1", workId, docId, dRev, "u_ann_2", gold, reasoningText, 2);
+    var verified =
+        inputFacade.verifyCutConsistency(
+            new InputPlatformFacade.VerifyCutRequest(workId, "rep-snapfail-1", 2, 0.10));
+    assertTrue(verified.ok(), verified.message());
+    assertEquals(
+        cn.edu.nju.legalargument.input.CutConsistencyEvaluator.Outcome.FAIL_ALIGNING,
+        verified.data().outcome());
+
+    work.state = "CUT_VERIFYING";
+    MvcResult failed =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            "snapfail-cut",
+            work.etag(),
+            "{}");
+    assertEquals(200, failed.getResponse().getStatus(), raw(failed));
+    assertEquals("FAIL_ALIGNING", json(failed).path("route").asText());
+    assertEquals("CUT_ALIGNING", work.state);
+  }
+
+  @Test
+  void cutVerifyPassFollowsInputSnapshotDisputeBenchmarkToRelease() throws Exception {
+    String fullText = readFixture("demo-01-ordinary-judgment.txt");
+    JsonNode gold = mapper.readTree(readFixture("demo-01-gold-cut.json"));
+    String reasoningText = reasoningText(fullText, gold);
+    String docId = "doc_cut_snapshot_dispute";
+    String dRev = "dRev-cut-snapshot-dispute";
+    String workId = publishTask("cut-snap-dispute", docId, dRev);
+    WorkItem work = store.work(workId);
+
+    importDemoDocument(inputFacade, "snapdispute", docId, dRev, fullText, gold);
+    submitDemoCut(inputFacade, "cRev-snapdispute-a1", workId, docId, dRev, "u_ann_1", gold, reasoningText, 0);
+    submitDemoCut(inputFacade, "cRev-snapdispute-b1", workId, docId, dRev, "u_ann_2", gold, reasoningText, 2);
+    assertTrue(
+        inputFacade
+            .verifyCutConsistency(
+                new InputPlatformFacade.VerifyCutRequest(workId, "rep-snapdispute-1", 2, 0.10))
+            .ok());
+
+    work.state = "CUT_VERIFYING";
+    MvcResult firstPass =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            "snapdispute-cut-1",
+            work.etag(),
+            "{}");
+    assertEquals(200, firstPass.getResponse().getStatus(), raw(firstPass));
+    assertEquals("FAIL_ALIGNING", json(firstPass).path("route").asText());
+    assertEquals("CUT_ALIGNING", work.state);
+
+    submitDemoCut(inputFacade, "cRev-snapdispute-a2", workId, docId, dRev, "u_ann_1", gold, reasoningText, 0);
+    submitDemoCut(inputFacade, "cRev-snapdispute-b2", workId, docId, dRev, "u_ann_2", gold, reasoningText, 2);
+    var secondVerified =
+        inputFacade.verifyCutConsistency(
+            new InputPlatformFacade.VerifyCutRequest(workId, "rep-snapdispute-2", 2, 0.10));
+    assertTrue(secondVerified.ok(), secondVerified.message());
+    assertEquals(2, secondVerified.data().verifyRounds());
+    assertTrue(secondVerified.data().recutPerformed());
+
+    String benchmarkCRev = "cRev-snapdispute-bench";
+    var unified =
+        inputFacade.buildUnifiedCut(
+            new InputPlatformFacade.BuildUnifiedCutRequest(
+                benchmarkCRev,
+                workId,
+                "pa",
+                "cRev-snapdispute-a2",
+                List.of("cRev-snapdispute-a2", "cRev-snapdispute-b2"),
+                List.of("一致遵循：多轮重切未收敛，取基准切割"),
+                InputPlatformFacade.UnifiedCutMode.DISPUTE_BENCHMARK,
+                "多轮重切仍未收敛，正式升级颗粒度争议",
+                FIXED_TIME));
+    assertTrue(unified.ok(), unified.message());
+
+    MvcResult disputePass =
+        postJson(
+            "/api/v1/annotation/works/" + workId + "/cut-verify-pass",
+            "pa",
+            "snapdispute-cut-2",
+            work.etag(),
+            "{}");
+    assertEquals(200, disputePass.getResponse().getStatus(), raw(disputePass));
+    JsonNode passed = json(disputePass);
+    assertEquals("PASS_PROPORTION_DISPUTE", passed.path("route").asText());
+    assertEquals("PENDING_ELEMENT_ANNOTATION", work.state);
+    assertEquals(benchmarkCRev, work.unifiedCutVersion);
+    assertEquals(benchmarkCRev, work.disputeBenchmarkCut);
+    assertEquals(2, work.verifyRounds);
+    assertEquals(List.of("rep-snapdispute-1", "rep-snapdispute-2"), work.disputeReports);
+    assertEquals("pa", work.disputeDecidedBy);
+    PropositionBinding binding = store.propositionBinding(workId);
+    assertNotNull(binding, "争议基准切割存在时应自动创建命题绑定");
+    assertEquals(benchmarkCRev, binding.cRev);
+  }
+
+  private static String reasoningText(String fullText, JsonNode gold) {
+    int rStart = gold.path("documentReasoningRange").path("start16").asInt();
+    int rEnd = gold.path("documentReasoningRange").path("end16").asInt();
+    return fullText.substring(rStart, rEnd);
+  }
+
+  private void importDemoDocument(
+      InputPlatformFacade facade,
+      String idPrefix,
+      String docId,
+      String dRev,
+      String fullText,
+      JsonNode gold) {
+    JsonNode metadata = gold.path("metadata");
+    var imported =
+        facade.importDocument(
+            new InputPlatformFacade.DocumentImportRequest(
+                docId,
+                dRev,
+                DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
+                "TXT",
+                true,
+                1,
+                2,
+                fullText,
+                null,
+                new DocumentExtractor.DocumentMetadata(
+                    DocumentExtractor.DocumentType.ORDINARY_JUDGMENT,
+                    gold.path("caseNo").asText() + "-" + idPrefix,
+                    metadata.path("court").asText(),
+                    metadata.path("trialLevel").asText(),
+                    metadata.path("judgmentDate").asText(),
+                    metadata.path("causeOfAction").asText(),
+                    null,
+                    null,
+                    Map.of()),
+                InputPlatformFacade.DuplicatePolicy.REJECT_OR_PROMPT,
+                FIXED_TIME));
+    assertTrue(imported.ok(), "导入 demo-01 文书失败：" + imported.message());
+  }
+
+  private void submitDemoCut(
+      InputPlatformFacade facade,
+      String cRev,
+      String workId,
+      String docId,
+      String dRev,
+      String ownerId,
+      JsonNode gold,
+      String reasoningText,
+      int trailingCutsSkipped) {
+    assertTrue(
+        facade
+            .initPersonalCut(
+                new InputPlatformFacade.InitPersonalCutRequest(
+                    cRev, workId, docId, dRev, "gRev-v1.2", ownerId))
+            .ok());
+    int rStart = gold.path("documentReasoningRange").path("start16").asInt();
+    List<Integer> cuts = new ArrayList<>(internalCuts(gold.path("unifiedCut"), reasoningText));
+    if (trailingCutsSkipped > 0) {
+      cuts = cuts.subList(0, cuts.size() - trailingCutsSkipped);
+    }
+    for (int localCut : cuts) {
+      int absCut = rStart + localCut;
+      CutRevisionEditor.CutRevision cur = facade.findCutRevision(cRev).orElseThrow();
+      int ordinal = findContainingUnitOrdinal(cur, absCut);
+      if (ordinal > 0) {
+        assertTrue(facade.splitCut(cRev, ordinal, absCut).ok());
+      }
+    }
+    assertTrue(facade.submitPersonalCut(cRev, FIXED_TIME).ok());
+  }
+
   private record InputCut(
       CutRevisionEditor.CutRevision absoluteUnified,
       InputPlatformFacade.PropositionBindingCutPayload payload) {}
