@@ -52,6 +52,8 @@ public class PlatformKernel {
   public static final String PROPOSITION_ADJUDICATOR_ROLE = "PROPOSITION_ADJUDICATOR";
   public static final String RELATION_ANNOTATOR_ROLE = "RELATION_ANNOTATOR";
   public static final String RELATION_ADJUDICATOR_ROLE = "RELATION_ADJUDICATOR";
+  public static final String TEACHER_ROLE = "TEACHER";
+  public static final String STUDENT_ROLE = "STUDENT";
 
   /** 站内通知类型（v1.15 / FR-F16-05）。 */
   public static final String NOTIFICATION_TASK_ASSIGNED = "TASK_ASSIGNED";
@@ -132,6 +134,35 @@ public class PlatformKernel {
       throw new ApiException("NOT_VISIBLE");
     }
     return task;
+  }
+
+  /** 教学练习发布不可见或不存在统一 404 NOT_VISIBLE（FR-F14-04/05、V-01/V-02）。 */
+  public Release visibleTeachingRelease(Actor actor, String releaseId) {
+    Release release = store.release(releaseId);
+    if (release == null || !teachingReleaseVisibleTo(actor, release)) {
+      throw new ApiException("NOT_VISIBLE");
+    }
+    return release;
+  }
+
+  /**
+   * 教学练习对象级授权（P-02/V-01/V-05）：教师仅可见本人任课班级的练习，学生仅可见本人当前有效所在班级的练习；
+   * 角色只是能力上限，非教学角色不因已认证自动放行，兼任按各自身份对应的对象关系分别判定。
+   */
+  public boolean teachingReleaseVisibleTo(Actor actor, Release release) {
+    if (actor == null || release == null) {
+      return false;
+    }
+    ClassGroup group = store.classGroup(release.classId());
+    if (group == null) {
+      return false;
+    }
+    if (actor.hasRole(TEACHER_ROLE) && Objects.equals(group.teacherId(), actor.id())) {
+      return true;
+    }
+    return actor.hasRole(STUDENT_ROLE)
+        && Objects.equals(actor.classId(), release.classId())
+        && store.isActiveClassMember(release.classId(), actor.id());
   }
 
   public boolean taskVisibleTo(Actor actor, Task task) {

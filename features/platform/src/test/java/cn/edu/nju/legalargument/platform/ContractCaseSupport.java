@@ -3,6 +3,8 @@ package cn.edu.nju.legalargument.platform;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.AdjudicationRecord;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
+import cn.edu.nju.legalargument.platform.kernel.ClassGroup;
+import cn.edu.nju.legalargument.platform.kernel.ClassMember;
 import cn.edu.nju.legalargument.platform.kernel.CompareBridge;
 import cn.edu.nju.legalargument.platform.kernel.CompareReport;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
@@ -111,6 +113,9 @@ final class ContractCaseSupport {
     if (rm.find()) {
       String releaseId = rm.group(1);
       targetId = releaseId;
+      store.putClassGroup(new ClassGroup("CLASS_A", "班级A", "u_teacher_a"));
+      store.putClassGroup(new ClassGroup("CLASS_B", "班级B", "u_teacher_b"));
+      store.putClassMember(new ClassMember("CLASS_A", ACTOR_ID, true));
       store.putRelease(new Release(releaseId, sameClass ? "CLASS_A" : "CLASS_B", "练习"));
     } else if (path.startsWith("/notifications")) {
       // v1.15（FR-F16-05）：通知列表用例直接按当前认证主体读取，不预置工作项
