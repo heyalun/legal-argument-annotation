@@ -68,6 +68,17 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.ok(relationHtml.includes('请先选择主体和工作项'))
     assert.equal(relationHtml.includes('页面占位'), false)
 
+    globalThis.window.location.hash = '#/platform/accounts'
+    const accountsHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(accountsHtml.includes('账号管理'))
+    assert.ok(accountsHtml.includes('创建账号'))
+    assert.ok(accountsHtml.includes('ACCOUNT_MANAGE'))
+
+    globalThis.window.location.hash = '#/platform/backup'
+    const backupHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(backupHtml.includes('整场备份与恢复'))
+    assert.ok(backupHtml.includes('下载完整备份 JSON'))
+
     globalThis.window.location.hash = '#/platform/works/w_demo_01/graph'
     const graphHtml = renderToStaticMarkup(createElement(App))
     assert.ok(graphHtml.includes('data-graph-page="work"'))

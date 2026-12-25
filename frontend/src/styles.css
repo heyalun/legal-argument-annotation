@@ -431,6 +431,29 @@ button {
   color: #7a4805;
 }
 
+.notice-ok {
+  background: #e8f5ee;
+  border-color: #bfe3cd;
+  color: #145c35;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.detail-grid dt {
+  color: var(--ink-soft);
+}
+
+.detail-grid dd {
+  margin: 0;
+  word-break: break-all;
+}
+
 .detail-list {
   margin: 4px 0 0;
   padding-left: 20px;
