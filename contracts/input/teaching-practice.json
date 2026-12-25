@@ -41,7 +41,7 @@
     {
       "method": "GET",
       "path": "/releases/{releaseId}",
-      "roleScope": "既有路由只追加可选字段 standardSetId / sRevs / standardPublic / coordinateBasis",
+      "roleScope": "既有路由只追加可选字段 standardSetId / sRevs / standardPublic / assignedCount / coordinateBasis",
       "idempotent": false
     },
     {
