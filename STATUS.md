@@ -5,7 +5,7 @@
 
 ## 当前阶段
 
-第 1 周：**在途最新（2026-12-25 续五十三）**：PR #137（教学 F12/F13 平台装配，head `5df93d6`，基于 PR #127 分支）已完成三轮复核修复：完整新应用实例重启恢复练习与授权报告、报告正文与成功状态同事务落库与启动对账、学情关系 N/A 维度与混合维度分母口径、练习快照取快照与落库串行化；分支全量 `./mvnw -o -B test` **742/742 全绿**（core 3 + input 56 + proposition 67 + relation-render 334 + platform 282）、CI 三项全绿；乙已确认输入域 `exportState()/restoreState()` 与开启请求边界。当前等待 @xiuy07 复审与 @251250230 对 PR #127/PR #137 契约 append-only 签收，随后按先 #127 后 #137 串行合并并立即跑合并后全量。
+第 1 周：**在途最新（2026-12-25 续五十三）**：PR #137（教学 F12/F13 平台装配，head `5df93d6`，基于 PR #127 分支）已完成三轮复核修复：完整新应用实例重启恢复练习与授权报告、报告正文与成功状态同事务落库与启动对账、学情关系 N/A 维度与混合维度分母口径、练习快照取快照与落库串行化；分支全量 `./mvnw -o -B test` **742/742 全绿**（core 3 + input 56 + proposition 67 + relation-render 334 + platform 282）、CI 三项全绿；乙已确认输入域 `exportState()/restoreState()` 与开启请求边界；丙（@xiuy07）已复审 APPROVED head `5df93d6`，当前仅等待 @251250230 对 PR #127/PR #137 契约 append-only 签收，随后按先 #127 后 #137 串行合并（已本地预演顺序合并无冲突）并立即跑合并后全量。
 
 已合并 main：**最新（2026-12-25 续五十二：PR #135 权威关系草稿面板已合并 main `32079e5`，合后立即全量 `./mvnw -o -B test` BUILD SUCCESS，core 3 + input 50 + proposition 60 + relation-render 334 + platform 258 = 705 全绿：仅改 `frontend/src/features/platform/`，未触碰 `contracts/` 与共享内核；`RelationAdjudicationPage` 接入可嵌入权威关系草稿面板 `RelationDraftPanel`，覆盖无草稿合法零关系提示、开通权威草稿、回读/删除、采纳比对差异侧（解析嵌套签名先内后外写入）、手工重画、刷新预览图示与人工核查、状态徽章与统一错误反馈；新增 `relationDraft.test.mjs` 4 条；真实后端 + 无头 Edge 走查通过：开通草稿→采纳 `J(M(p6,p2),M(p7,p3))` 写入 3 条→手工新增/删除→重复 J 触发 422 且关系集不变→刷新 SVG/核查→T08 定稿 `FINALIZED`（`rRev=R-01`）→JSON 导出回读 16 要素/3 关系；空关系草稿及无草稿零关系 T08 定稿亦通过，两轮走查 0 JS 异常；issue #102 已收口，issue #125 中 PORT-47 平台侧替代实现完成，剩余教学 F9–F13 契约/实现复核与端到端；PR #127 丙已复审 APPROVED、甲已 APPROVED、CI 3/3 全绿，仍待丁签收 `contracts/input/teaching-practice.json` 后串行合并；此前续五十一：PR #131 账号管理与整场备份恢复前端页面合并 main `e0832c3`，705 全绿）**
 
@@ -601,9 +601,9 @@
 
 ## 每人现在做的一件事（按顺序）
 
-1. **甲（何亚伦）**：平台收尾项 #125 只剩教学 F9–F13 复核与端到端；PR #137（F12/F13 平台装配，head `5df93d6`）已完成三轮复核修复、分支全量 742/742 全绿、CI 3/3 全绿，等待 @xiuy07 复审与 @251250230 完成 #127/#137 契约签收；PR #127 平台与丙均已 APPROVED、CI 3/3 全绿，仅待丁签收 `contracts/input/teaching-practice.json`；签收齐后按先 #127 后 #137 串行合并，合后立即跑全量并更新 STATUS、收口 #124/#125。
+1. **甲（何亚伦）**：平台收尾项 #125 只剩教学 F9–F13 复核与端到端；PR #137（F12/F13 平台装配，head `5df93d6`）已完成三轮复核修复、丙已复审 APPROVED、分支全量 742/742 全绿、CI 3/3 全绿，当前等待 @251250230 完成 #127/#137 契约签收；PR #127 平台与丙均已 APPROVED、CI 3/3 全绿，仅待丁签收 `contracts/input/teaching-practice.json`；签收齐后按先 #127 后 #137 串行合并，合后立即跑全量并更新 STATUS、收口 #124/#125。
 2. **乙（徐凡）**：`input/` 契约 owner；PR #127（F10/F11 教学发布、标准标注、学生领取作答与前端替换，head `9f86aea`）已按丙两轮复核整改，三项 CI 全绿，待丁契约签收后由甲串行合并；乙已确认 PR #137 中 `ComparisonParameters` 实现、`teaching-practice.json` 只追加内容及 `exportState()/restoreState()` 符合输入域与隔离边界。
-3. **丙（修源）**：PR #126/#129 已合并 main；PR #127 head `9f86aea` 已复审 APPROVED；PR #137（head `5df93d6`）三轮复核后待复审，分支全量 742/742 与 CI 3/3 全绿，请复审最新提交后收口 issue #124。
+3. **丙（修源）**：PR #126/#129 已合并 main；PR #127 head `9f86aea` 已复审 APPROVED；PR #137（head `5df93d6`）三轮复核整改后已复审 APPROVED，分支全量 742/742 与 CI 3/3 全绿，请配合收口 issue #124。
 4. **丁（王贵晨）**：`relation-render/` 契约 owner；**请优先：① 对 PR #127 与 PR #137 的 `contracts/input/teaching-practice.json` append-only 追加签收（乙已确认无既有语义改动）；② 推进 issue #122 F9 学习中心正式接入；③ 如需，后续按 PORT-47 组件替换平台侧已合并的权威关系草稿面板（issue #102 已收口，不再阻塞）**；此前 PR #88/#89/#51/#52/#61 已合并 main。
 
 ## 顺序（硬依赖，不许颠倒）
