@@ -55,12 +55,13 @@ public final class TeachingFeedback {
 
   public List<Explanation> assemble(TeachingComparison.Report report,
       TeachingComparison.ReasoningBasis basis, GuideCopy guide, List<Note> notes) {
-    if (!report.docId().equals(basis.docId()) || !report.dRev().equals(basis.dRev())
+    if (!report.questionId().equals(basis.questionId()) || !report.docId().equals(basis.docId())
+        || !report.dRev().equals(basis.dRev())
         || !report.gRev().equals(basis.gRev()) || !report.gRev().equals(guide.gRev())
         || !report.reasoningRange().equals(basis.reasoningRange())) {
       throw new PropositionViolation("BASE_CHANGED", "差异、裁判理由与指南须使用报告绑定的版本",
           List.of(new PropositionViolation.Detail("feedback", report.overview().reportId(),
-              "文书、指南版本或裁判理由区间已变化", "报告绑定的来源")));
+              "题目、文书、指南版本或裁判理由区间已变化", "报告绑定的来源")));
     }
     Set<TeachingComparison.ElementRow> elements = new HashSet<>(report.elements());
     Set<TeachingComparison.RelationRow> relations = new HashSet<>(report.relationDifferences());

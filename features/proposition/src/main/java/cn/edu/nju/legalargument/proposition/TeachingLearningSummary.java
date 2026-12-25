@@ -15,13 +15,15 @@ import java.util.Set;
 
 /** FR-F13-10/11/15 aggregates authorized F12 reports without producing teacher evaluations. */
 public final class TeachingLearningSummary {
+  public enum AttemptPolicy { SINGLE, MULTI_BEST, MULTI_LATEST }
+
   /** One calculation cohort for a question in a release. */
-  public record Cohort(String standardSetId, String sRev, String algorithmVersion,
+  public record Cohort(String questionId, String standardSetId, String sRev, String algorithmVersion,
       ConsistencyCalculator.Weights weights, double alignmentScoreThreshold, int boundaryToleranceChars,
       Set<String> comparableDimensions) {
     public Cohort {
-      if (blank(standardSetId) || blank(sRev) || blank(algorithmVersion)) {
-        throw PropositionViolation.invalidOperand("cohort", "须指定标准集、标准版和算法版本");
+      if (blank(questionId) || blank(standardSetId) || blank(sRev) || blank(algorithmVersion)) {
+        throw PropositionViolation.invalidOperand("cohort", "须指定题目、标准集、标准版和算法版本");
       }
       Objects.requireNonNull(weights);
       // Reuse comparison-parameter validation. The alert threshold does not enter the counts.
@@ -33,12 +35,32 @@ public final class TeachingLearningSummary {
     }
   }
 
-  /** The authorized teaching store supplies one assignment per assigned learner in this release. */
-  public record Assignment(String learnerId, boolean submitted, List<TeachingComparison.Report> reports) {
-    public Assignment {
+  /** A locked submission, including when its comparison reports are still pending. */
+  public record Attempt(String attemptId, int ordinal, List<TeachingComparison.Report> reports) {
+    public Attempt {
+      if (blank(attemptId) || ordinal < 1) {
+        throw PropositionViolation.invalidOperand("attempt", "已提交作答须有真实尝试标识和次序");
+      }
       reports = List.copyOf(reports);
-      if (blank(learnerId) || (!submitted && !reports.isEmpty())) {
-        throw PropositionViolation.invalidOperand("assignments", "布置须标记学习者，未提交不能有比对报告");
+      if (reports.stream().anyMatch(report -> !attemptId.equals(report.overview().attemptId()))) {
+        throw PropositionViolation.invalidOperand("attemptId", "报告须属于该次已提交作答");
+      }
+    }
+  }
+
+  /** One assignment per learner in the fixed release audience. Omit drafts from submissions. */
+  public record Assignment(String learnerId, List<Attempt> submissions) {
+    public Assignment {
+      if (blank(learnerId)) {
+        throw PropositionViolation.invalidOperand("assignments", "布置须标记学习者");
+      }
+      submissions = List.copyOf(submissions);
+      Set<String> attempts = new HashSet<>();
+      Set<Integer> ordinals = new HashSet<>();
+      for (Attempt attempt : submissions) {
+        if (!attempts.add(attempt.attemptId()) || !ordinals.add(attempt.ordinal())) {
+          throw PropositionViolation.invalidOperand("attempts", "同一布置的作答标识和次序须唯一");
+        }
       }
     }
   }
@@ -48,7 +70,7 @@ public final class TeachingLearningSummary {
 
   public record RelationDistribution(TeachingComparison.RelationDifference difference, int count) {}
 
-  public record Summary(Cohort cohort, int assigned, int submitted, int reported, int comparable,
+  public record Summary(Cohort cohort, AttemptPolicy attemptPolicy, int assigned, int submitted, int reported, int comparable,
       int submittedWithoutReport, int reportedWithoutComparableResult, BigDecimal submissionRate,
       BigDecimal averageConsistency, boolean smallSample, List<ElementDistribution> elementDifferences,
       List<RelationDistribution> relationDifferences) {
@@ -60,12 +82,15 @@ public final class TeachingLearningSummary {
 
   private record ElementKey(TeachingComparison.ElementDifference code, String standard, String answer) {}
 
+  private static final Comparator<TeachingComparison.Report> LAST_REPORT = Comparator
+      .comparing((TeachingComparison.Report report) -> Instant.parse(report.overview().generatedAt()))
+      .thenComparing(report -> report.overview().reportId());
   private static final Comparator<TeachingComparison.Report> BEST_REPORT = Comparator
       .comparing((TeachingComparison.Report report) -> report.overview().overallRate())
-      .thenComparing(report -> Instant.parse(report.overview().generatedAt()))
-      .thenComparing(report -> report.overview().reportId());
+      .thenComparing(LAST_REPORT);
 
-  public Summary summarize(Cohort cohort, List<Assignment> assignments) {
+  public Summary summarize(Cohort cohort, AttemptPolicy policy, List<Assignment> assignments) {
+    Objects.requireNonNull(policy);
     Set<String> learners = new HashSet<>();
     List<TeachingComparison.Report> selected = new ArrayList<>();
     int submitted = 0;
@@ -74,31 +99,49 @@ public final class TeachingLearningSummary {
       if (!learners.add(assignment.learnerId())) {
         throw PropositionViolation.invalidOperand("assignments", "同一次布置中学习者不得重复");
       }
-      if (!assignment.submitted()) {
+      if (assignment.submissions().isEmpty()) {
         continue;
       }
       submitted++;
-      var reports = assignment.reports().stream()
-          .filter(report -> sameConfiguration(cohort, report.overview())).toList();
+      List<Attempt> attempts = eligibleAttempts(assignment.submissions(), policy);
+      var reports = attempts.stream().flatMap(attempt -> attempt.reports().stream())
+          .filter(report -> sameConfiguration(cohort, report)).toList();
       if (!reports.isEmpty()) {
         reported++;
       }
       // Compare repeated attempts only within the same applicable dimensions and calculation cohort.
       reports.stream().filter(report -> report.overview().overallRate() != null
               && comparableDimensions(report.overview()).equals(cohort.comparableDimensions()))
-          .max(BEST_REPORT)
+          .max(policy == AttemptPolicy.MULTI_BEST ? BEST_REPORT : LAST_REPORT)
           .ifPresent(selected::add);
     }
     var rates = selected.stream().map(report -> report.overview().overallRate())
         .reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new Summary(cohort, learners.size(), submitted, reported, selected.size(),
+    return new Summary(cohort, policy, learners.size(), submitted, reported, selected.size(),
         submitted - reported, reported - selected.size(), divide(BigDecimal.valueOf(submitted), learners.size()),
         divide(rates, selected.size()), learners.size() < 5, elementDistribution(selected),
         relationDistribution(selected));
   }
 
-  private static boolean sameConfiguration(Cohort cohort, ConsistencyReportAssembler.Report report) {
-    return cohort.standardSetId().equals(report.standardSetId()) && cohort.sRev().equals(report.sRev())
+  private static List<Attempt> eligibleAttempts(List<Attempt> submissions, AttemptPolicy policy) {
+    return switch (policy) {
+      case SINGLE -> {
+        if (submissions.size() != 1) {
+          throw PropositionViolation.invalidOperand("attempts", "单次策略只能使用一份可靠提交");
+        }
+        yield submissions;
+      }
+      case MULTI_BEST -> submissions;
+      // Select the submission before looking at its reports so a pending latest attempt
+      // does not silently fall back to a report from a previous attempt.
+      case MULTI_LATEST -> List.of(submissions.stream().max(Comparator.comparingInt(Attempt::ordinal)).orElseThrow());
+    };
+  }
+
+  private static boolean sameConfiguration(Cohort cohort, TeachingComparison.Report comparison) {
+    var report = comparison.overview();
+    return cohort.questionId().equals(comparison.questionId())
+        && cohort.standardSetId().equals(report.standardSetId()) && cohort.sRev().equals(report.sRev())
         && cohort.algorithmVersion().equals(report.algorithmVersion())
         && cohort.weights().element().compareTo(report.weights().element()) == 0
         && cohort.weights().relation().compareTo(report.weights().relation()) == 0

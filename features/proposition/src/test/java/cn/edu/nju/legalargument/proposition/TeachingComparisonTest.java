@@ -20,7 +20,7 @@ class TeachingComparisonTest {
       Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC);
   private static final String REASONING = "𠮷" + "事实成立。依据如下。".repeat(6);
   private static final TeachingComparison.ReasoningBasis BASIS = new TeachingComparison.ReasoningBasis(
-      "doc", "d1", "g1", new TextInterval(100, 100 + REASONING.length()), REASONING);
+      "q1", "doc", "d1", "g1", new TextInterval(100, 100 + REASONING.length()), REASONING);
   private static final ConsistencyReportAssembler.Identity IDENTITY =
       new ConsistencyReportAssembler.Identity("report", "set", "s1", "answer", "attempt");
   private final TeachingComparison comparison = new TeachingComparison(CLOCK);
@@ -66,6 +66,7 @@ class TeachingComparisonTest {
     assertEquals(new BigDecimal("0.2350"), report.overview().overallRate());
     assertEquals(weights, report.overview().weights());
     assertEquals("g1", report.gRev());
+    assertEquals("q1", report.questionId());
     assertEquals(BASIS.reasoningRange(), report.reasoningRange());
   }
 
@@ -85,7 +86,7 @@ class TeachingComparisonTest {
   void rejectsDifferentVersionOrReasoningCoordinatesBeforeProjection() {
     var old = new TeachingComparison.Snapshot(BASIS, List.of());
     var shifted = new TeachingComparison.Snapshot(new TeachingComparison.ReasoningBasis(
-        "doc", "d1", "g1", new TextInterval(101, 101 + REASONING.length()), REASONING), List.of());
+        "q1", "doc", "d1", "g1", new TextInterval(101, 101 + REASONING.length()), REASONING), List.of());
     AtomicBoolean attempted = new AtomicBoolean();
     var error = assertThrows(PropositionViolation.class, () -> comparison.compare(
         IDENTITY, old, shifted, PropositionComparison.Parameters.defaults(),
@@ -95,6 +96,13 @@ class TeachingComparisonTest {
         }));
     assertEquals("BASE_CHANGED", error.code());
     assertFalse(attempted.get());
+
+    var otherQuestion = new TeachingComparison.Snapshot(new TeachingComparison.ReasoningBasis(
+        "q2", "doc", "d1", "g1", BASIS.reasoningRange(), REASONING), List.of());
+    assertEquals("BASE_CHANGED", assertThrows(PropositionViolation.class, () -> comparison.compare(
+        IDENTITY, old, otherQuestion, PropositionComparison.Parameters.defaults(),
+        ConsistencyCalculator.Weights.defaults(), ignored -> { throw new AssertionError("unexpected projection"); }))
+        .code());
   }
 
   @Test
