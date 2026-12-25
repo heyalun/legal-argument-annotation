@@ -59,7 +59,7 @@
     {
       "method": "GET",
       "path": "/standard-sets",
-      "roleScope": "教师看本班全部；学生仅看本班已公开（published=true）标准集"
+      "roleScope": "教师看本班全部；学生仅看本班已公开（published=true）且本人已在绑定练习提交锁定作答的标准集（BR09 / UC16）"
     },
     {
       "method": "POST",
@@ -70,7 +70,7 @@
     {
       "method": "GET",
       "path": "/standard-sets/{standardSetId}",
-      "roleScope": "本班教师可读全部；本班有效学生仅 published=true 可读（未公开 403 SCOPE_DENIED；异班/撤权 404 NOT_VISIBLE）"
+      "roleScope": "本班教师可读全部；本班有效学生仅 published=true 且本人已提交后可读（未公开或未提交 403 SCOPE_DENIED；异班/撤权 404 NOT_VISIBLE）"
     },
     {
       "method": "POST",
@@ -81,7 +81,7 @@
     {
       "method": "GET",
       "path": "/releases/{releaseId}/assignments",
-      "roleScope": "仅本班任课教师读取全班领取与提交汇总（学生 403 SCOPE_DENIED）"
+      "roleScope": "仅本班任课教师读取固定受众快照（含未领取者，提供 assignedCount/claimedCount/submittedCount/unsubmittedCount 分母）及已提交锁定快照（未提交草稿不暴露，UC28 / BR09；学生 403 SCOPE_DENIED）"
     },
     {
       "method": "POST",
@@ -115,7 +115,7 @@
     {
       "method": "GET",
       "path": "/attempts/{attemptId}",
-      "roleScope": "仅作答本人（仍为有效成员）或本班任课教师可读；同班其他学生与异班统一 404 NOT_VISIBLE"
+      "roleScope": "作答本人（仍为有效成员）可读草稿与已提交作答；本班任课教师仅可读已提交锁定作答（未提交草稿 404 NOT_VISIBLE，UC28/BR09）；同班其他学生与异班统一 404 NOT_VISIBLE"
     }
   ],
   "errorMapping": [
@@ -126,7 +126,7 @@
     {"condition": "If-Match ETag 不一致", "httpStatus": 412, "errorCode": "REV_CONFLICT"},
     {"condition": "缺少 If-Match 请求头", "httpStatus": 428, "errorCode": "PRECONDITION_REQUIRED"},
     {"condition": "含 GM-C / Non 等非法编码、非命题作关系端点或越界区间", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
-    {"condition": "quoteHash 不一致或题目未作答即提交", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"}
+    {"condition": "quoteHash 不一致、绑定标准与题目文本摘要/gRev 不一致或题目未作答即提交", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"}
   ],
   "isolation": {
     "formalDbCredentialsForbidden": true,

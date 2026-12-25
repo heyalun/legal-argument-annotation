@@ -70,6 +70,7 @@ class TeachingPracticeFacadeTest {
                 1,
                 "ELEMENTS_AND_RELATIONS",
                 null,
+                List.of("u_student"),
                 List.of(
                     new TeachingPracticeFacade.QuestionInput(
                         "q_1",
@@ -296,6 +297,7 @@ class TeachingPracticeFacadeTest {
                 1,
                 "ELEMENTS_ONLY",
                 deadline.toString(),
+                List.of("u_student"),
                 List.of(
                     new TeachingPracticeFacade.QuestionInput(
                         "q_1",
@@ -359,5 +361,128 @@ class TeachingPracticeFacadeTest {
     var lateClaim = facade.claimAssignment("rel_eo_1", "u_student_late", afterDeadline);
     assertEquals(409, lateClaim.httpStatus());
     assertEquals("STAGE_CLOSED", lateClaim.errorCode());
+  }
+
+  @Test
+  @DisplayName("PR #127 复核项 4：拒绝 reasoningRange 长度与理由文本不匹配或绑定标准原文摘要/gRev 不一致")
+  void rejectsInvalidReasoningRangeLengthAndMismatchedStandardHashOrGRev() {
+    InMemoryTeachingPracticeFacade facade = new InMemoryTeachingPracticeFacade();
+    Instant t0 = Instant.parse("2026-12-25T08:00:00Z");
+
+    var stdRes =
+        facade.createStandardSet(
+            new TeachingPracticeFacade.CreateStandardSetRequest(
+                "set_align_1",
+                "CLASS_A",
+                "对齐校验标准",
+                "gRev-v1.2",
+                false,
+                "u_teacher",
+                t0,
+                List.of(
+                    new TeachingPracticeFacade.StandardEntryInput(
+                        "sRev_align_1",
+                        "q_1",
+                        REASONING,
+                        List.of(new TeachingPracticeFacade.ElementInput("p_1", 1, 0, 17, "IS", null, null)),
+                        List.of()))));
+    assertTrue(stdRes.ok());
+
+    // 1. reasoningRange=[100,101) 长度 1 ≠ 36 → 422 INVALID_OPERAND
+    var badRange =
+        facade.createRelease(
+            new TeachingPracticeFacade.CreateReleaseRequest(
+                "rel_bad_range",
+                "CLASS_A",
+                "错区间练习",
+                "tRev_br",
+                "gRev-v1.2",
+                "set_align_1",
+                "v1",
+                "SINGLE",
+                1,
+                "ELEMENTS_AND_RELATIONS",
+                null,
+                List.of("u_student"),
+                List.of(
+                    new TeachingPracticeFacade.QuestionInput(
+                        "q_1",
+                        "第一题",
+                        "doc_1",
+                        "dRev-1",
+                        "gRev-v1.2",
+                        "prompt",
+                        new TextInterval(100, 101),
+                        REASONING)),
+                "u_teacher",
+                t0));
+    assertEquals(422, badRange.httpStatus());
+    assertEquals("INVALID_OPERAND", badRange.errorCode());
+    assertTrue(facade.findRelease("rel_bad_range").isEmpty());
+
+    // 2. 首字不同导致 contentHash 不同 → 422 VALIDATION_FAILED
+    String alteredReasoning = "该" + REASONING.substring(1);
+    var badHash =
+        facade.createRelease(
+            new TeachingPracticeFacade.CreateReleaseRequest(
+                "rel_bad_hash",
+                "CLASS_A",
+                "错文本练习",
+                "tRev_bh",
+                "gRev-v1.2",
+                "set_align_1",
+                "v1",
+                "SINGLE",
+                1,
+                "ELEMENTS_AND_RELATIONS",
+                null,
+                List.of("u_student"),
+                List.of(
+                    new TeachingPracticeFacade.QuestionInput(
+                        "q_1",
+                        "第一题",
+                        "doc_1",
+                        "dRev-1",
+                        "gRev-v1.2",
+                        "prompt",
+                        new TextInterval(100, 100 + alteredReasoning.length()),
+                        alteredReasoning)),
+                "u_teacher",
+                t0));
+    assertEquals(422, badHash.httpStatus());
+    assertEquals("VALIDATION_FAILED", badHash.errorCode());
+    assertTrue(facade.findRelease("rel_bad_hash").isEmpty());
+
+    // 3. gRev 不一致 → 422 VALIDATION_FAILED
+    var badGRev =
+        facade.createRelease(
+            new TeachingPracticeFacade.CreateReleaseRequest(
+                "rel_bad_grev",
+                "CLASS_A",
+                "错指南练习",
+                "tRev_bg",
+                "gRev-v1.9",
+                "set_align_1",
+                "v1",
+                "SINGLE",
+                1,
+                "ELEMENTS_AND_RELATIONS",
+                null,
+                List.of("u_student"),
+                List.of(
+                    new TeachingPracticeFacade.QuestionInput(
+                        "q_1",
+                        "第一题",
+                        "doc_1",
+                        "dRev-1",
+                        "gRev-v1.9",
+                        "prompt",
+                        new TextInterval(100, 100 + REASONING.length()),
+                        REASONING)),
+                "u_teacher",
+                t0));
+    assertEquals(422, badGRev.httpStatus());
+    assertEquals("VALIDATION_FAILED", badGRev.errorCode());
+    assertTrue(facade.findRelease("rel_bad_grev").isEmpty());
   }
 }

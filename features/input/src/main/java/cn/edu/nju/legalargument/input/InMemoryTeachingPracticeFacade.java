@@ -271,8 +271,19 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
       String text = qi.reasoningText();
       TextInterval range =
           qi.reasoningRange() != null ? qi.reasoningRange() : new TextInterval(0, text.length());
-      if (range.start16() < 0 || range.end16() <= range.start16()) {
-        return fail(422, "INVALID_OPERAND", "reasoningRange 须满足 0 <= start16 < end16", "questions[" + i + "].reasoningRange", "valid interval");
+      if (range.start16() < 0
+          || range.end16() <= range.start16()
+          || (range.end16() - range.start16()) != text.length()) {
+        return fail(
+            422,
+            "INVALID_OPERAND",
+            "reasoningRange 长度("
+                + (range.end16() - range.start16())
+                + ")必须等于局部裁判理由 UTF-16 长度("
+                + text.length()
+                + ")",
+            "questions[" + i + "].reasoningRange",
+            "length == " + text.length());
       }
       builtQuestions.add(
           new PracticeQuestion(
@@ -288,12 +299,30 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
     }
 
     if (boundSet != null) {
-      Set<String> setQIds = new LinkedHashSet<>();
-      for (StandardEntry se : boundSet.standards()) {
-        setQIds.add(se.questionId());
+      if (!Objects.equals(boundSet.gRev(), gRev)) {
+        return fail(
+            422,
+            "VALIDATION_FAILED",
+            "绑定的标准集指南版本(" + boundSet.gRev() + ")与练习指南版本(" + gRev + ")不一致",
+            "gRev",
+            boundSet.gRev());
       }
-      for (PracticeQuestion q : builtQuestions) {
-        if (!setQIds.contains(q.questionId())) {
+      Map<String, StandardEntry> stdByQ = new LinkedHashMap<>();
+      for (StandardEntry se : boundSet.standards()) {
+        stdByQ.put(se.questionId(), se);
+      }
+      for (int i = 0; i < builtQuestions.size(); i++) {
+        PracticeQuestion q = builtQuestions.get(i);
+        if (!Objects.equals(q.gRev(), boundSet.gRev())) {
+          return fail(
+              422,
+              "VALIDATION_FAILED",
+              "题目 " + q.questionId() + " 指南版本(" + q.gRev() + ")与标准集(" + boundSet.gRev() + ")不一致",
+              "questions[" + i + "].gRev",
+              boundSet.gRev());
+        }
+        StandardEntry se = stdByQ.get(q.questionId());
+        if (se == null) {
           return fail(
               422,
               "VALIDATION_FAILED",
@@ -301,7 +330,26 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
               "standardSetId",
               q.questionId());
         }
+        if (!Objects.equals(se.contentHash(), q.contentHash())) {
+          return fail(
+              422,
+              "VALIDATION_FAILED",
+              "题目 " + q.questionId() + " 裁判理由原文摘要与标准标注不一致，无法可靠对齐（F12）",
+              "questions[" + i + "].contentHash",
+              se.contentHash());
+        }
       }
+    }
+
+    List<String> audience = new ArrayList<>();
+    if (request.audienceStudentIds() != null) {
+      Set<String> dedup = new LinkedHashSet<>();
+      for (String sid : request.audienceStudentIds()) {
+        if (!isBlank(sid)) {
+          dedup.add(sid.trim());
+        }
+      }
+      audience.addAll(dedup);
     }
 
     String now = (request.publishedAt() != null ? request.publishedAt() : Instant.now()).toString();
@@ -319,6 +367,7 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
             annotationScope,
             deadlineAt,
             COORDINATE_BASIS_REASONING_LOCAL,
+            List.copyOf(audience),
             List.copyOf(builtQuestions),
             isBlank(request.createdBy()) ? "system" : request.createdBy().trim(),
             now,

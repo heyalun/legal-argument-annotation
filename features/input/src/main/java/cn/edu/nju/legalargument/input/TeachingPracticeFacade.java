@@ -130,6 +130,7 @@ public interface TeachingPracticeFacade {
       String annotationScope,
       String deadlineAt,
       String coordinateBasis,
+      List<String> audienceStudentIds,
       List<PracticeQuestion> questions,
       String createdBy,
       String publishedAt,
@@ -152,6 +153,7 @@ public interface TeachingPracticeFacade {
       int maxAttempts,
       String annotationScope,
       String deadlineAt,
+      List<String> audienceStudentIds,
       List<QuestionInput> questions,
       String createdBy,
       Instant publishedAt) {}

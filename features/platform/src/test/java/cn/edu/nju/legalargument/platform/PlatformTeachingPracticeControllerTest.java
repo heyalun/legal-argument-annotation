@@ -166,7 +166,20 @@ class PlatformTeachingPracticeControllerTest {
     assertEquals("set_a_1", json(legacyRead).path("standardSetId").asText());
     assertEquals("sRev_01", json(legacyRead).path("sRevs").get(0).asText());
     assertFalse(json(legacyRead).path("standardPublic").asBoolean());
+    assertEquals(2, json(legacyRead).path("assignedCount").asInt());
     assertEquals("REASONING_LOCAL", json(legacyRead).path("coordinateBasis").asText());
+
+    // 发布后、尚无任何学生领取时，教师端受众分母即固定为 2（含未领取者）
+    MvcResult initialSummary =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_a_1/assignments").header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, initialSummary.getResponse().getStatus());
+    assertEquals(2, json(initialSummary).path("assignedCount").asInt());
+    assertEquals(0, json(initialSummary).path("claimedCount").asInt());
+    assertEquals(0, json(initialSummary).path("submittedCount").asInt());
+    assertEquals(2, json(initialSummary).path("unsubmittedCount").asInt());
+    assertEquals(2, json(initialSummary).path("assignments").size());
 
     // 3. 标准未公开时，本班学生不可读取标准（403 SCOPE_DENIED）
     MvcResult unpubRead =
@@ -261,12 +274,34 @@ class PlatformTeachingPracticeControllerTest {
     String nextEtag = json(saved).path("etag").asText();
     assertEquals("\"2\"", nextEtag);
 
-    // 7. 同班另一学生访问或篡改该作答 → 404 NOT_VISIBLE
+    // 7. 同班另一学生访问或篡改该作答 → 404 NOT_VISIBLE；教师也不可读取未提交草稿（UC28 / BR09）
     MvcResult peerRead =
         mvc.perform(get("/api/v1/teaching/attempts/" + attemptId).header("X-Actor-Id", "u_student_a2"))
             .andReturn();
     assertEquals(404, peerRead.getResponse().getStatus());
     assertEquals("NOT_VISIBLE", json(peerRead).path("error").path("code").asText());
+
+    MvcResult teacherDraftRead =
+        mvc.perform(get("/api/v1/teaching/attempts/" + attemptId).header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(404, teacherDraftRead.getResponse().getStatus());
+    assertEquals("NOT_VISIBLE", json(teacherDraftRead).path("error").path("code").asText());
+
+    MvcResult teacherSummaryBeforeSubmit =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_a_1/assignments").header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, teacherSummaryBeforeSubmit.getResponse().getStatus());
+    JsonNode preSum = json(teacherSummaryBeforeSubmit);
+    // 固定受众分母为 A 班 2 位有效学生（u_student_a1、u_student_a2），未领取者也在分母内；未提交草稿不暴露
+    assertEquals(2, preSum.path("assignedCount").asInt());
+    assertEquals(1, preSum.path("claimedCount").asInt());
+    assertEquals(0, preSum.path("submittedCount").asInt());
+    assertEquals(2, preSum.path("unsubmittedCount").asInt());
+    assertEquals(2, preSum.path("assignments").size());
+    for (JsonNode row : preSum.path("assignments")) {
+      assertEquals(0, row.path("attempts").size(), "教师汇总不得暴露未提交草稿");
+    }
 
     MvcResult peerWrite =
         mvc.perform(
@@ -305,15 +340,24 @@ class PlatformTeachingPracticeControllerTest {
     assertEquals(409, lockedWrite.getResponse().getStatus());
     assertEquals("STAGE_CLOSED", json(lockedWrite).path("error").path("code").asText());
 
-    // 10. 本班教师可查看全班布置与该作答
+    // 10. 提交锁定后，本班教师可读取已提交快照与全班汇总（分母仍为 2，已提交 1、未提交 1）
+    MvcResult teacherLockedRead =
+        mvc.perform(get("/api/v1/teaching/attempts/" + attemptId).header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, teacherLockedRead.getResponse().getStatus());
+    assertTrue(json(teacherLockedRead).path("locked").asBoolean());
+
     MvcResult teacherSummary =
         mvc.perform(
                 get("/api/v1/teaching/releases/rel_a_1/assignments").header("X-Actor-Id", "u_teacher_a"))
             .andReturn();
     assertEquals(200, teacherSummary.getResponse().getStatus());
-    assertEquals(1, json(teacherSummary).path("assignments").size());
+    assertEquals(2, json(teacherSummary).path("assignedCount").asInt());
+    assertEquals(1, json(teacherSummary).path("submittedCount").asInt());
+    assertEquals(1, json(teacherSummary).path("unsubmittedCount").asInt());
+    assertEquals(2, json(teacherSummary).path("assignments").size());
 
-    // 11. 教师公开标准后，本班学生可只读查看标准
+    // 11. 教师公开标准后：已提交的 u_student_a1 可只读查看标准，未提交的 u_student_a2 仍被 403 拒绝（BR09 / UC16）
     MvcResult pubRes =
         mvc.perform(
                 post("/api/v1/teaching/standard-sets/set_a_1/publish")
@@ -324,11 +368,45 @@ class PlatformTeachingPracticeControllerTest {
     assertEquals(200, pubRes.getResponse().getStatus());
     assertTrue(json(pubRes).path("published").asBoolean());
 
+    // 未提交学生 u_student_a2：详情 403、列表为空、release.standardReadable=false
+    MvcResult unsubmittedStdRead =
+        mvc.perform(get("/api/v1/teaching/standard-sets/set_a_1").header("X-Actor-Id", "u_student_a2"))
+            .andReturn();
+    assertEquals(403, unsubmittedStdRead.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(unsubmittedStdRead).path("error").path("code").asText());
+
+    MvcResult unsubmittedStdList =
+        mvc.perform(get("/api/v1/teaching/standard-sets").header("X-Actor-Id", "u_student_a2"))
+            .andReturn();
+    assertEquals(200, unsubmittedStdList.getResponse().getStatus());
+    assertEquals(0, json(unsubmittedStdList).path("standardSets").size());
+
+    MvcResult unsubmittedRelDetail =
+        mvc.perform(get("/api/v1/teaching/releases/rel_a_1/detail").header("X-Actor-Id", "u_student_a2"))
+            .andReturn();
+    assertEquals(200, unsubmittedRelDetail.getResponse().getStatus());
+    assertFalse(json(unsubmittedRelDetail).path("standardReadable").asBoolean());
+    assertFalse(json(unsubmittedRelDetail).path("studentSubmitted").asBoolean());
+
+    // 已提交学生 u_student_a1：详情 200、列表含该标准集、release.standardReadable=true
     MvcResult studentStdRead =
         mvc.perform(get("/api/v1/teaching/standard-sets/set_a_1").header("X-Actor-Id", "u_student_a1"))
             .andReturn();
     assertEquals(200, studentStdRead.getResponse().getStatus());
     assertEquals("sRev_01", json(studentStdRead).path("standards").get(0).path("sRev").asText());
+
+    MvcResult studentStdList =
+        mvc.perform(get("/api/v1/teaching/standard-sets").header("X-Actor-Id", "u_student_a1"))
+            .andReturn();
+    assertEquals(200, studentStdList.getResponse().getStatus());
+    assertEquals(1, json(studentStdList).path("standardSets").size());
+
+    MvcResult submittedRelDetail =
+        mvc.perform(get("/api/v1/teaching/releases/rel_a_1/detail").header("X-Actor-Id", "u_student_a1"))
+            .andReturn();
+    assertEquals(200, submittedRelDetail.getResponse().getStatus());
+    assertTrue(json(submittedRelDetail).path("standardReadable").asBoolean());
+    assertTrue(json(submittedRelDetail).path("studentSubmitted").asBoolean());
   }
 
   @Test
@@ -414,7 +492,7 @@ class PlatformTeachingPracticeControllerTest {
             .getResponse()
             .getStatus());
 
-    // 授予后可见，撤权后立即 404（V-05）
+    // 授予后可见练习，未提交时标准 403（非 404）；撤权后立即 404（V-05）
     MvcResult grantRes =
         mvc.perform(
                 post("/api/v1/teaching/grants")
@@ -428,6 +506,12 @@ class PlatformTeachingPracticeControllerTest {
 
     assertEquals(
         200,
+        mvc.perform(get("/api/v1/teaching/releases/rel_a_2/detail").header("X-Actor-Id", "u_student_revokable"))
+            .andReturn()
+            .getResponse()
+            .getStatus());
+    assertEquals(
+        403,
         mvc.perform(get("/api/v1/teaching/standard-sets/set_a_2").header("X-Actor-Id", "u_student_revokable"))
             .andReturn()
             .getResponse()
@@ -443,6 +527,12 @@ class PlatformTeachingPracticeControllerTest {
             .andReturn();
     assertEquals(200, revokeRes.getResponse().getStatus());
 
+    assertEquals(
+        404,
+        mvc.perform(get("/api/v1/teaching/releases/rel_a_2/detail").header("X-Actor-Id", "u_student_revokable"))
+            .andReturn()
+            .getResponse()
+            .getStatus());
     assertEquals(
         404,
         mvc.perform(get("/api/v1/teaching/standard-sets/set_a_2").header("X-Actor-Id", "u_student_revokable"))

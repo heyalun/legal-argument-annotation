@@ -80,7 +80,9 @@ type ReleaseView = {
   standardSetId?: string | null
   sRevs?: string[]
   standardPublic: boolean
+  studentSubmitted?: boolean
   standardReadable?: boolean
+  assignedCount?: number
   attemptPolicy?: 'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
   maxAttempts?: number
   annotationScope?: 'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS'
@@ -114,13 +116,25 @@ type AttemptView = {
 }
 
 type AssignmentView = {
-  assignmentId: string
+  assignmentId: string | null
   releaseId: string
   classId: string
   studentId: string
+  claimed?: boolean
   active: boolean
-  assignedAt: string
+  assignedAt: string | null
+  submitted?: boolean
+  submittedAttemptCount?: number
+  latestSubmittedAt?: string | null
   attempts: AttemptView[]
+}
+
+type TeacherAssignmentsSummary = {
+  assignedCount: number
+  claimedCount: number
+  submittedCount: number
+  unsubmittedCount: number
+  assignments: AssignmentView[]
 }
 
 const DEMO_REASONING_TEXT =
@@ -195,7 +209,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
   const [multiLatestConfirmed, setMultiLatestConfirmed] = useState<boolean>(false)
   const [submitChanceConfirmed, setSubmitChanceConfirmed] = useState<boolean>(false)
   const [submitting, setSubmitting] = useState(false)
-  const [teacherAssignments, setTeacherAssignments] = useState<AssignmentView[]>([])
+  const [teacherSummary, setTeacherSummary] = useState<TeacherAssignmentsSummary | null>(null)
 
   // F11 学生工作区状态
   const [myAssignment, setMyAssignment] = useState<AssignmentView | null>(null)
@@ -288,7 +302,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     if (!actorId || !selectedRelease) {
       setMyAssignment(null)
       setActiveAttempt(null)
-      setTeacherAssignments([])
+      setTeacherSummary(null)
       setViewedStandard(null)
       return
     }
@@ -296,12 +310,12 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     let active = true
     setViewedStandard(null)
     if (isTeacherForSelected) {
-      apiRequest<{ assignments: AssignmentView[] }>(
+      apiRequest<TeacherAssignmentsSummary>(
         `teaching/releases/${encodeURIComponent(selectedRelease.releaseId)}/assignments`,
       )
         .then((res) => {
           if (!active || getActorId() !== reqActor) return
-          setTeacherAssignments(res.assignments ?? [])
+          setTeacherSummary(res)
         })
         .catch((err) => {
           if (active && getActorId() === reqActor) setError(err)
@@ -464,7 +478,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       )
       setMyAssignment(claimRes)
       const attRes = await apiRequest<AttemptView>(
-        `teaching/assignments/${encodeURIComponent(claimRes.assignmentId)}/attempts`,
+        `teaching/assignments/${encodeURIComponent(claimRes.assignmentId ?? '')}/attempts`,
         { method: 'POST', autoIdempotency: true, body: {} },
       )
       setActiveAttempt(attRes)
@@ -572,6 +586,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       )
       setActiveAttempt(res)
       setNotice(`作答 ${res.attemptId} 已提交并永久锁定（submittedAt: ${res.submittedAt}）。`)
+      await loadAll()
     } catch (err) {
       setError(err)
     } finally {
@@ -805,24 +820,27 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
 
               {selectedRelease && isTeacherForSelected && (
                 <div style={{ marginTop: 16 }}>
-                  <h3>当前练习学生领取与提交汇总（{selectedRelease.releaseId}）</h3>
-                  {teacherAssignments.length === 0 ? (
-                    <p className="hint">尚无学生领取本练习。</p>
+                  <h3>当前练习固定受众与已提交汇总（{selectedRelease.releaseId}）</h3>
+                  {teacherSummary && (
+                    <p className="hint">
+                      应交分母 {teacherSummary.assignedCount} 人 · 已领取 {teacherSummary.claimedCount} 人 ·
+                      已提交 {teacherSummary.submittedCount} 人 · 未提交 {teacherSummary.unsubmittedCount} 人（未提交草稿仅学生本人可见）
+                    </p>
+                  )}
+                  {!teacherSummary || teacherSummary.assignments.length === 0 ? (
+                    <p className="hint">当前班级发布快照无有效受众学生。</p>
                   ) : (
                     <ul>
-                      {teacherAssignments.map((a) => {
-                        const latest = a.attempts[a.attempts.length - 1]
-                        return (
-                          <li key={a.assignmentId}>
-                            学生 <code>{a.studentId}</code> · 布置 <code>{a.assignmentId}</code> ·{' '}
-                            {latest
-                              ? latest.locked
-                                ? `已提交锁定（${latest.submittedAt}）`
-                                : `草稿中（修订 ${latest.revision}）`
-                              : '已领取未作答'}
-                          </li>
-                        )
-                      })}
+                      {teacherSummary.assignments.map((a) => (
+                        <li key={a.studentId}>
+                          学生 <code>{a.studentId}</code> ·{' '}
+                          {a.submitted
+                            ? `已提交锁定（共 ${a.submittedAttemptCount ?? a.attempts.length} 次，最近提交 ${a.latestSubmittedAt}）`
+                            : a.claimed
+                              ? '已领取未提交（草稿私有）'
+                              : '未领取（未提交）'}
+                        </li>
+                      ))}
                     </ul>
                   )}
                 </div>
@@ -1020,7 +1038,13 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                     className="btn btn-secondary"
                     onClick={() => void handleLoadStandard(selectedRelease.standardSetId!)}
                   >
-                    查看标准标注（{selectedRelease.standardPublic ? '已公开，只读' : '未公开将拒绝'}）
+                    查看标准标注（
+                    {selectedRelease.standardReadable
+                      ? '已公开且本人已提交，可只读对照'
+                      : !selectedRelease.standardPublic
+                        ? '未公开将拒绝'
+                        : '须先提交本人作答后方可查看'}
+                    ）
                   </button>
                   {viewedStandard && (
                     <div style={{ marginTop: 8 }} data-teaching-section="published-standard">

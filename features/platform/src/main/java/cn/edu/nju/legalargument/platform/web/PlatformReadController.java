@@ -738,6 +738,7 @@ public class PlatformReadController {
               ? List.of()
               : stdSet.standards().stream().map(TeachingPracticeFacade.StandardEntry::sRev).toList());
       body.put("standardPublic", stdSet != null && stdSet.published());
+      body.put("assignedCount", detail.audienceStudentIds() == null ? 0 : detail.audienceStudentIds().size());
       body.put("coordinateBasis", detail.coordinateBasis());
     }
     return kernel.jsonOk(body);

@@ -36,9 +36,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -172,7 +174,9 @@ public class PlatformTeachingPracticeController {
         continue;
       }
       for (StandardSetRecord set : practice.listStandardSetsByClass(g.groupId())) {
-        if (isTeacher || set.published()) {
+        if (isTeacher
+            || (set.published()
+                && hasStudentSubmittedForStandardSet(actor.id(), g.groupId(), set.standardSetId()))) {
           items.add(standardSetView(set));
         }
       }
@@ -251,6 +255,17 @@ public class PlatformTeachingPracticeController {
                   "standardSetId", standardSetId, "标准标注尚未公开，暂不可查看", "published=true")),
           "标准标注尚未公开，暂不可查看");
     }
+    if (!hasStudentSubmittedForStandardSet(actor.id(), set.classId(), set.standardSetId())) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "standardSetId",
+                  standardSetId,
+                  "须先完成本人作答提交后，方可查看已公开标准标注（BR09 / UC16）",
+                  "submittedAttempt=true")),
+          "须先完成本人作答提交后，方可查看已公开标准标注（BR09 / UC16）");
+    }
     return kernel.jsonOk(standardSetView(set));
   }
 
@@ -322,7 +337,8 @@ public class PlatformTeachingPracticeController {
     String classId = requiredText(payload, "classId");
     kernel.requireTaughtClass(actor, classId, action);
 
-    CreateReleaseRequest req = parseCreateRelease(payload, classId, actor.id());
+    List<String> audienceStudentIds = resolveAudienceSnapshot(payload, classId);
+    CreateReleaseRequest req = parseCreateRelease(payload, classId, actor.id(), audienceStudentIds);
     FacadeResult<PracticeReleaseRecord> result = practice.createRelease(req);
     if (!result.ok()) {
       throw toApiException(result);
@@ -357,12 +373,66 @@ public class PlatformTeachingPracticeController {
           List.of(new ErrorResponse.Detail("operation", releaseId, "仅本班任课教师可查看全班布置与提交汇总", "TEACHER")),
           "仅本班任课教师可查看全班布置与提交汇总");
     }
-    List<Map<String, Object>> rows = new ArrayList<>();
+    PracticeReleaseRecord detail = practice.findRelease(releaseId).orElse(null);
+    Map<String, AssignmentRecord> byStudent = new LinkedHashMap<>();
     for (AssignmentRecord a : practice.listAssignmentsByRelease(releaseId)) {
-      List<AttemptRecord> atts = practice.listAttemptsByAssignment(a.assignmentId());
-      rows.add(assignmentView(a, atts));
+      byStudent.put(a.studentId(), a);
     }
-    return kernel.jsonOk(Map.of("releaseId", releaseId, "classId", rel.classId(), "assignments", rows));
+    Set<String> allStudents = new LinkedHashSet<>();
+    if (detail != null && detail.audienceStudentIds() != null) {
+      allStudents.addAll(detail.audienceStudentIds());
+    }
+    allStudents.addAll(byStudent.keySet());
+
+    List<Map<String, Object>> rows = new ArrayList<>();
+    int claimedCount = 0;
+    int submittedCount = 0;
+    for (String studentId : allStudents) {
+      AssignmentRecord asgn = byStudent.get(studentId);
+      if (asgn != null) {
+        claimedCount++;
+      }
+      // UC28 / BR09：教师端仅可见已提交锁定的快照，未提交草稿仅学生本人可读
+      List<AttemptRecord> submittedAttempts =
+          asgn == null
+              ? List.of()
+              : practice.listAttemptsByAssignment(asgn.assignmentId()).stream()
+                  .filter(PlatformTeachingPracticeController::isSubmittedAttempt)
+                  .toList();
+      boolean hasSubmitted = !submittedAttempts.isEmpty();
+      if (hasSubmitted) {
+        submittedCount++;
+      }
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("assignmentId", asgn == null ? null : asgn.assignmentId());
+      row.put("releaseId", releaseId);
+      row.put("classId", rel.classId());
+      row.put("studentId", studentId);
+      row.put("claimed", asgn != null);
+      row.put("active", asgn != null && asgn.active());
+      row.put("assignedAt", asgn == null ? (detail == null ? null : detail.publishedAt()) : asgn.assignedAt());
+      row.put("submitted", hasSubmitted);
+      row.put("submittedAttemptCount", submittedAttempts.size());
+      row.put(
+          "latestSubmittedAt",
+          hasSubmitted ? submittedAttempts.get(submittedAttempts.size() - 1).submittedAt() : null);
+      row.put(
+          "attempts",
+          submittedAttempts.stream().map(PlatformTeachingPracticeController::attemptView).toList());
+      rows.add(row);
+    }
+
+    int assignedCount = allStudents.size();
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("releaseId", releaseId);
+    body.put("classId", rel.classId());
+    body.put("audienceStudentIds", List.copyOf(allStudents));
+    body.put("assignedCount", assignedCount);
+    body.put("claimedCount", claimedCount);
+    body.put("submittedCount", submittedCount);
+    body.put("unsubmittedCount", assignedCount - submittedCount);
+    body.put("assignments", rows);
+    return kernel.jsonOk(body);
   }
 
   // ==================== 3. F11 学生端：领取、独立作答草稿与提交锁定 ====================
@@ -549,12 +619,13 @@ public class PlatformTeachingPracticeController {
     if (attempt == null) {
       throw new ApiException("NOT_VISIBLE");
     }
-    // 任课教师可读本班学生作答；学生仅可读本人且仍为本班有效成员时的作答（同班他人 404 NOT_VISIBLE）
-    if (isClassTeacher(actor, attempt.classId())) {
-      return kernel.jsonOk(attemptView(attempt));
-    }
+    // 学生本人（仍为本班有效成员）可读自己的草稿与已提交作答；
+    // 任课教师仅可读已提交锁定的作答快照（未提交草稿仅本人可读，UC28 / BR09）；同班其他学生统一 404 NOT_VISIBLE
     if (Objects.equals(attempt.studentId(), actor.id())
         && isActiveClassStudent(actor, attempt.classId())) {
+      return kernel.jsonOk(attemptView(attempt));
+    }
+    if (isClassTeacher(actor, attempt.classId()) && isSubmittedAttempt(attempt)) {
       return kernel.jsonOk(attemptView(attempt));
     }
     throw new ApiException("NOT_VISIBLE");
@@ -573,6 +644,73 @@ public class PlatformTeachingPracticeController {
     return actor.hasRole(PlatformKernel.STUDENT_ROLE)
         && Objects.equals(actor.classId(), classId)
         && store.isActiveClassMember(classId, actor.id());
+  }
+
+  private static boolean isSubmittedAttempt(AttemptRecord att) {
+    return att != null && !att.draft() && att.submittedAt() != null;
+  }
+
+  private boolean hasStudentSubmittedForRelease(String studentId, String releaseId) {
+    AssignmentRecord asgn =
+        practice.findAssignmentByReleaseAndStudent(releaseId, studentId).orElse(null);
+    if (asgn == null) {
+      return false;
+    }
+    return practice.listAttemptsByAssignment(asgn.assignmentId()).stream()
+        .anyMatch(PlatformTeachingPracticeController::isSubmittedAttempt);
+  }
+
+  private boolean hasStudentSubmittedForStandardSet(
+      String studentId, String classId, String standardSetId) {
+    for (PracticeReleaseRecord rel : practice.listReleasesByClass(classId)) {
+      if (Objects.equals(rel.standardSetId(), standardSetId)
+          && hasStudentSubmittedForRelease(studentId, rel.releaseId())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private List<String> resolveAudienceSnapshot(JsonNode payload, String classId) {
+    List<String> activeStudents =
+        store.actors().stream()
+            .filter(
+                a ->
+                    a.hasRole(PlatformKernel.STUDENT_ROLE)
+                        && Objects.equals(a.classId(), classId)
+                        && store.isActiveClassMember(classId, a.id()))
+            .map(Actor::id)
+            .toList();
+    JsonNode node = payload.get("audienceStudentIds");
+    if (node == null || node.isNull()) {
+      return activeStudents;
+    }
+    if (!node.isArray()) {
+      throw invalidOperand("audienceStudentIds", "audienceStudentIds 须为字符串数组", "string[]");
+    }
+    Set<String> activeSet = new LinkedHashSet<>(activeStudents);
+    List<String> selected = new ArrayList<>();
+    for (JsonNode item : node) {
+      if (item == null || !item.isTextual() || item.asText().trim().isEmpty()) {
+        throw invalidOperand("audienceStudentIds", "受众学生 ID 须为非空字符串", "non-blank string");
+      }
+      String sid = item.asText().trim();
+      if (!activeSet.contains(sid)) {
+        throw new ApiException(
+            "VALIDATION_FAILED",
+            List.of(
+                new ErrorResponse.Detail(
+                    "audienceStudentIds",
+                    sid,
+                    "受众学生须为目标班级当前有效学生成员",
+                    classId)),
+            "受众学生须为目标班级当前有效学生成员");
+      }
+      if (!selected.contains(sid)) {
+        selected.add(sid);
+      }
+    }
+    return List.copyOf(selected);
   }
 
   private AssignmentRecord requireOwnActiveAssignment(Actor actor, String assignmentId) {
@@ -625,7 +763,7 @@ public class PlatformTeachingPracticeController {
   }
 
   private static CreateReleaseRequest parseCreateRelease(
-      JsonNode payload, String classId, String creatorId) {
+      JsonNode payload, String classId, String creatorId, List<String> audienceStudentIds) {
     String releaseId = optionalText(payload, "releaseId");
     String title = requiredText(payload, "title");
     String tRev = optionalText(payload, "tRev");
@@ -676,6 +814,7 @@ public class PlatformTeachingPracticeController {
         maxAttempts,
         annotationScope,
         deadlineAt,
+        audienceStudentIds,
         questions,
         creatorId,
         Instant.now());
@@ -743,6 +882,7 @@ public class PlatformTeachingPracticeController {
         rel.standardSetId() == null ? null : practice.findStandardSet(rel.standardSetId()).orElse(null);
     boolean standardPublic = stdSet != null && stdSet.published();
     boolean isTeacher = isClassTeacher(actor, rel.classId());
+    boolean studentSubmitted = !isTeacher && hasStudentSubmittedForRelease(actor.id(), rel.releaseId());
 
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("releaseId", rel.releaseId());
@@ -753,12 +893,17 @@ public class PlatformTeachingPracticeController {
     view.put("standardSetId", rel.standardSetId());
     view.put("sRevs", stdSet == null ? List.of() : stdSet.standards().stream().map(StandardEntry::sRev).toList());
     view.put("standardPublic", standardPublic);
-    view.put("standardReadable", stdSet != null && (isTeacher || standardPublic));
+    view.put("studentSubmitted", studentSubmitted);
+    view.put("standardReadable", stdSet != null && (isTeacher || (standardPublic && studentSubmitted)));
     view.put("attemptPolicyVersion", rel.attemptPolicyVersion());
     view.put("attemptPolicy", rel.attemptPolicy());
     view.put("maxAttempts", rel.maxAttempts());
     view.put("annotationScope", rel.annotationScope());
     view.put("deadlineAt", rel.deadlineAt());
+    view.put("assignedCount", rel.audienceStudentIds() == null ? 0 : rel.audienceStudentIds().size());
+    if (isTeacher) {
+      view.put("audienceStudentIds", rel.audienceStudentIds() == null ? List.of() : rel.audienceStudentIds());
+    }
     view.put("coordinateBasis", rel.coordinateBasis());
     view.put("createdBy", rel.createdBy());
     view.put("publishedAt", rel.publishedAt());
