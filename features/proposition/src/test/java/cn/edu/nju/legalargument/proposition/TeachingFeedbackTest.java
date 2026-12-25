@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TeachingFeedbackTest {
   private static final TeachingComparison.ReasoningBasis BASIS = new TeachingComparison.ReasoningBasis(
-      "doc", "d1", "g1", new TextInterval(30, 39), "𠮷成立。违反约定");
+      "q1", "doc", "d1", "g1", new TextInterval(30, 39), "𠮷成立。违反约定");
   private static final TeachingFeedback.GuideCopy GUIDE =
       new TeachingFeedback.GuideCopy("g1", "第一节。𠮷应当核对。");
   private final TeachingFeedback feedback = new TeachingFeedback();

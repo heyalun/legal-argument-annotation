@@ -16,12 +16,12 @@ import java.util.function.Function;
  * The teaching application checks ownership, submission and standard publication before calling.
  */
 public final class TeachingComparison {
-  public record ReasoningBasis(String docId, String dRev, String gRev, TextInterval reasoningRange,
-      String reasoningText) {
+  public record ReasoningBasis(String questionId, String docId, String dRev, String gRev,
+      TextInterval reasoningRange, String reasoningText) {
     public ReasoningBasis {
-      if (blank(docId) || blank(dRev) || blank(gRev) || reasoningRange == null || reasoningText == null
-          || reasoningRange.length16() != reasoningText.length()) {
-        throw PropositionViolation.invalidOperand("reasoningBasis", "缺少文书、版本或裁判理由坐标");
+      if (blank(questionId) || blank(docId) || blank(dRev) || blank(gRev)
+          || reasoningRange == null || reasoningText == null || reasoningRange.length16() != reasoningText.length()) {
+        throw PropositionViolation.invalidOperand("reasoningBasis", "缺少题目、文书、版本或裁判理由坐标");
       }
     }
   }
@@ -96,8 +96,8 @@ public final class TeachingComparison {
   public record RelationRow(RelationDifference difference,
       RelationComparison.ParsedRelation standard, RelationComparison.ParsedRelation answer) {}
 
-  public record Report(ConsistencyReportAssembler.Report overview, String docId, String dRev,
-      String gRev, TextInterval reasoningRange, List<ElementRow> elements,
+  public record Report(ConsistencyReportAssembler.Report overview, String questionId, String docId,
+      String dRev, String gRev, TextInterval reasoningRange, List<ElementRow> elements,
       List<RelationRow> relationDifferences, List<ExcludedRelation> excludedRelations) {
     public Report {
       Objects.requireNonNull(overview);
@@ -120,9 +120,9 @@ public final class TeachingComparison {
       ConsistencyCalculator.Weights weights,
       Function<PropositionComparison.RelationAlignment, AlignedRelations> normalizeRelations) {
     if (!standard.basis().equals(answer.basis())) {
-      throw new PropositionViolation("BASE_CHANGED", "标准与作答不在同一裁判理由版本或坐标范围",
+      throw new PropositionViolation("BASE_CHANGED", "标准与作答的题目、裁判理由版本或坐标范围不同",
           List.of(new PropositionViolation.Detail("reasoningBasis", identity.answerId(),
-              "文书、指南和理由区间须一致", "已确认的同版理由坐标")));
+              "题目、文书、指南和理由区间须一致", "已确认的同题同版理由坐标")));
     }
     // Teaching type/boundary units do not use the formal cut ownership difference.
     PropositionComparison.Result elements =
@@ -136,7 +136,7 @@ public final class TeachingComparison {
     var overview = assembler.assembleFromDifferences(identity, elements, relations.standard().size(),
         differences, weights, parameters, diagnostics);
     ReasoningBasis basis = standard.basis();
-    return new Report(overview, basis.docId(), basis.dRev(), basis.gRev(), basis.reasoningRange(),
+    return new Report(overview, basis.questionId(), basis.docId(), basis.dRev(), basis.gRev(), basis.reasoningRange(),
         elementRows(elements, basis.reasoningText()),
         differences.stream().map(TeachingComparison::relationRow).toList(), excluded);
   }

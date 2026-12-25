@@ -9,13 +9,14 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
+import static cn.edu.nju.legalargument.proposition.TeachingLearningSummary.AttemptPolicy.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TeachingLearningSummaryTest {
   private static final ConsistencyCalculator.Weights WEIGHTS = ConsistencyCalculator.Weights.defaults();
   private static final PropositionComparison.Parameters PARAMETERS = PropositionComparison.Parameters.defaults();
   private static final TeachingComparison.ReasoningBasis BASIS = new TeachingComparison.ReasoningBasis(
-      "doc", "d1", "g1", new TextInterval(20, 40), "甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸");
+      "q1", "doc", "d1", "g1", new TextInterval(20, 40), "甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸");
   private final TeachingComparison comparison =
       new TeachingComparison(Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC));
   private final TeachingLearningSummary summary = new TeachingLearningSummary();
@@ -32,10 +33,12 @@ class TeachingLearningSummaryTest {
     var best = report("best", "s1", WEIGHTS, List.of("SF", "SF"), false);
     var empty = report("empty", "s1", WEIGHTS, List.of(), false);
 
-    var result = summary.summarize(cohort, List.of(
-        assignment("alice", low, high, differentVersion, differentWeights, otherDimensions),
-        assignment("bob", best), assignment("carol"), assignment("dan", empty),
-        new TeachingLearningSummary.Assignment("eva", false, List.of())));
+    var otherQuestion = reportForQuestion("other-question", "s1", WEIGHTS, List.of("SF", "SF"), false, "q2");
+
+    var result = summary.summarize(cohort, MULTI_BEST, List.of(
+        assignment("alice", low, high, differentVersion, differentWeights, otherDimensions, otherQuestion),
+        assignment("bob", best), new TeachingLearningSummary.Assignment("carol", List.of(attempt("pending", 1))),
+        assignment("dan", empty), new TeachingLearningSummary.Assignment("eva", List.of())));
 
     assertEquals(5, result.assigned());
     assertEquals(4, result.submitted());
@@ -54,7 +57,8 @@ class TeachingLearningSummaryTest {
   @Test
   void preservesRelationDifferenceDistributionAndZeroConsistency() {
     var report = report("relation", "s1", WEIGHTS, List.of("SM", "SM"), true);
-    var result = summary.summarize(cohort(Set.of("element", "relation")), List.of(assignment("alice", report)));
+    var result = summary.summarize(cohort(Set.of("element", "relation")), SINGLE,
+        List.of(assignment("alice", report)));
     assertTrue(result.smallSample());
     assertEquals(new BigDecimal("0.0000"), result.averageConsistency());
     assertEquals(List.of(new TeachingLearningSummary.RelationDistribution(
@@ -64,26 +68,55 @@ class TeachingLearningSummaryTest {
   @Test
   void reportsUnavailableRatesAndRefusesDuplicateOrUnsubmittedEvidence() {
     var cohort = cohort(Set.of("element"));
-    var result = summary.summarize(cohort, List.of());
+    var result = summary.summarize(cohort, SINGLE, List.of());
     assertNull(result.submissionRate());
     assertNull(result.averageConsistency());
     assertThrows(PropositionViolation.class, () ->
-        summary.summarize(cohort, List.of(assignment("alice"), assignment("alice"))));
+        summary.summarize(cohort, SINGLE, List.of(assignment("alice"), assignment("alice"))));
     var report = report("r", "s1", WEIGHTS, List.of(), false);
     assertThrows(PropositionViolation.class, () ->
-        new TeachingLearningSummary.Assignment("alice", false, List.of(report)));
+        new TeachingLearningSummary.Attempt("other-attempt", 1, List.of(report)));
+    assertThrows(PropositionViolation.class, () -> new TeachingLearningSummary.Assignment(
+        "alice", List.of(attempt("first", 1), attempt("second", 1))));
+  }
+
+  @Test
+  void latestUsesTheLockedAttemptEvenWithLowerOrPendingScore() {
+    var cohort = cohort(Set.of("element"));
+    var high = report("previous", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var low = report("latest", "s1", WEIGHTS, List.of("SM", "SF"), false);
+    var newer = new TeachingLearningSummary.Assignment("alice", List.of(
+        attempt("latest", 2, low), attempt("previous", 1, high)));
+    assertEquals(new BigDecimal("0.5000"), summary.summarize(cohort, MULTI_LATEST, List.of(newer)).averageConsistency());
+    assertEquals(new BigDecimal("1.0000"), summary.summarize(cohort, MULTI_BEST, List.of(newer)).averageConsistency());
+    assertThrows(PropositionViolation.class, () -> summary.summarize(cohort, SINGLE, List.of(newer)));
+
+    var pending = new TeachingLearningSummary.Assignment("alice", List.of(
+        attempt("previous", 1, high), attempt("newest", 3)));
+    var result = summary.summarize(cohort, MULTI_LATEST, List.of(pending));
+    assertEquals(1, result.submitted());
+    assertEquals(0, result.reported());
+    assertEquals(1, result.submittedWithoutReport());
+    assertNull(result.averageConsistency());
   }
 
   private static TeachingLearningSummary.Cohort cohort(Set<String> dimensions) {
-    return new TeachingLearningSummary.Cohort("set", "s1", ConsistencyCalculator.ALGORITHM_VERSION,
+    return new TeachingLearningSummary.Cohort("q1", "set", "s1", ConsistencyCalculator.ALGORITHM_VERSION,
         WEIGHTS, PARAMETERS.alignmentScoreThreshold(), PARAMETERS.boundaryToleranceChars(), dimensions);
   }
 
   private TeachingComparison.Report report(String id, String sRev, ConsistencyCalculator.Weights weights,
       List<String> types, boolean relations) {
-    var standard = new TeachingComparison.Snapshot(BASIS, types.isEmpty() ? List.of()
+    return reportForQuestion(id, sRev, weights, types, relations, "q1");
+  }
+
+  private TeachingComparison.Report reportForQuestion(String id, String sRev, ConsistencyCalculator.Weights weights,
+      List<String> types, boolean relations, String questionId) {
+    var basis = new TeachingComparison.ReasoningBasis(questionId, BASIS.docId(), BASIS.dRev(),
+        BASIS.gRev(), BASIS.reasoningRange(), BASIS.reasoningText());
+    var standard = new TeachingComparison.Snapshot(basis, types.isEmpty() ? List.of()
         : List.of(element("s1", 1, "SF"), element("s2", 2, "SF")));
-    var answer = new TeachingComparison.Snapshot(BASIS, types.isEmpty() ? List.of()
+    var answer = new TeachingComparison.Snapshot(basis, types.isEmpty() ? List.of()
         : List.of(element("a1", 1, types.get(0)), element("a2", 2, types.get(1))));
     return comparison.compare(new ConsistencyReportAssembler.Identity(id, "set", sRev, id, id),
         standard, answer, PARAMETERS, weights, ignored ->
@@ -104,6 +137,13 @@ class TeachingLearningSummaryTest {
 
   private static TeachingLearningSummary.Assignment assignment(String learner,
       TeachingComparison.Report... reports) {
-    return new TeachingLearningSummary.Assignment(learner, true, List.of(reports));
+    var attempts = java.util.stream.IntStream.range(0, reports.length)
+        .mapToObj(i -> attempt(reports[i].overview().attemptId(), i + 1, reports[i])).toList();
+    return new TeachingLearningSummary.Assignment(learner, attempts);
+  }
+
+  private static TeachingLearningSummary.Attempt attempt(String attemptId, int ordinal,
+      TeachingComparison.Report... reports) {
+    return new TeachingLearningSummary.Attempt(attemptId, ordinal, List.of(reports));
   }
 }

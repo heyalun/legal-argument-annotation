@@ -18,6 +18,7 @@ export type TeachingComparisonReport = {
     overallRate: number | null
     dimensions: { dimension: Dimension; comparable: number; consistent: number; score: number | null; excluded: number }[]
   }
+  questionId: string
   dRev: string
   gRev: string
   elements: ElementRow[]
@@ -45,7 +46,8 @@ export type TeachingExplanation = {
 }
 
 export type TeachingClassSummary = {
-  cohort: ReportVersion
+  cohort: ReportVersion & { questionId: string }
+  attemptPolicy: 'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
   assigned: number
   submitted: number
   reported: number
@@ -72,6 +74,11 @@ const relationNames: Record<RelationDifference, string> = {
   RELATION_EXTRA: '多标关系',
 }
 const dimensionNames: Record<Dimension, string> = { element: '要素', relation: '关系' }
+const attemptPolicyNames: Record<TeachingClassSummary['attemptPolicy'], string> = {
+  SINGLE: '单次提交',
+  MULTI_BEST: '多次取最高',
+  MULTI_LATEST: '多次取最后一次',
+}
 const percentFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', minimumFractionDigits: 2 })
 
 function percent(value: number | null) {
@@ -106,7 +113,7 @@ export function TeachingReportPanel({ report, explanations = [], knowledgePointH
       <p>配置权重：要素 {percent(overview.weights.element)} / 关系 {percent(overview.weights.relation)}</p>
       {comparable.length === 1 &&
         <p>本报告仅{dimensionNames[comparable[0].dimension]}可比，有效权重为 100%。</p>}
-      <p>文书 {report.dRev} · 指南 {report.gRev} · 标准集 {overview.standardSetId} · 标准版 {overview.sRev}
+      <p>题目 {report.questionId} · 文书 {report.dRev} · 指南 {report.gRev} · 标准集 {overview.standardSetId} · 标准版 {overview.sRev}
         {' · 算法 '}{overview.algorithmVersion}</p>
       <div className="table-wrap">
         <table className="data-table">
@@ -202,7 +209,8 @@ export function TeachingLearningPanel({ summary }: { summary: TeachingClassSumma
   return <>
     <section className="panel" aria-label="班级学情概览">
       <h2>班级学情</h2>
-      <p>标准集 {summary.cohort.standardSetId} · 标准版 {summary.cohort.sRev} · 算法 {summary.cohort.algorithmVersion}
+      <p>题目 {summary.cohort.questionId} · {attemptPolicyNames[summary.attemptPolicy]}
+        {' · 标准集 '}{summary.cohort.standardSetId} · 标准版 {summary.cohort.sRev} · 算法 {summary.cohort.algorithmVersion}
         {' · 配置权重 '}{percent(summary.cohort.weights.element)} / {percent(summary.cohort.weights.relation)}</p>
       <dl>
         <dt>布置人数</dt><dd>{summary.assigned}</dd>
