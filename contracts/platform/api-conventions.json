@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.28",
+  "contractVersion": "v1.29",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -360,6 +360,30 @@
       "note": "整场恢复（v1.28，FR-F16-08、UC31）：须系统权限 BACKUP_RESTORE、Idempotency-Key 与显式确认；不要求 If-Match（以 expectedStateSha256 作为全局版本前置）。判定顺序：认证 401 UNAUTHENTICATED → 幂等回执（缺键 400 IDEMPOTENCY_KEY_REQUIRED；同键同摘要重放原成功回执，不再恢复、不重复写审计；同键异摘要 409 KEY_REUSED）→ 系统权限 403 SCOPE_DENIED → JSON 语法 422 INVALID_OPERAND → expectedStateSha256 存在性/类型 422 INVALID_OPERAND、与当前全场 stateSha256 不一致 412 REV_CONFLICT（零副作用，提示重新获取备份）→ 显式 confirm 非布尔 true 422 VALIDATION_FAILED → backup 结构/语义校验（结构缺失或类型错误 422 INVALID_OPERAND；格式/版本不支持 422 VALIDATION_FAILED；side 与当前部署侧不一致、迁移清单不是当前部署迁移前缀或校验和变化、counts 或 stateSha256 与 state 不符（备份损坏/被篡改）、state 反序列化失败、映射键与实体稳定 ID 冲突、审计/版本记录 ID 重复、或引用不闭合（任务/工作项/绑定/草稿/重开/导出/定稿/比对报告/认定记录→工作项引用必须存在；工作项 finalId 必须命中定稿快照且 pRev/rRev 一致；班级成员/授予→班级引用必须存在；不要求 release→classGroup）均 422 VALIDATION_FAILED，details 定位字段，零副作用）→ 应用恢复并读回核验。恢复语义：业务状态恢复为备份 state；审计日志（auditEvents）与状态变更版本记录（transitions）只追加，取备份记录 ∪ 恢复前当前记录（按 id 去重，备份顺序在前），不删除恢复前日志；成功写 SYSTEM_RESTORE 审计（objectId=system，category=OTHER，before/after 含 stateSha256 与 counts，事件 ID 记入响应 auditEventId）并写幂等回执。读回不一致或写入失败：回滚保留恢复前可靠状态并追加 SYSTEM_RESTORE_FAILED 审计，返回 503 WRITE_UNAVAILABLE，不写成功回执。成功响应 200：{restored:true, side, backup:{formatVersion,contractVersion,createdAt,createdBy,side,stateSha256}, previousStateSha256, restoredAt, auditEventId, counts}（counts 为恢复并写入 SYSTEM_RESTORE 审计后的当前全场集合计数，含 sequence）。"
     },
     {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/system/accounts",
+      "note": "账号列表（v1.29，FR-F14-09、设计 §8.4.1）：只读，须系统权限 ACCOUNT_MANAGE；不要求 Idempotency-Key / If-Match，不写审计、不改状态、不生成回执。判定顺序：认证 401 UNAUTHENTICATED（停用账号同样 401）→ ACCOUNT_MANAGE 403 SCOPE_DENIED → 200。返回 `{accounts:[账号视图], total}`，按 userId 字典序升序；账号视图为 `{userId, roles, classId, systemPermissions, active, createdAt, createdBy, updatedAt, updatedBy, passwordUpdatedAt, revision, etag}`（roles 与 systemPermissions 为去重后字典序升序代码数组，classId 可为 null，etag 为带双引号的修订号）；永不返回密码明文或密码哈希。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/system/accounts",
+      "note": "创建账号（v1.29，FR-F14-09、设计 §8.4.1；本期不提供自助注册，本路由是唯一账号创建入口）：须系统权限 ACCOUNT_MANAGE 与 Idempotency-Key（回执对象 `accounts`）。判定顺序：认证 401 UNAUTHENTICATED → 幂等回执（缺键 400 IDEMPOTENCY_KEY_REQUIRED；同键同摘要重放原回执；同键异摘要 409 KEY_REUSED）→ ACCOUNT_MANAGE 403 SCOPE_DENIED → 载荷结构 422 INVALID_OPERAND（坏 JSON/非对象/未知字段/类型错误；userId 缺失/非字符串/空白/不匹配 `^[A-Za-z0-9._-]{1,128}$`；roles 须为数组且元素为 roles.json 七类角色代码；systemPermissions 须为数组且元素为 roles.json 系统权限代码（AUDIT_READ|BACKUP_RESTORE|ACCOUNT_MANAGE）；classId 可省略或 null，给出时须为非空白且不超过 128 字符的字符串；active 给出时须为布尔值；password 缺失或非字符串 422 INVALID_OPERAND；重复项按集合去重）→ 语义校验 422 VALIDATION_FAILED（userId 已存在；password 为空白或其 Unicode 码点数不在 8–128 之间，details.field=password）→ 新建账号（roles 省略默认空、classId 省略默认 null、systemPermissions 省略默认空、active 省略默认 true，revision=1，createdAt/updatedAt=当前 UTC，createdBy/updatedBy=当前主体，password 经 PBKDF2-HMAC-SHA256 随机 16 字节盐 120000 次迭代 256 位输出加盐哈希后保存并记录 passwordUpdatedAt，明文不落库不回显）→ 写 CREATE_ACCOUNT 审计（category=PERSONNEL_CHANGE，object.type=USER，objectId=userId，before=null，after=账号视图）与幂等回执 → 200 账号视图。请求体 `{userId, password, roles?, classId?, systemPermissions?, active?}`；任何响应、审计与回执均不含明文口令或密码哈希；拒绝零副作用。"
+    },
+    {
+      "domain": "annotation",
+      "method": "PUT",
+      "path": "/system/accounts/{userId}",
+      "note": "维护账号（v1.29，FR-F14-09、设计 §8.4.1）：整份替换账号的角色、班级、系统权限与启用状态（不修改密码，不接受 password 字段）。须系统权限 ACCOUNT_MANAGE、Idempotency-Key（回执对象为路径 `userId`）与 If-Match（账号 ETag）。判定顺序：认证 401 UNAUTHENTICATED → 幂等回执（缺键 400 IDEMPOTENCY_KEY_REQUIRED；同键同摘要重放原回执；同键异摘要 409 KEY_REUSED）→ ACCOUNT_MANAGE 403 SCOPE_DENIED → 目标账号不存在 404 NOT_VISIBLE → If-Match 缺失 428 PRECONDITION_REQUIRED / 不一致 412 REV_CONFLICT → 载荷结构 422 INVALID_OPERAND（坏 JSON/非对象/未知字段（含 password）/类型错误；roles 与 systemPermissions 必填数组且元素须为 roles.json 合法代码；active 必填布尔值；classId 可省略或 null，给出时须为非空白且不超过 128 字符的字符串；重复项按集合去重）→ 整份替换 roles/classId/systemPermissions/active，revision+1，updatedAt/updatedBy 更新，createdAt/createdBy/passwordHash/passwordUpdatedAt 保持 → 写 UPDATE_ACCOUNT 审计（category=PERSONNEL_CHANGE，object.type=USER，objectId=userId，before/after 为账号视图）与幂等回执 → 200 账号视图。请求体 `{roles, systemPermissions, active, classId?}`；停用 active=false 或撤销角色/系统权限立即生效（V-05），可维护自身账号且系统不提供自锁保护；任何响应、审计与回执均不含明文口令或密码哈希；拒绝零副作用。"
+    },
+    {
+      "domain": "annotation",
+      "method": "POST",
+      "path": "/system/accounts/{userId}/password-resets",
+      "note": "重置账号密码（v1.29，FR-F14-09、设计 §8.4.1）：须系统权限 ACCOUNT_MANAGE、Idempotency-Key（回执对象为路径 `userId`）与 If-Match（账号 ETag）。判定顺序：认证 401 UNAUTHENTICATED → 幂等回执（缺键 400 IDEMPOTENCY_KEY_REQUIRED；同键同摘要重放原回执；同键异摘要 409 KEY_REUSED）→ ACCOUNT_MANAGE 403 SCOPE_DENIED → 目标账号不存在 404 NOT_VISIBLE → If-Match 缺失 428 PRECONDITION_REQUIRED / 不一致 412 REV_CONFLICT → 载荷结构 422 INVALID_OPERAND（坏 JSON/非对象/未知字段/`password` 缺失或非字符串）→ 语义校验 422 VALIDATION_FAILED（password 为空白或其 Unicode 码点数不在 8–128 之间，details.field=password）→ 以 PBKDF2-HMAC-SHA256 重新随机 16 字节盐并计算加盐哈希保存，更新 passwordUpdatedAt、updatedAt、updatedBy 与 revision+1（不改 roles/classId/systemPermissions/active；同一密码重算亦产生新盐与新哈希）→ 写 RESET_ACCOUNT_PASSWORD 审计（category=PERSONNEL_CHANGE，object.type=USER，objectId=userId，before/after 为账号视图）与幂等回执 → 200 账号视图。请求体 `{password}`；任何响应、审计与回执均不含明文口令或密码哈希；拒绝零副作用。"
+    },
+    {
       "domain": "teaching",
       "method": "POST",
       "path": "/grants",
@@ -378,7 +402,7 @@
       "note": "其余教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",

@@ -1,5 +1,6 @@
 package cn.edu.nju.legalargument.platform.kernel;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,11 @@ public class PlatformStore {
 
   public Optional<Actor> findActor(String id) {
     return Optional.ofNullable(id == null ? null : actors.get(id));
+  }
+
+  /** 账号列表（v1.29）：按 userId 字典序升序返回全部主体/账号记录。 */
+  public List<Actor> actors() {
+    return actors.values().stream().sorted(Comparator.comparing(Actor::id)).toList();
   }
 
   public void putWork(WorkItem work) {

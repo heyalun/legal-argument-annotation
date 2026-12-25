@@ -25,6 +25,9 @@ public class ContractCatalog {
   private final Map<String, Map<String, String>> permissionMatrix = new LinkedHashMap<>();
   private final Map<String, Gate> gates = new LinkedHashMap<>();
   private final Set<String> roles = new LinkedHashSet<>();
+  private final Set<String> systemPermissions = new LinkedHashSet<>();
+  private final int passwordMinLength;
+  private final int passwordMaxLength;
 
   public ContractCatalog(ObjectMapper mapper) {
     try {
@@ -37,6 +40,12 @@ public class ContractCatalog {
       for (JsonNode r : rolesDoc.path("roles")) {
         roles.add(r.path("code").asText());
       }
+      for (JsonNode p : rolesDoc.path("systemPermissions")) {
+        systemPermissions.add(p.path("code").asText());
+      }
+      JsonNode accountPolicy = rolesDoc.path("accountPolicy");
+      passwordMinLength = accountPolicy.path("passwordMinLength").asInt(8);
+      passwordMaxLength = accountPolicy.path("passwordMaxLength").asInt(128);
 
       JsonNode permissions = read(mapper, "permissions.json");
       permissions
@@ -111,5 +120,25 @@ public class ContractCatalog {
 
   public Set<String> roleCodes() {
     return Set.copyOf(roles);
+  }
+
+  public boolean isKnownRole(String code) {
+    return code != null && roles.contains(code);
+  }
+
+  public Set<String> systemPermissionCodes() {
+    return Set.copyOf(systemPermissions);
+  }
+
+  public boolean isKnownSystemPermission(String code) {
+    return code != null && systemPermissions.contains(code);
+  }
+
+  public int passwordMinLength() {
+    return passwordMinLength;
+  }
+
+  public int passwordMaxLength() {
+    return passwordMaxLength;
   }
 }

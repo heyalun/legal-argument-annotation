@@ -71,6 +71,9 @@ public class PlatformKernel {
   /** 系统权限：全场备份与恢复（v1.28 / FR-F16-08、UC31 / R-ROLE-05、R-ROLE-08，单列不入七类业务角色）。 */
   public static final String BACKUP_RESTORE = "BACKUP_RESTORE";
 
+  /** 系统权限：账号创建与维护（v1.29 / FR-F14-09、设计 §8.4.1 / R-ROLE-05、R-ROLE-09，单列不入七类业务角色）。 */
+  public static final String ACCOUNT_MANAGE = "ACCOUNT_MANAGE";
+
   /** 临近截止提醒窗口（小时）：[deadlineAt-24h, deadlineAt)。 */
   public static final long DEADLINE_REMIND_HOURS = 24;
 
@@ -92,6 +95,7 @@ public class PlatformKernel {
     }
     return store
         .findActor(actorHeader.trim())
+        .filter(Actor::enabled)
         .orElseThrow(() -> new ApiException("UNAUTHENTICATED"));
   }
 
@@ -1071,6 +1075,24 @@ public class PlatformKernel {
                 "system",
                 "当前主体不具备全场备份与恢复权限（须持系统权限 BACKUP_RESTORE，业务角色与 AUDIT_READ 不自动获得）",
                 BACKUP_RESTORE)));
+  }
+
+  /**
+   * 账号管理统一权限校验（v1.29 / FR-F14-09、设计 §8.4.1）：认证（401）之后、载荷校验之前，
+   * 未持系统权限 ACCOUNT_MANAGE 一律 403 SCOPE_DENIED，不返回任何账号信息且零副作用（R-ROLE-09、V-13）。
+   */
+  public void requireAccountManage(Actor actor) {
+    if (hasSystemPermission(actor, ACCOUNT_MANAGE)) {
+      return;
+    }
+    throw new ApiException(
+        "SCOPE_DENIED",
+        List.of(
+            new ErrorResponse.Detail(
+                "systemPermission",
+                "accounts",
+                "当前主体不具备账号管理权限（须持系统权限 ACCOUNT_MANAGE，业务角色、AUDIT_READ 与 BACKUP_RESTORE 不自动获得）",
+                ACCOUNT_MANAGE)));
   }
 
   // ---------- 命题冻结与关系校验接线（v1.11 / issue #12） ----------
