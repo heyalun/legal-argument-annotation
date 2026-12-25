@@ -379,10 +379,16 @@ public class PlatformTeachingPracticeController {
       byStudent.put(a.studentId(), a);
     }
     Set<String> allStudents = new LinkedHashSet<>();
-    if (detail != null && detail.audienceStudentIds() != null) {
+    if (detail != null && detail.audienceSnapshotFixed()) {
+      // 新发布：严格以发布时固定受众快照为唯一应交名单，不并入快照外成员，不改变应交分母
       allStudents.addAll(detail.audienceStudentIds());
+    } else {
+      // 历史无快照旧发布兼容分支
+      if (detail != null && detail.audienceStudentIds() != null) {
+        allStudents.addAll(detail.audienceStudentIds());
+      }
+      allStudents.addAll(byStudent.keySet());
     }
-    allStudents.addAll(byStudent.keySet());
 
     List<Map<String, Object>> rows = new ArrayList<>();
     int claimedCount = 0;
@@ -452,6 +458,18 @@ public class PlatformTeachingPracticeController {
           List.of(new ErrorResponse.Detail("operation", releaseId, "仅本班有效学生可领取练习作答", "STUDENT")),
           "仅本班有效学生可领取练习作答");
     }
+    PracticeReleaseRecord detail = practice.findRelease(releaseId).orElse(null);
+    if (detail != null && !detail.allowsStudent(actor.id())) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "audienceStudentIds",
+                  releaseId,
+                  "当前学生不在本次练习的发布受众名单内，不可领取作答",
+                  "in release audience")),
+          "当前学生不在本次练习的发布受众名单内，不可领取作答");
+    }
     String action = "TEACHING_CLAIM_ASSIGNMENT";
     String requestHash = RequestHasher.hash("POST", request.getRequestURI(), rawBody);
     Receipt prior = kernel.checkIdempotency(actor, action, releaseId, idemKey, requestHash);
@@ -487,6 +505,18 @@ public class PlatformTeachingPracticeController {
           "SCOPE_DENIED",
           List.of(new ErrorResponse.Detail("operation", releaseId, "仅本班有效学生可查看本人布置", "STUDENT")),
           "仅本班有效学生可查看本人布置");
+    }
+    PracticeReleaseRecord detail = practice.findRelease(releaseId).orElse(null);
+    if (detail != null && !detail.allowsStudent(actor.id())) {
+      throw new ApiException(
+          "SCOPE_DENIED",
+          List.of(
+              new ErrorResponse.Detail(
+                  "audienceStudentIds",
+                  releaseId,
+                  "当前学生不在本次练习的发布受众名单内，不可查看或领取本人布置",
+                  "in release audience")),
+          "当前学生不在本次练习的发布受众名单内，不可查看或领取本人布置");
     }
     AssignmentRecord asgn =
         practice.findAssignmentByReleaseAndStudent(releaseId, actor.id()).orElse(null);

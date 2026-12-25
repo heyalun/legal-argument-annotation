@@ -213,6 +213,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
 
   // F11 学生工作区状态
   const [myAssignment, setMyAssignment] = useState<AssignmentView | null>(null)
+  const [studentNotInAudience, setStudentNotInAudience] = useState<boolean>(false)
   const [activeAttempt, setActiveAttempt] = useState<AttemptView | null>(null)
   const [draftElements, setDraftElements] = useState<PracticeElement[]>([])
   const [draftRelations, setDraftRelations] = useState<PracticeRelation[]>([])
@@ -301,6 +302,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
   useEffect(() => {
     if (!actorId || !selectedRelease) {
       setMyAssignment(null)
+      setStudentNotInAudience(false)
       setActiveAttempt(null)
       setTeacherSummary(null)
       setViewedStandard(null)
@@ -309,6 +311,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     const reqActor = actorId
     let active = true
     setViewedStandard(null)
+    setStudentNotInAudience(false)
     if (isTeacherForSelected) {
       apiRequest<TeacherAssignmentsSummary>(
         `teaching/releases/${encodeURIComponent(selectedRelease.releaseId)}/assignments`,
@@ -326,6 +329,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       )
         .then((res) => {
           if (!active || getActorId() !== reqActor) return
+          setStudentNotInAudience(false)
           const asgn = res.assignment
           setMyAssignment(asgn)
           const latest = asgn?.attempts?.[asgn.attempts.length - 1] ?? null
@@ -341,7 +345,15 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
           }
         })
         .catch((err) => {
-          if (active && getActorId() === reqActor) setError(err)
+          if (!active || getActorId() !== reqActor) return
+          setMyAssignment(null)
+          setActiveAttempt(null)
+          setDraftElements([])
+          setDraftRelations([])
+          if (err instanceof ApiError && err.code === 'SCOPE_DENIED') {
+            setStudentNotInAudience(true)
+          }
+          setError(err)
         })
     }
     return () => {
@@ -635,7 +647,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
               <ErrorNotice error={error} />
               {error instanceof ApiError && error.code === 'SCOPE_DENIED' && (
                 <p className="hint">
-                  提示：未公开标准暂不可查看，或当前角色不具备该教学操作权限。
+                  提示：未公开标准暂不可查看、你不在本次发布受众名单内，或当前角色不具备该教学操作权限。
                 </p>
               )}
             </>
@@ -867,7 +879,11 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                 </div>
               )}
 
-              {!activeAttempt ? (
+              {studentNotInAudience ? (
+                <p className="hint" data-teaching-notice="not-in-audience">
+                  你不在本次练习的发布受众名单内，不可领取或作答。
+                </p>
+              ) : !activeAttempt ? (
                 <button
                   type="button"
                   className="btn btn-primary"

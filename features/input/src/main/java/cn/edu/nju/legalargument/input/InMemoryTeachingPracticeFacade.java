@@ -341,8 +341,9 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
       }
     }
 
+    boolean audienceSnapshotFixed = request.audienceStudentIds() != null;
     List<String> audience = new ArrayList<>();
-    if (request.audienceStudentIds() != null) {
+    if (audienceSnapshotFixed) {
       Set<String> dedup = new LinkedHashSet<>();
       for (String sid : request.audienceStudentIds()) {
         if (!isBlank(sid)) {
@@ -367,6 +368,7 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
             annotationScope,
             deadlineAt,
             COORDINATE_BASIS_REASONING_LOCAL,
+            audienceSnapshotFixed,
             List.copyOf(audience),
             List.copyOf(builtQuestions),
             isBlank(request.createdBy()) ? "system" : request.createdBy().trim(),
@@ -401,6 +403,14 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
     }
     if (isBlank(studentId)) {
       return fail(401, "UNAUTHENTICATED", "学生身份未认证", "studentId", "authenticated");
+    }
+    if (!release.allowsStudent(studentId)) {
+      return fail(
+          403,
+          "SCOPE_DENIED",
+          "当前学生不在本次练习的发布受众名单内，不可领取作答",
+          "audienceStudentIds",
+          "in release audience");
     }
     Instant effectiveNow = assignedAt != null ? assignedAt : Instant.now();
     if (isPastDeadline(release, effectiveNow)) {

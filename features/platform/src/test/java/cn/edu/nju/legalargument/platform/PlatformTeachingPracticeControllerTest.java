@@ -627,4 +627,189 @@ class PlatformTeachingPracticeControllerTest {
             .andReturn();
     assertEquals(200, legitimateClaim.getResponse().getStatus());
   }
+
+  @Test
+  void enforcesFixedAudienceSnapshotForSubsetAndLateAddedClassMembers() throws Exception {
+    // 1. 显式子集发布：仅指定 audienceStudentIds=["u_student_a1"]
+    String subsetReleaseBody =
+        mapper.writeValueAsString(
+            Map.of(
+                "releaseId", "rel_subset",
+                "classId", "CLASS_A",
+                "title", "子集受众定向练习",
+                "gRev", "gRev-v1.2",
+                "maxAttempts", 1,
+                "audienceStudentIds", List.of("u_student_a1"),
+                "questions",
+                    List.of(
+                        Map.of(
+                            "questionId", "q_1",
+                            "title", "定向案例",
+                            "docId", "doc_sub_1",
+                            "dRev", "dRev-1",
+                            "prompt", "仅子集受众作答",
+                            "reasoningRange", Map.of("start16", 0, "end16", REASONING.length()),
+                            "reasoningText", REASONING))));
+
+    MvcResult subsetCreate =
+        mvc.perform(
+                post("/api/v1/teaching/releases")
+                    .header("X-Actor-Id", "u_teacher_a")
+                    .header("Idempotency-Key", "k-rel-subset")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(subsetReleaseBody))
+            .andReturn();
+    assertEquals(200, subsetCreate.getResponse().getStatus());
+    assertEquals(1, json(subsetCreate).path("assignedCount").asInt());
+    assertEquals(1, json(subsetCreate).path("audienceStudentIds").size());
+    assertEquals("u_student_a1", json(subsetCreate).path("audienceStudentIds").get(0).asText());
+
+    // 同班有效学生 u_student_a2 不在本次受众内 → claim 与 me 均 403 SCOPE_DENIED，零副作用
+    MvcResult deniedClaim =
+        mvc.perform(
+                post("/api/v1/teaching/releases/rel_subset/assignments/claim")
+                    .header("X-Actor-Id", "u_student_a2")
+                    .header("Idempotency-Key", "k-claim-sub-denied"))
+            .andReturn();
+    assertEquals(403, deniedClaim.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(deniedClaim).path("error").path("code").asText());
+    assertEquals(
+        "audienceStudentIds",
+        json(deniedClaim).path("error").path("details").get(0).path("field").asText());
+    assertTrue(practice.listAssignmentsByRelease("rel_subset").isEmpty());
+
+    MvcResult deniedMe =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_subset/assignments/me")
+                    .header("X-Actor-Id", "u_student_a2"))
+            .andReturn();
+    assertEquals(403, deniedMe.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(deniedMe).path("error").path("code").asText());
+
+    // 教师汇总分母保持 1（绝不并入未入选成员），未领取者在固定分母内
+    MvcResult subsetSummaryBefore =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_subset/assignments")
+                    .header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, subsetSummaryBefore.getResponse().getStatus());
+    assertEquals(1, json(subsetSummaryBefore).path("assignedCount").asInt());
+    assertEquals(0, json(subsetSummaryBefore).path("claimedCount").asInt());
+    assertEquals(1, json(subsetSummaryBefore).path("unsubmittedCount").asInt());
+    assertEquals(1, json(subsetSummaryBefore).path("assignments").size());
+    assertEquals(
+        "u_student_a1", json(subsetSummaryBefore).path("assignments").get(0).path("studentId").asText());
+
+    // 受众内成员 u_student_a1 可正常查询本人布置并领取
+    MvcResult allowedMe =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_subset/assignments/me")
+                    .header("X-Actor-Id", "u_student_a1"))
+            .andReturn();
+    assertEquals(200, allowedMe.getResponse().getStatus());
+    assertFalse(json(allowedMe).path("claimed").asBoolean());
+
+    MvcResult allowedClaim =
+        mvc.perform(
+                post("/api/v1/teaching/releases/rel_subset/assignments/claim")
+                    .header("X-Actor-Id", "u_student_a1")
+                    .header("Idempotency-Key", "k-claim-sub-ok"))
+            .andReturn();
+    assertEquals(200, allowedClaim.getResponse().getStatus());
+
+    MvcResult subsetSummaryAfter =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_subset/assignments")
+                    .header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, subsetSummaryAfter.getResponse().getStatus());
+    assertEquals(1, json(subsetSummaryAfter).path("assignedCount").asInt());
+    assertEquals(1, json(subsetSummaryAfter).path("claimedCount").asInt());
+    assertEquals(0, json(subsetSummaryAfter).path("submittedCount").asInt());
+    assertEquals(1, json(subsetSummaryAfter).path("unsubmittedCount").asInt());
+
+    // 2. 全班发布后新增班级成员：初始分母含未领取者(2)；发布后新增学生 u_student_a3 不可领取/查 me，且分母保持 2
+    String fullReleaseBody =
+        mapper.writeValueAsString(
+            Map.of(
+                "releaseId", "rel_full_snapshot",
+                "classId", "CLASS_A",
+                "title", "全班快照练习",
+                "gRev", "gRev-v1.2",
+                "maxAttempts", 1,
+                "questions",
+                    List.of(
+                        Map.of(
+                            "questionId", "q_1",
+                            "title", "全班案例",
+                            "docId", "doc_full_1",
+                            "dRev", "dRev-1",
+                            "prompt", "全班受众作答",
+                            "reasoningRange", Map.of("start16", 0, "end16", REASONING.length()),
+                            "reasoningText", REASONING))));
+
+    MvcResult fullCreate =
+        mvc.perform(
+                post("/api/v1/teaching/releases")
+                    .header("X-Actor-Id", "u_teacher_a")
+                    .header("Idempotency-Key", "k-rel-full")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(fullReleaseBody))
+            .andReturn();
+    assertEquals(200, fullCreate.getResponse().getStatus());
+    assertEquals(2, json(fullCreate).path("assignedCount").asInt());
+
+    // 发布后新增班级成员 u_student_a3（通过正式授予接口入班）
+    putActor("u_student_a3", "CLASS_A", "STUDENT");
+    MvcResult grantLateStudent =
+        mvc.perform(
+                post("/api/v1/teaching/grants")
+                    .header("X-Actor-Id", "u_teacher_a")
+                    .header("Idempotency-Key", "k-grant-a3")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(Map.of("groupId", "CLASS_A", "userId", "u_student_a3"))))
+            .andReturn();
+    assertEquals(200, grantLateStudent.getResponse().getStatus());
+
+    // 发布后新增成员不属于该次固定受众 → claim 与 me 均 403 SCOPE_DENIED，不写布置
+    MvcResult lateMemberClaim =
+        mvc.perform(
+                post("/api/v1/teaching/releases/rel_full_snapshot/assignments/claim")
+                    .header("X-Actor-Id", "u_student_a3")
+                    .header("Idempotency-Key", "k-claim-a3-denied"))
+            .andReturn();
+    assertEquals(403, lateMemberClaim.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(lateMemberClaim).path("error").path("code").asText());
+    assertTrue(practice.findAssignmentByReleaseAndStudent("rel_full_snapshot", "u_student_a3").isEmpty());
+
+    MvcResult lateMemberMe =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_full_snapshot/assignments/me")
+                    .header("X-Actor-Id", "u_student_a3"))
+            .andReturn();
+    assertEquals(403, lateMemberMe.getResponse().getStatus());
+    assertEquals("SCOPE_DENIED", json(lateMemberMe).path("error").path("code").asText());
+
+    // 教师汇总与 GET /releases/{id} 的分母仍严格为发布当时固定快照 2（不含 u_student_a3）
+    MvcResult fullSummary =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_full_snapshot/assignments")
+                    .header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, fullSummary.getResponse().getStatus());
+    assertEquals(2, json(fullSummary).path("assignedCount").asInt());
+    assertEquals(0, json(fullSummary).path("claimedCount").asInt());
+    assertEquals(2, json(fullSummary).path("unsubmittedCount").asInt());
+    assertEquals(2, json(fullSummary).path("assignments").size());
+    for (JsonNode row : json(fullSummary).path("assignments")) {
+      assertFalse("u_student_a3".equals(row.path("studentId").asText()));
+    }
+
+    MvcResult legacyFullRead =
+        mvc.perform(
+                get("/api/v1/teaching/releases/rel_full_snapshot").header("X-Actor-Id", "u_teacher_a"))
+            .andReturn();
+    assertEquals(200, legacyFullRead.getResponse().getStatus());
+    assertEquals(2, json(legacyFullRead).path("assignedCount").asInt());
+  }
 }

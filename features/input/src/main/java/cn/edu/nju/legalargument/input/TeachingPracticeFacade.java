@@ -130,6 +130,7 @@ public interface TeachingPracticeFacade {
       String annotationScope,
       String deadlineAt,
       String coordinateBasis,
+      boolean audienceSnapshotFixed,
       List<String> audienceStudentIds,
       List<PracticeQuestion> questions,
       String createdBy,
@@ -138,6 +139,16 @@ public interface TeachingPracticeFacade {
 
     public String etag() {
       return "\"" + revision + "\"";
+    }
+
+    /** 判断指定学生是否允许领取/查看本练习布置：有固定受众快照时仅快照内成员允许；历史无快照数据走兼容放行。 */
+    public boolean allowsStudent(String studentId) {
+      if (!audienceSnapshotFixed) {
+        return true;
+      }
+      return studentId != null
+          && audienceStudentIds != null
+          && audienceStudentIds.contains(studentId.trim());
     }
   }
 

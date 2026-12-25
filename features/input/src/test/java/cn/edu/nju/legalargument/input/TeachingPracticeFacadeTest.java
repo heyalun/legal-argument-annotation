@@ -297,7 +297,7 @@ class TeachingPracticeFacadeTest {
                 1,
                 "ELEMENTS_ONLY",
                 deadline.toString(),
-                List.of("u_student"),
+                List.of("u_student", "u_student_late"),
                 List.of(
                     new TeachingPracticeFacade.QuestionInput(
                         "q_1",
@@ -361,6 +361,59 @@ class TeachingPracticeFacadeTest {
     var lateClaim = facade.claimAssignment("rel_eo_1", "u_student_late", afterDeadline);
     assertEquals(409, lateClaim.httpStatus());
     assertEquals("STAGE_CLOSED", lateClaim.errorCode());
+
+    // 非受众学生领取 → 403 SCOPE_DENIED 且不写入布置
+    var outOfAudience = facade.claimAssignment("rel_eo_1", "u_student_outside", t0);
+    assertEquals(403, outOfAudience.httpStatus());
+    assertEquals("SCOPE_DENIED", outOfAudience.errorCode());
+    assertTrue(facade.findAssignmentByReleaseAndStudent("rel_eo_1", "u_student_outside").isEmpty());
+  }
+
+  @Test
+  @DisplayName("PR #127 复审：发布固定受众快照拒绝非受众同班学生领取（403 SCOPE_DENIED，零副作用）")
+  void enforcesFixedAudienceSnapshotOnClaim() {
+    InMemoryTeachingPracticeFacade facade = new InMemoryTeachingPracticeFacade();
+    Instant t0 = Instant.parse("2026-12-25T08:00:00Z");
+
+    var relRes =
+        facade.createRelease(
+            new TeachingPracticeFacade.CreateReleaseRequest(
+                "rel_subset_facade",
+                "CLASS_A",
+                "子集受众练习",
+                "tRev_sub",
+                "gRev-v1.2",
+                null,
+                "v1",
+                "SINGLE",
+                1,
+                "ELEMENTS_AND_RELATIONS",
+                null,
+                List.of("u_student_a1"),
+                List.of(
+                    new TeachingPracticeFacade.QuestionInput(
+                        "q_1",
+                        "第一题",
+                        "doc_sub",
+                        "dRev-1",
+                        "gRev-v1.2",
+                        "prompt",
+                        new TextInterval(0, REASONING.length()),
+                        REASONING)),
+                "u_teacher",
+                t0));
+    assertTrue(relRes.ok(), relRes.message());
+    assertTrue(relRes.data().audienceSnapshotFixed());
+    assertEquals(List.of("u_student_a1"), relRes.data().audienceStudentIds());
+
+    var denied = facade.claimAssignment("rel_subset_facade", "u_student_a2", t0);
+    assertEquals(403, denied.httpStatus());
+    assertEquals("SCOPE_DENIED", denied.errorCode());
+    assertTrue(facade.listAssignmentsByRelease("rel_subset_facade").isEmpty());
+
+    var allowed = facade.claimAssignment("rel_subset_facade", "u_student_a1", t0);
+    assertTrue(allowed.ok(), allowed.message());
+    assertEquals(1, facade.listAssignmentsByRelease("rel_subset_facade").size());
   }
 
   @Test

@@ -53,7 +53,7 @@
     {
       "method": "POST",
       "path": "/releases",
-      "roleScope": "仅目标班级任课教师（TEACHER ∩ class.teacherId，兼任不扩权）",
+      "roleScope": "仅目标班级任课教师（TEACHER ∩ class.teacherId，兼任不扩权）；发布时固化受众快照（显式 audienceStudentIds 须为本班有效学生子集，缺省快照发布当时全班有效学生）",
       "headers": ["X-Actor-Id", "Idempotency-Key"]
     },
     {
@@ -81,18 +81,18 @@
     {
       "method": "GET",
       "path": "/releases/{releaseId}/assignments",
-      "roleScope": "仅本班任课教师读取固定受众快照（含未领取者，提供 assignedCount/claimedCount/submittedCount/unsubmittedCount 分母）及已提交锁定快照（未提交草稿不暴露，UC28 / BR09；学生 403 SCOPE_DENIED）"
+      "roleScope": "仅本班任课教师读取发布时固定受众快照（audienceStudentIds/assignedCount/unsubmittedCount 与名单行严格来自固定快照，不因后续班级成员变化或快照外请求改写分母，含未领取者）及已提交锁定快照（未提交草稿不暴露，UC28 / BR09；学生 403 SCOPE_DENIED）"
     },
     {
       "method": "POST",
       "path": "/releases/{releaseId}/assignments/claim",
-      "roleScope": "仅本班有效学生领取本人练习布置（幂等返回同一 assignmentId）",
+      "roleScope": "仅本班有效学生且在本次发布固定受众快照内可领取本人练习布置（幂等返回同一 assignmentId；未入选同班学生或发布后新增班级成员 403 SCOPE_DENIED 零副作用）",
       "headers": ["X-Actor-Id", "Idempotency-Key"]
     },
     {
       "method": "GET",
       "path": "/releases/{releaseId}/assignments/me",
-      "roleScope": "仅本班有效学生读取本人布置与作答列表"
+      "roleScope": "仅本班有效学生且在本次发布固定受众快照内可读取本人布置与作答列表（不在受众内的本班有效学生 403 SCOPE_DENIED）"
     },
     {
       "method": "POST",
@@ -120,7 +120,7 @@
   ],
   "errorMapping": [
     {"condition": "未认证或未知主体", "httpStatus": 401, "errorCode": "UNAUTHENTICATED"},
-    {"condition": "学生读取未公开标准、非任课教师发布或学生读取全班汇总", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
+    {"condition": "学生读取未公开/未提交前标准、不在本次发布受众快照内的同班学生领取或查询本人布置、非任课教师发布或学生读取全班汇总", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
     {"condition": "异班、已撤权、同班他人作答或对象不存在", "httpStatus": 404, "errorCode": "NOT_VISIBLE"},
     {"condition": "作答已提交锁定后再改/重提、超最大作答次数或重复公开标准", "httpStatus": 409, "errorCode": "STAGE_CLOSED"},
     {"condition": "If-Match ETag 不一致", "httpStatus": 412, "errorCode": "REV_CONFLICT"},
