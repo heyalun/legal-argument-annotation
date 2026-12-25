@@ -352,6 +352,14 @@ public interface TeachingPracticeFacade {
       String expectedIfMatch,
       Instant submittedAt) {}
 
+  /** 教学练习运行态完整快照（用于教学库持久化与重启恢复，保留原 ID、修订号与序号）。 */
+  record PracticeState(
+      List<StandardSetRecord> standardSets,
+      List<PracticeReleaseRecord> releases,
+      List<AssignmentRecord> assignments,
+      List<AttemptRecord> attempts,
+      long sequence) {}
+
   // ==================== 门面操作 ====================
 
   InputPlatformFacade.FacadeResult<StandardSetRecord> createStandardSet(
@@ -390,6 +398,12 @@ public interface TeachingPracticeFacade {
   Optional<AttemptRecord> findAttempt(String attemptId);
 
   List<AttemptRecord> listAttemptsByAssignment(String assignmentId);
+
+  /** 导出完整运行态快照，供平台写入教学库并在重启时无损恢复。 */
+  PracticeState exportState();
+
+  /** 从教学库快照整体恢复运行态（启动时调用；保留原 ID、修订号与序号）。 */
+  void restoreState(PracticeState state);
 
   /** 清空内存态数据（仅用于测试隔离）。 */
   void reset();

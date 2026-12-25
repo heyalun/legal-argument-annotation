@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** FR-F13-10/11/15 aggregates authorized F12 reports without producing teacher evaluations. */
 public final class TeachingLearningSummary {
@@ -127,11 +128,35 @@ public final class TeachingLearningSummary {
         continue;
       }
       // Compare repeated attempts only within the same applicable dimensions and calculation cohort.
-      candidates.stream().filter(candidate -> candidate.report().overview().overallRate() != null
-              && comparableDimensions(candidate.report().overview()).equals(cohort.comparableDimensions()))
-          .max(policy == AttemptPolicy.MULTI_BEST ? BEST_REPORT : LATEST_SUBMISSION)
-          .map(AttemptReport::report)
-          .ifPresent(selected::add);
+      // A dimension with zero comparable units is N/A (e.g. both sides have no relations); the
+      // report is still effective via Q-05 weight renormalisation as long as some dimension is
+      // comparable and none exceeds the cohort's enabled dimensions.
+      var effective = candidates.stream()
+          .filter(candidate -> isEffectiveReport(cohort, candidate.report()))
+          .toList();
+      if (!effective.isEmpty()) {
+        if (policy == AttemptPolicy.MULTI_BEST) {
+          Comparator<Set<String>> dimensionsOrder =
+              Comparator.comparing((Set<String> dims) -> dims.equals(cohort.comparableDimensions()))
+                  .thenComparingInt(Set::size)
+                  .thenComparing(TeachingLearningSummary::dimensionKey);
+          Set<String> selectedDimensions = effective.stream()
+              .map(candidate -> comparableDimensions(candidate.report().overview()))
+              .max(dimensionsOrder)
+              .orElseThrow();
+          effective.stream()
+              .filter(candidate -> comparableDimensions(candidate.report().overview())
+                  .equals(selectedDimensions))
+              .max(BEST_REPORT)
+              .map(AttemptReport::report)
+              .ifPresent(selected::add);
+        } else {
+          effective.stream()
+              .max(LATEST_SUBMISSION)
+              .map(AttemptReport::report)
+              .ifPresent(selected::add);
+        }
+      }
     }
     var rates = selected.stream().map(report -> report.overview().overallRate())
         .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -175,6 +200,18 @@ public final class TeachingLearningSummary {
       }
     }
     return dimensions;
+  }
+
+  private static boolean isEffectiveReport(Cohort cohort, TeachingComparison.Report report) {
+    if (report.overview().overallRate() == null) {
+      return false;
+    }
+    Set<String> actual = comparableDimensions(report.overview());
+    return !actual.isEmpty() && cohort.comparableDimensions().containsAll(actual);
+  }
+
+  private static String dimensionKey(Set<String> dimensions) {
+    return String.join(",", new TreeSet<>(dimensions));
   }
 
   private static List<ElementDistribution> elementDistribution(List<TeachingComparison.Report> selected) {

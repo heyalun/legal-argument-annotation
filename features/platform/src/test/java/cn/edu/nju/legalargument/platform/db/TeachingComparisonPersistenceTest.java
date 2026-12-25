@@ -24,11 +24,25 @@ import cn.edu.nju.legalargument.input.TeachingPracticeFacade.SubmitAttemptReques
 import cn.edu.nju.legalargument.proposition.PropositionViolation;
 import cn.edu.nju.legalargument.proposition.TeachingComparison;
 import cn.edu.nju.legalargument.proposition.TeachingFeedback;
+import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.ClassGroup;
+import cn.edu.nju.legalargument.platform.kernel.ClassMember;
+import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.teaching.PlatformTeachingComparisonService;
 import cn.edu.nju.legalargument.platform.teaching.PlatformTeachingComparisonService.ReportHistory;
 import cn.edu.nju.legalargument.platform.teaching.PlatformTeachingComparisonService.ReportStatus;
+import cn.edu.nju.legalargument.platform.PlatformApplication;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -37,11 +51,17 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /** 教学比对报告/作业状态/差异讲解在真实 PostgreSQL 上跨服务实例恢复与幂等复用回归。 */
 class TeachingComparisonPersistenceTest {
@@ -198,6 +218,349 @@ class TeachingComparisonPersistenceTest {
     assertTrue(restored.reports().isEmpty());
   }
 
+  @Test
+  void successPersistsReportAndJobAtomicallyAndInterruptedRunningJobCanRetry() throws Exception {
+    InMemoryTeachingPracticeFacade practice = new InMemoryTeachingPracticeFacade();
+    StandardSetRecord set = createStandard(practice, "set_tx", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease(practice, "rel_tx", "set_tx", defaults);
+    StandardEntry entry = set.standards().getFirst();
+    AttemptRecord attempt = submit(practice, "rel_tx", "s1", List.of("IS", "SF", "SM"),
+        standardRelation("S"));
+
+    exec(
+        "CREATE OR REPLACE FUNCTION fail_success_job() RETURNS trigger AS $$ "
+            + "BEGIN IF NEW.status = 'SUCCEEDED' THEN "
+            + "RAISE EXCEPTION 'injected success failure'; END IF; RETURN NEW; END; "
+            + "$$ LANGUAGE plpgsql; "
+            + "CREATE TRIGGER fail_success_job_trg BEFORE INSERT OR UPDATE ON comparison_job "
+            + "FOR EACH ROW EXECUTE FUNCTION fail_success_job();");
+
+    PlatformTeachingComparisonService first =
+        new PlatformTeachingComparisonService(practice, CLOCK, repository());
+    assertThrows(IllegalStateException.class,
+        () -> first.generateReport(attempt, release, set, entry, defaults));
+    assertEquals("0", queryString("SELECT count(*) FROM comparison"));
+    assertEquals("1", queryString(
+        "SELECT count(*) FROM comparison_job WHERE status = 'RUNNING'"));
+
+    exec("DROP TRIGGER fail_success_job_trg ON comparison_job; "
+        + "DROP FUNCTION fail_success_job();");
+
+    PlatformTeachingComparisonService second =
+        new PlatformTeachingComparisonService(practice, CLOCK, repository());
+    ReportHistory restored = second.history(attempt, release, set, entry);
+    assertEquals(ReportStatus.FAILED, restored.currentStatus());
+    assertTrue(restored.reports().isEmpty());
+    assertEquals("1", queryString(
+        "SELECT count(*) FROM comparison_job WHERE status = 'FAILED'"));
+
+    TeachingComparison.Report retried =
+        second.generateReport(attempt, release, set, entry, defaults);
+    assertEquals("1", queryString("SELECT count(*) FROM comparison"));
+    assertEquals("1", queryString(
+        "SELECT count(*) FROM comparison_job WHERE status = 'SUCCEEDED'"));
+    assertEquals(ReportStatus.SUCCEEDED,
+        second.history(attempt, release, set, entry).currentStatus());
+    assertEquals(retried.overview().reportId(),
+        second.history(attempt, release, set, entry).reports().getFirst().report().overview().reportId());
+  }
+
+  @Test
+  void restoreReconcilesCommittedReportWithInterruptedJobState() throws Exception {
+    InMemoryTeachingPracticeFacade practice = new InMemoryTeachingPracticeFacade();
+    StandardSetRecord set = createStandard(practice, "set_rec", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease(practice, "rel_rec", "set_rec", defaults);
+    StandardEntry entry = set.standards().getFirst();
+    AttemptRecord attempt = submit(practice, "rel_rec", "s1", List.of("IS", "SF", "SM"),
+        standardRelation("S"));
+
+    PlatformTeachingComparisonService first =
+        new PlatformTeachingComparisonService(practice, CLOCK, repository());
+    TeachingComparison.Report report =
+        first.generateReport(attempt, release, set, entry, defaults);
+    exec("UPDATE comparison_job SET status = 'RUNNING', failure_reason = NULL");
+
+    PlatformTeachingComparisonService second =
+        new PlatformTeachingComparisonService(practice, CLOCK, repository());
+    ReportHistory restored = second.history(attempt, release, set, entry);
+    assertEquals(ReportStatus.SUCCEEDED, restored.currentStatus());
+    assertEquals(1, restored.reports().size());
+    assertEquals(report.overview().reportId(),
+        restored.reports().getFirst().report().overview().reportId());
+    assertEquals("SUCCEEDED", queryString("SELECT status FROM comparison_job"));
+  }
+
+  @Test
+  void practiceStateRestoresExactRecordsIdsRevisionsAndSequence() throws Exception {
+    InMemoryTeachingPracticeFacade original = new InMemoryTeachingPracticeFacade();
+    StandardSetRecord set = createStandard(original, "set_state", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease(original, "rel_state", "set_state", defaults);
+    AttemptRecord attempt = submit(original, "rel_state", "s1", List.of("IS", "SF", "SM"),
+        standardRelation("S"));
+    var claim = original.claimAssignment("rel_state", "s2", NOW);
+    assertTrue(claim.ok(), claim.message());
+
+    TeachingPracticeStatePersistence writer =
+        new TeachingPracticeStatePersistence(
+            original, new TeachingPracticeStateRepository(TeachingComparisonPersistenceTest::connect));
+    assertTrue(writer.active());
+    writer.persist();
+
+    InMemoryTeachingPracticeFacade restored = new InMemoryTeachingPracticeFacade();
+    TeachingPracticeStatePersistence reader =
+        new TeachingPracticeStatePersistence(
+            restored, new TeachingPracticeStateRepository(TeachingComparisonPersistenceTest::connect));
+    assertEquals(set, restored.findStandardSet("set_state").orElseThrow());
+    assertEquals(release, restored.findRelease("rel_state").orElseThrow());
+    assertEquals(attempt, restored.findAttempt(attempt.attemptId()).orElseThrow());
+    assertEquals(claim.data(), restored.findAssignment(claim.data().assignmentId()).orElseThrow());
+    assertEquals(original.exportState(), restored.exportState());
+    var next = restored.claimAssignment("rel_state", "s3", NOW);
+    assertTrue(next.ok(), next.message());
+    assertEquals("asgn_5", next.data().assignmentId());
+  }
+
+  @Test
+  void fullNewApplicationInstanceRestoresAuthorizedReportFromSameTeachingDatabase()
+      throws Exception {
+    String dbUrl = postgres.getJdbcUrl("postgres", "la_teaching");
+    HttpClient client = HttpClient.newHttpClient();
+    ObjectMapper json = JsonMapper.builder().findAndAddModules().build();
+    String attemptId;
+    String reportId;
+
+    try (ConfigurableApplicationContext first = startTeachingInstance(dbUrl)) {
+      String base = baseUrl(first);
+      PlatformStore store = first.getBean(PlatformStore.class);
+      store.putActor(new Actor("u_teacher_a", new LinkedHashSet<>(List.of("TEACHER")), null));
+      store.putActor(
+          new Actor("u_student_a1", new LinkedHashSet<>(List.of("STUDENT")), "CLASS_A"));
+      store.putClassGroup(new ClassGroup("CLASS_A", "法学一班", "u_teacher_a"));
+      store.putClassMember(new ClassMember("CLASS_A", "u_student_a1", true));
+
+      HttpResponse<String> std =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/standard-sets",
+              Map.of("X-Actor-Id", "u_teacher_a", "Idempotency-Key", "k-restart-std"),
+              json.writeValueAsString(standardBody("set_restart", true)));
+      assertEquals(200, std.statusCode(), std.body());
+
+      HttpResponse<String> rel =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/releases",
+              Map.of("X-Actor-Id", "u_teacher_a", "Idempotency-Key", "k-restart-rel"),
+              json.writeValueAsString(releaseBody("rel_restart", "set_restart")));
+      assertEquals(200, rel.statusCode(), rel.body());
+
+      HttpResponse<String> claim =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/releases/rel_restart/assignments/claim",
+              Map.of("X-Actor-Id", "u_student_a1", "Idempotency-Key", "k-restart-claim"),
+              null);
+      assertEquals(200, claim.statusCode(), claim.body());
+      String assignmentId = json.readTree(claim.body()).path("assignmentId").asText();
+
+      HttpResponse<String> open =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/assignments/" + assignmentId + "/attempts",
+              Map.of("X-Actor-Id", "u_student_a1", "Idempotency-Key", "k-restart-open"),
+              null);
+      assertEquals(200, open.statusCode(), open.body());
+      JsonNode opened = json.readTree(open.body());
+      attemptId = opened.path("attemptId").asText();
+      String draftEtag = opened.path("etag").asText();
+
+      HttpResponse<String> saved =
+          http(
+              client,
+              "PUT",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1",
+              Map.of(
+                  "X-Actor-Id", "u_student_a1",
+                  "If-Match", draftEtag,
+                  "Idempotency-Key", "k-restart-save"),
+              json.writeValueAsString(answerBody("SM")));
+      assertEquals(200, saved.statusCode(), saved.body());
+      String savedEtag = json.readTree(saved.body()).path("etag").asText();
+
+      HttpResponse<String> submitted =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/submit",
+              Map.of(
+                  "X-Actor-Id", "u_student_a1",
+                  "If-Match", savedEtag,
+                  "Idempotency-Key", "k-restart-submit"),
+              null);
+      assertEquals(200, submitted.statusCode(), submitted.body());
+
+      HttpResponse<String> reports =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_a1"),
+              null);
+      assertEquals(200, reports.statusCode(), reports.body());
+      JsonNode beforeRestart = json.readTree(reports.body());
+      assertEquals("SUCCEEDED", beforeRestart.path("status").asText());
+      assertEquals(1, beforeRestart.path("total").asInt());
+      reportId =
+          beforeRestart.path("reports").get(0).path("overview").path("reportId").asText();
+      assertTrue(!reportId.isBlank());
+    }
+
+    try (ConfigurableApplicationContext second = startTeachingInstance(dbUrl)) {
+      String base = baseUrl(second);
+      HttpResponse<String> reports =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_a1"),
+              null);
+      assertEquals(200, reports.statusCode(), reports.body());
+      JsonNode afterRestart = json.readTree(reports.body());
+      assertEquals("SUCCEEDED", afterRestart.path("status").asText());
+      assertEquals(1, afterRestart.path("total").asInt());
+      assertEquals(
+          reportId,
+          afterRestart.path("reports").get(0).path("overview").path("reportId").asText());
+
+      HttpResponse<String> attempt =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId,
+              Map.of("X-Actor-Id", "u_student_a1"),
+              null);
+      assertEquals(200, attempt.statusCode(), attempt.body());
+      assertEquals(attemptId, json.readTree(attempt.body()).path("attemptId").asText());
+    }
+  }
+
+  private static ConfigurableApplicationContext startTeachingInstance(String dbUrl) {
+    return new SpringApplicationBuilder(PlatformApplication.class)
+        .web(WebApplicationType.SERVLET)
+        .run(
+            "--server.port=0",
+            "--la.deployment.side=TEACHING",
+            "--TEACHING_DB_URL=" + dbUrl,
+            "--TEACHING_DB_USER=postgres",
+            "--TEACHING_DB_PASSWORD=postgres");
+  }
+
+  private static String baseUrl(ConfigurableApplicationContext context) {
+    int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
+    return "http://127.0.0.1:" + port;
+  }
+
+  private static HttpResponse<String> http(
+      HttpClient client,
+      String method,
+      String url,
+      Map<String, String> headers,
+      String body)
+      throws Exception {
+    HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url));
+    headers.forEach(request::header);
+    if (body == null) {
+      request.method(method, HttpRequest.BodyPublishers.noBody());
+    } else {
+      request.header("Content-Type", "application/json");
+      request.method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+    }
+    return client.send(request.build(), BodyHandlers.ofString(StandardCharsets.UTF_8));
+  }
+
+  private static Map<String, Object> standardBody(String setId, boolean publishImmediately) {
+    return Map.of(
+        "standardSetId", setId,
+        "classId", "CLASS_A",
+        "title", "劳务合同标准标注",
+        "gRev", "gRev-v1.2",
+        "publishImmediately", publishImmediately,
+        "standards",
+            List.of(
+                Map.of(
+                    "sRev", "sRev_01",
+                    "questionId", "q_1",
+                    "reasoningText", REASONING,
+                    "elements",
+                        List.of(
+                            Map.of("elementId", "p_1", "displayNo", 1, "start16", 0, "end16", 17, "typeCode", "IS"),
+                            Map.of("elementId", "p_2", "displayNo", 2, "start16", 17, "end16", 24, "typeCode", "SF"),
+                            Map.of("elementId", "p_3", "displayNo", 3, "start16", 24, "end16", 36, "typeCode", "SM")),
+                    "relations",
+                        List.of(
+                            Map.of(
+                                "relationId", "r_1",
+                                "kind", "S",
+                                "seq", 1,
+                                "operands",
+                                    List.of(
+                                        Map.of("role", "SOURCE", "kind", "PROPOSITION", "id", "p_2", "ordinal", 1),
+                                        Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_3", "ordinal", 2)))))));
+  }
+
+  private static Map<String, Object> releaseBody(String releaseId, String standardSetId) {
+    return Map.of(
+        "releaseId", releaseId,
+        "classId", "CLASS_A",
+        "title", "第一周劳务合同论证练习",
+        "gRev", "gRev-v1.2",
+        "standardSetId", standardSetId,
+        "maxAttempts", 1,
+        "questions",
+            List.of(
+                Map.of(
+                    "questionId", "q_1",
+                    "title", "案例一：劳务报酬",
+                    "docId", "doc_demo_01",
+                    "dRev", "dRev-demo-01",
+                    "prompt", "请标注争议焦点、事实、规范及支持关系",
+                    "reasoningRange", Map.of("start16", 100, "end16", 100 + REASONING.length()),
+                    "reasoningText", REASONING)));
+  }
+
+  private static Map<String, Object> answerBody(String thirdType) {
+    return Map.of(
+        "elements",
+            List.of(
+                Map.of("elementId", "p_1", "displayNo", 1, "start16", 0, "end16", 17, "typeCode", "IS"),
+                Map.of("elementId", "p_2", "displayNo", 2, "start16", 17, "end16", 24, "typeCode", "SF"),
+                Map.of("elementId", "p_3", "displayNo", 3, "start16", 24, "end16", 36, "typeCode", thirdType)),
+        "relations",
+            List.of(
+                Map.of(
+                    "relationId", "r_1",
+                    "kind", "S",
+                    "seq", 1,
+                    "operands",
+                        List.of(
+                            Map.of("role", "SOURCE", "kind", "PROPOSITION", "id", "p_2", "ordinal", 1),
+                            Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_3", "ordinal", 2)))));
+  }
+
+  private static void exec(String sql) throws SQLException {
+    try (Connection connection = connect();
+        Statement st = connection.createStatement()) {
+      st.execute(sql);
+    }
+  }
+
   private static StandardSetRecord createStandard(InMemoryTeachingPracticeFacade practice,
       String setId, boolean published) {
     var result = practice.createStandardSet(new CreateStandardSetRequest(
@@ -216,7 +579,7 @@ class TeachingComparisonPersistenceTest {
       String releaseId, String setId, ComparisonParameters parameters) {
     var result = practice.createRelease(new CreateReleaseRequest(
         releaseId, "CLASS_A", "练习", null, "gRev-v1.2", setId, "v1", "SINGLE", 1,
-        "ELEMENTS_AND_RELATIONS", null, List.of("s1"),
+        "ELEMENTS_AND_RELATIONS", null, List.of("s1", "s2", "s3"),
         List.of(new QuestionInput("q_1", "题目一", "doc_1", "dRev_1", "gRev-v1.2", "提示",
             new TextInterval(100, 100 + REASONING.length()), REASONING)),
         "u_teacher", NOW, parameters));

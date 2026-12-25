@@ -41,7 +41,11 @@ public final class MigrationCatalog {
           new Definition(
               4,
               "teaching_comparison_versions",
-              "db/migration/teaching/V4__teaching_comparison_versions.sql"));
+              "db/migration/teaching/V4__teaching_comparison_versions.sql"),
+          new Definition(
+              5,
+              "teaching_practice_state",
+              "db/migration/teaching/V5__teaching_practice_state.sql"));
 
   private MigrationCatalog() {}
 

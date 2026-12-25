@@ -178,7 +178,7 @@ class PlatformPostgresMigrationTest {
       assertFalse(rerun.changed());
 
       MigrationRunner.Result teachingResult = MigrationRunner.migrate("TEACHING", teaching);
-      assertEquals(List.of(1, 2, 3, 4), teachingResult.appliedNow());
+      assertEquals(List.of(1, 2, 3, 4, 5), teachingResult.appliedNow());
 
       assertTrue(tableExists(formal, "work_item"));
       assertTrue(tableExists(formal, "frozen_version"));

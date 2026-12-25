@@ -669,6 +669,53 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
   }
 
   @Override
+  public synchronized PracticeState exportState() {
+    return new PracticeState(
+        standardSets.values().stream()
+            .sorted(Comparator.comparing(StandardSetRecord::standardSetId))
+            .toList(),
+        releases.values().stream()
+            .sorted(Comparator.comparing(PracticeReleaseRecord::releaseId))
+            .toList(),
+        assignments.values().stream()
+            .sorted(Comparator.comparing(AssignmentRecord::assignmentId))
+            .toList(),
+        attempts.values().stream()
+            .sorted(Comparator.comparing(AttemptRecord::attemptId))
+            .toList(),
+        seq.get());
+  }
+
+  @Override
+  public synchronized void restoreState(PracticeState state) {
+    Objects.requireNonNull(state, "state");
+    Objects.requireNonNull(state.standardSets(), "state.standardSets");
+    Objects.requireNonNull(state.releases(), "state.releases");
+    Objects.requireNonNull(state.assignments(), "state.assignments");
+    Objects.requireNonNull(state.attempts(), "state.attempts");
+    standardSets.clear();
+    releases.clear();
+    assignments.clear();
+    assignmentByReleaseStudent.clear();
+    attempts.clear();
+    for (StandardSetRecord record : state.standardSets()) {
+      standardSets.put(record.standardSetId(), record);
+    }
+    for (PracticeReleaseRecord record : state.releases()) {
+      releases.put(record.releaseId(), record);
+    }
+    for (AssignmentRecord record : state.assignments()) {
+      assignments.put(record.assignmentId(), record);
+      assignmentByReleaseStudent.put(
+          record.releaseId() + "|" + record.studentId(), record.assignmentId());
+    }
+    for (AttemptRecord record : state.attempts()) {
+      attempts.put(record.attemptId(), record);
+    }
+    seq.set(Math.max(0, state.sequence()));
+  }
+
+  @Override
   public synchronized void reset() {
     standardSets.clear();
     releases.clear();

@@ -336,17 +336,19 @@ class PlatformTeachingComparisonServiceTest {
     assertEquals(1, summary.relationDifferences().getFirst().count());
     assertTrue(summary.elementDifferences().isEmpty());
 
-    // 双方均无关系时关系维度不可比，不得与合法单侧多标混同
+    // 双方合法零关系：关系维度 N/A，但要素分数有效，按 FR-F13-15 保留 100.00%
     PracticeReleaseRecord emptyRelease = createRelease("rel_emptyrel", "set_norel", "SINGLE", 1,
         null, List.of("s1"), defaults);
     AttemptRecord emptyAttempt = submit("rel_emptyrel", "s1", List.of("IS", "SF", "SM"),
         List.of("IS", "SF", "SM"), List.of());
-    service.generateReport(emptyAttempt, emptyRelease, set, entry, defaults);
+    TeachingComparison.Report emptyReport =
+        service.generateReport(emptyAttempt, emptyRelease, set, entry, defaults);
+    assertEquals(0, emptyReport.overview().overallRate().compareTo(BigDecimal.ONE));
     TeachingLearningSummary.Summary emptySummary = service.learningSummary(emptyRelease, entry);
     assertEquals(1, emptySummary.reported());
-    assertEquals(0, emptySummary.comparable());
-    assertEquals(1, emptySummary.reportedWithoutComparableResult());
-    assertNull(emptySummary.averageConsistency());
+    assertEquals(1, emptySummary.comparable());
+    assertEquals(0, emptySummary.reportedWithoutComparableResult());
+    assertEquals(0, emptySummary.averageConsistency().compareTo(BigDecimal.ONE));
     assertTrue(emptySummary.relationDifferences().isEmpty());
   }
 

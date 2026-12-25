@@ -245,8 +245,9 @@ public class PlatformTeachingComparisonService {
       throw ex;
     }
     StoredReport succeeded = new StoredReport(report, identity, ReportStatus.SUCCEEDED, null, fingerprint);
-    reports.put(identity, succeeded);
+    // 先提交正文与成功状态，再暴露给查询，避免数据库回滚后内存仍显示成功。
     persistReport(succeeded);
+    reports.put(identity, succeeded);
     return report;
   }
 
@@ -515,14 +516,30 @@ public class PlatformTeachingComparisonService {
             row.standardSetId(), row.sRev(), row.algorithm(), row.algorithmVersion(),
             row.paramsDigest());
         ReportStatus status = ReportStatus.valueOf(row.status());
+        String failureReason = row.failureReason();
         TeachingComparison.Report report = null;
-        if (status == ReportStatus.SUCCEEDED) {
-          if (row.payload() == null || row.payload().isBlank()) {
-            throw new IllegalStateException("教学比对报告缺少已持久化正文：" + row.reportId());
-          }
+        boolean hasPayload = row.payload() != null && !row.payload().isBlank();
+        if (hasPayload) {
           report = decodeReport(row.payload());
+          if (status != ReportStatus.SUCCEEDED) {
+            // 兼容中断的旧写入：报告正文已提交但作业状态未推进，恢复时对账补为成功。
+            status = ReportStatus.SUCCEEDED;
+            failureReason = null;
+            repository.saveJob(row.attemptId(), row.questionId(), row.standardSetId(), row.sRev(),
+                row.algorithm(), row.algorithmVersion(), row.paramsDigest(), row.reportId(),
+                status.name(), null, row.fingerprint());
+          }
+        } else if (status == ReportStatus.SUCCEEDED) {
+          throw new IllegalStateException("教学比对报告缺少已持久化正文：" + row.reportId());
+        } else if (status == ReportStatus.RUNNING) {
+          // 同步计算被重启中断且正文未提交：补偿为失败，避免查询永久停在 RUNNING。
+          status = ReportStatus.FAILED;
+          failureReason = "比对作业在服务重启前中断，可重新生成";
+          repository.saveJob(row.attemptId(), row.questionId(), row.standardSetId(), row.sRev(),
+              row.algorithm(), row.algorithmVersion(), row.paramsDigest(), row.reportId(),
+              status.name(), failureReason, row.fingerprint());
         }
-        reports.put(identity, new StoredReport(report, identity, status, row.failureReason(),
+        reports.put(identity, new StoredReport(report, identity, status, failureReason,
             row.fingerprint()));
       }
       for (FeedbackRow row : repository.loadFeedback()) {
@@ -543,14 +560,16 @@ public class PlatformTeachingComparisonService {
     String reportId = reportId(identity);
     try {
       if (stored.status() == ReportStatus.SUCCEEDED && stored.report() != null) {
-        repository.saveReport(reportId, identity.attemptId(), identity.standardSetId(),
+        repository.saveSucceeded(reportId, identity.attemptId(), identity.standardSetId(),
             identity.questionId(), identity.sRev(), identity.algorithm(), identity.algorithmVersion(),
-            identity.paramsDigest(), encodeParams(stored.report()), encodeReport(stored.report()));
+            identity.paramsDigest(), encodeParams(stored.report()), encodeReport(stored.report()),
+            stored.fingerprint());
+      } else {
+        repository.saveJob(identity.attemptId(), identity.questionId(), identity.standardSetId(),
+            identity.sRev(), identity.algorithm(), identity.algorithmVersion(),
+            identity.paramsDigest(), reportId, stored.status().name(), stored.failureReason(),
+            stored.fingerprint());
       }
-      repository.saveJob(identity.attemptId(), identity.questionId(), identity.standardSetId(),
-          identity.sRev(), identity.algorithm(), identity.algorithmVersion(),
-          identity.paramsDigest(), reportId, stored.status().name(), stored.failureReason(),
-          stored.fingerprint());
     } catch (SQLException e) {
       throw new IllegalStateException("教学比对报告持久化失败：" + e.getMessage(), e);
     }

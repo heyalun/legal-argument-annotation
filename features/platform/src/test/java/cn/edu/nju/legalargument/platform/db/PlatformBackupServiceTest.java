@@ -149,7 +149,7 @@ class PlatformBackupServiceTest {
 
     Map<String, Object> envelope = teaching.createBackup("u_admin");
     assertEquals("TEACHING", envelope.get("side"));
-    assertEquals(4, ((List<?>) envelope.get("migrations")).size());
+    assertEquals(5, ((List<?>) envelope.get("migrations")).size());
     assertEquals(1, teaching.validateBackup(mapper.valueToTree(envelope)).works().size());
 
     // 跨侧备份拒绝
@@ -161,7 +161,7 @@ class PlatformBackupServiceTest {
 
     // 旧迁移前缀（缺少最新迁移）可被当前部署接受（模拟部署升级后恢复旧备份）
     ObjectNode oldPrefix = mapper.valueToTree(envelope);
-    ((ArrayNode) oldPrefix.get("migrations")).remove(3);
+    ((ArrayNode) oldPrefix.get("migrations")).remove(4);
     assertEquals(1, teaching.validateBackup(oldPrefix).works().size());
 
     // 迁移清单超前/多出条目被拒绝

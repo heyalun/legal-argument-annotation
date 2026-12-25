@@ -2,6 +2,7 @@ package cn.edu.nju.legalargument.proposition;
 
 import cn.edu.nju.legalargument.core.TextInterval;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -156,6 +157,63 @@ class TeachingLearningSummaryTest {
     assertEquals(new BigDecimal("0.5000"), result.averageConsistency());
     assertEquals(List.of(new TeachingLearningSummary.ElementDistribution(
         TeachingComparison.ElementDifference.TYPE_DIFF, "SF", "GM-L", 1)), result.elementDifferences());
+  }
+
+  @Test
+  void keepsEffectiveElementScoreWhenRelationDimensionIsNotApplicable() {
+    var cohort = cohort(Set.of("element", "relation"));
+    var elementOnly = report("no-relations", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var result = summary.summarize(cohort, SINGLE, List.of(assignment("alice", elementOnly)));
+    assertEquals(1, result.reported());
+    assertEquals(1, result.comparable());
+    assertEquals(0, result.reportedWithoutComparableResult());
+    assertEquals(new BigDecimal("1.0000"), result.averageConsistency());
+    assertTrue(result.relationDifferences().isEmpty());
+  }
+
+  @Test
+  void bestComparesOnlyWithinTheSameApplicableDimensionGroup() {
+    var cohort = cohort(Set.of("element", "relation"));
+    var elementOnlyHigh = report("element-only", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var fullDimensionsLow = report("full-dims", "s1", WEIGHTS, List.of("SM", "SF"), true);
+    var alice = assignment("alice", elementOnlyHigh, fullDimensionsLow);
+    var result = summary.summarize(cohort, MULTI_BEST, List.of(alice));
+    assertEquals(1, result.reported());
+    assertEquals(1, result.comparable());
+    assertEquals(0, result.averageConsistency().compareTo(fullDimensionsLow.overview().overallRate()));
+    assertEquals(List.of(new TeachingLearningSummary.ElementDistribution(
+        TeachingComparison.ElementDifference.TYPE_DIFF, "SF", "SM", 1)), result.elementDifferences());
+  }
+
+  @Test
+  void latestKeepsLatestEffectiveReportAcrossApplicableDimensionGroups() {
+    var cohort = cohort(Set.of("element", "relation"));
+    var earlierFull = report("earlier-full", "s1", WEIGHTS, List.of("SM", "SF"), true);
+    var laterElementOnly = report("later-element", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var alice = new TeachingLearningSummary.Assignment("alice", List.of(
+        attempt("later-element", 2, laterElementOnly),
+        attempt("earlier-full", 1, earlierFull)));
+    var result = summary.summarize(cohort, MULTI_LATEST, List.of(alice));
+    assertEquals(1, result.reported());
+    assertEquals(1, result.comparable());
+    assertEquals(0, result.averageConsistency().compareTo(BigDecimal.ONE));
+    assertTrue(result.elementDifferences().isEmpty());
+  }
+
+  @Test
+  void mixedApplicableDimensionsAverageEachEffectiveReportOverComparableDenominator() {
+    var cohort = cohort(Set.of("element", "relation"));
+    var fullLow = report("full", "s1", WEIGHTS, List.of("SM", "SF"), true);
+    var elementOnly = report("element-only", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var result = summary.summarize(cohort, SINGLE, List.of(
+        assignment("alice", fullLow), assignment("bob", elementOnly)));
+    assertEquals(2, result.reported());
+    assertEquals(2, result.comparable());
+    var expected = fullLow.overview().overallRate().add(elementOnly.overview().overallRate())
+        .divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
+    assertEquals(0, result.averageConsistency().compareTo(expected));
+    assertEquals(List.of(new TeachingLearningSummary.ElementDistribution(
+        TeachingComparison.ElementDifference.TYPE_DIFF, "SF", "SM", 1)), result.elementDifferences());
   }
 
   private static TeachingComparison.Report withGeneratedAt(TeachingComparison.Report report, String generatedAt) {
