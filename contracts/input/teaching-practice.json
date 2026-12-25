@@ -1,0 +1,136 @@
+{
+  "contract": "input",
+  "subContract": "teaching-practice",
+  "contractVersion": "v1.4-append-f10-f11",
+  "owner": "乙（徐凡）",
+  "status": "append-only-after-contract-v2",
+  "updatedAt": "2026-12-25",
+  "scope": "教学侧 F10（练习发布与标准标注）与 F11（学生领取、独立作答与提交锁定）只追加契约（issue #123 / #62）。不修改既有已冻结字段、枚举或错误码语义。",
+  "sources": [
+    "Issue #123 [F10/F11] 教学发布练习与标准标注、学生领取作答",
+    "Issue #62 F9 学习中心与 standardSetId/sRev/REASONING_LOCAL 坐标确认",
+    "contracts/input/label-dictionary.json v1.4",
+    "contracts/platform/isolation.json ISO-01~08",
+    "V1__teaching_core.sql"
+  ],
+  "storageIdentityMapping": {
+    "standardSetId": "standard_set.set_rev",
+    "sRev": "standard.s_rev",
+    "releaseId": "release_batch.l_id",
+    "assignmentId": "assignment.d_id",
+    "attemptId": "attempt.a_id",
+    "questionId": "question.q_id",
+    "coordinateBasis": "REASONING_LOCAL",
+    "annotationScopes": ["ELEMENTS_ONLY", "ELEMENTS_AND_RELATIONS"],
+    "attemptPolicies": ["SINGLE", "MULTI_BEST", "MULTI_LATEST"]
+  },
+  "apiPrefix": "/api/v1/teaching",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/classes",
+      "roleScope": "当前认证主体可见班级（TEACHER 仅任课班级；STUDENT 仅有效所在班级）",
+      "idempotent": false
+    },
+    {
+      "method": "GET",
+      "path": "/releases",
+      "roleScope": "按 teachingReleaseVisibleTo 裁剪的当前主体可见练习列表",
+      "idempotent": false
+    },
+    {
+      "method": "GET",
+      "path": "/releases/{releaseId}",
+      "roleScope": "既有路由只追加可选字段 standardSetId / sRevs / standardPublic / coordinateBasis",
+      "idempotent": false
+    },
+    {
+      "method": "GET",
+      "path": "/releases/{releaseId}/detail",
+      "roleScope": "完整练习详情（含题目与 REASONING_LOCAL 裁判理由文本）",
+      "idempotent": false
+    },
+    {
+      "method": "POST",
+      "path": "/releases",
+      "roleScope": "仅目标班级任课教师（TEACHER ∩ class.teacherId，兼任不扩权）",
+      "headers": ["X-Actor-Id", "Idempotency-Key"]
+    },
+    {
+      "method": "GET",
+      "path": "/standard-sets",
+      "roleScope": "教师看本班全部；学生仅看本班已公开（published=true）标准集"
+    },
+    {
+      "method": "POST",
+      "path": "/standard-sets",
+      "roleScope": "仅目标班级任课教师创建标准集与标准标注（15 码闭集 + UTF-16/SHA-256 校验）",
+      "headers": ["X-Actor-Id", "Idempotency-Key"]
+    },
+    {
+      "method": "GET",
+      "path": "/standard-sets/{standardSetId}",
+      "roleScope": "本班教师可读全部；本班有效学生仅 published=true 可读（未公开 403 SCOPE_DENIED；异班/撤权 404 NOT_VISIBLE）"
+    },
+    {
+      "method": "POST",
+      "path": "/standard-sets/{standardSetId}/publish",
+      "roleScope": "仅目标班级任课教师公开标准标注",
+      "headers": ["X-Actor-Id", "If-Match", "Idempotency-Key"]
+    },
+    {
+      "method": "GET",
+      "path": "/releases/{releaseId}/assignments",
+      "roleScope": "仅本班任课教师读取全班领取与提交汇总（学生 403 SCOPE_DENIED）"
+    },
+    {
+      "method": "POST",
+      "path": "/releases/{releaseId}/assignments/claim",
+      "roleScope": "仅本班有效学生领取本人练习布置（幂等返回同一 assignmentId）",
+      "headers": ["X-Actor-Id", "Idempotency-Key"]
+    },
+    {
+      "method": "GET",
+      "path": "/releases/{releaseId}/assignments/me",
+      "roleScope": "仅本班有效学生读取本人布置与作答列表"
+    },
+    {
+      "method": "POST",
+      "path": "/assignments/{assignmentId}/attempts",
+      "roleScope": "仅布置归属本人且仍为本班有效学生开通唯一草稿作答（同班他人 404 NOT_VISIBLE）",
+      "headers": ["X-Actor-Id", "Idempotency-Key"]
+    },
+    {
+      "method": "PUT",
+      "path": "/attempts/{attemptId}/answers/{questionId}",
+      "roleScope": "仅本人未锁定草稿保存要素与关系作答（提交锁定后 409 STAGE_CLOSED 零副作用）",
+      "headers": ["X-Actor-Id", "If-Match", "Idempotency-Key"]
+    },
+    {
+      "method": "POST",
+      "path": "/attempts/{attemptId}/submit",
+      "roleScope": "仅本人未锁定草稿提交并永久锁定（锁定后再写/重提 409 STAGE_CLOSED）",
+      "headers": ["X-Actor-Id", "If-Match", "Idempotency-Key"]
+    },
+    {
+      "method": "GET",
+      "path": "/attempts/{attemptId}",
+      "roleScope": "仅作答本人（仍为有效成员）或本班任课教师可读；同班其他学生与异班统一 404 NOT_VISIBLE"
+    }
+  ],
+  "errorMapping": [
+    {"condition": "未认证或未知主体", "httpStatus": 401, "errorCode": "UNAUTHENTICATED"},
+    {"condition": "学生读取未公开标准、非任课教师发布或学生读取全班汇总", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
+    {"condition": "异班、已撤权、同班他人作答或对象不存在", "httpStatus": 404, "errorCode": "NOT_VISIBLE"},
+    {"condition": "作答已提交锁定后再改/重提、超最大作答次数或重复公开标准", "httpStatus": 409, "errorCode": "STAGE_CLOSED"},
+    {"condition": "If-Match ETag 不一致", "httpStatus": 412, "errorCode": "REV_CONFLICT"},
+    {"condition": "缺少 If-Match 请求头", "httpStatus": 428, "errorCode": "PRECONDITION_REQUIRED"},
+    {"condition": "含 GM-C / Non 等非法编码、非命题作关系端点或越界区间", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"condition": "quoteHash 不一致或题目未作答即提交", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"}
+  ],
+  "isolation": {
+    "formalDbCredentialsForbidden": true,
+    "reusesLabelDictionary": "contracts/input/label-dictionary.json",
+    "concurrentRoleNonEscalation": true
+  }
+}

@@ -1,7 +1,9 @@
 package cn.edu.nju.legalargument.platform.config;
 
 import cn.edu.nju.legalargument.input.InMemoryInputPlatformFacade;
+import cn.edu.nju.legalargument.input.InMemoryTeachingPracticeFacade;
 import cn.edu.nju.legalargument.input.InputPlatformFacade;
+import cn.edu.nju.legalargument.input.TeachingPracticeFacade;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,5 +19,11 @@ public class InputFacadeConfiguration {
   @ConditionalOnMissingBean(InputPlatformFacade.class)
   public InputPlatformFacade inputPlatformFacade() {
     return new InMemoryInputPlatformFacade();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(TeachingPracticeFacade.class)
+  public TeachingPracticeFacade teachingPracticeFacade() {
+    return new InMemoryTeachingPracticeFacade();
   }
 }

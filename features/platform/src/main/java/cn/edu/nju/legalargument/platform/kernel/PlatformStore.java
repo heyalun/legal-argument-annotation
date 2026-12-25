@@ -141,12 +141,20 @@ public class PlatformStore {
     return id == null ? null : releases.get(id);
   }
 
+  public List<Release> listReleases() {
+    return releases.values().stream().sorted(Comparator.comparing(Release::id)).toList();
+  }
+
   public void putClassGroup(ClassGroup group) {
     classGroups.put(group.groupId(), group);
   }
 
   public ClassGroup classGroup(String groupId) {
     return groupId == null ? null : classGroups.get(groupId);
+  }
+
+  public List<ClassGroup> listClassGroups() {
+    return classGroups.values().stream().sorted(Comparator.comparing(ClassGroup::groupId)).toList();
   }
 
   public void putClassMember(ClassMember member) {
