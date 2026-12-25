@@ -92,12 +92,80 @@ class TeachingLearningSummaryTest {
     assertThrows(PropositionViolation.class, () -> summary.summarize(cohort, SINGLE, List.of(newer)));
 
     var pending = new TeachingLearningSummary.Assignment("alice", List.of(
-        attempt("previous", 1, high), attempt("newest", 3)));
+        attempt("previous", 1, high), new TeachingLearningSummary.Attempt("newest", 3, List.of(), true)));
     var result = summary.summarize(cohort, MULTI_LATEST, List.of(pending));
     assertEquals(1, result.submitted());
     assertEquals(0, result.reported());
+    assertEquals(1, result.pendingComparison());
     assertEquals(1, result.submittedWithoutReport());
     assertNull(result.averageConsistency());
+  }
+
+  @Test
+  void bestWaitsForPendingCandidatesWithoutChangingSubmissionCounts() {
+    var cohort = cohort(Set.of("element"));
+    var high = report("previous", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var low = report("other", "s1", WEIGHTS, List.of("SM", "SF"), false);
+    var inProgress = new TeachingLearningSummary.Attempt("newest", 2, List.of(), true);
+    var alice = new TeachingLearningSummary.Assignment("alice", List.of(inProgress, attempt("previous", 1, high)));
+    var bob = assignment("bob", low);
+    var result = summary.summarize(cohort, MULTI_BEST, List.of(alice, bob, assignment("not-claimed")));
+
+    assertEquals(3, result.assigned());
+    assertEquals(2, result.submitted());
+    assertEquals(2, result.reported());
+    assertEquals(1, result.comparable());
+    assertEquals(1, result.pendingComparison());
+    assertEquals(0, result.submittedWithoutReport());
+    assertEquals(1, result.reportedWithoutComparableResult());
+    assertEquals(new BigDecimal("0.6667"), result.submissionRate());
+    assertEquals(new BigDecimal("0.5000"), result.averageConsistency());
+    assertEquals(List.of(new TeachingLearningSummary.ElementDistribution(
+        TeachingComparison.ElementDifference.TYPE_DIFF, "SF", "SM", 1)), result.elementDifferences());
+  }
+
+  @Test
+  void failedReportsDoNotBlockBestAndRemainMissingWhenThereIsNoOtherReport() {
+    var cohort = cohort(Set.of("element"));
+    var high = report("previous", "s1", WEIGHTS, List.of("SF", "SF"), false);
+    var failed = new TeachingLearningSummary.Attempt("failed", 2, List.of(), false);
+    var alice = new TeachingLearningSummary.Assignment("alice", List.of(attempt("previous", 1, high), failed));
+    var bob = new TeachingLearningSummary.Assignment("bob", List.of(attempt("bob-failed", 1)));
+    var best = summary.summarize(cohort, MULTI_BEST, List.of(alice, bob));
+    assertEquals(2, best.submitted());
+    assertEquals(1, best.submittedWithoutReport());
+    assertEquals(0, best.pendingComparison());
+    assertEquals(1, best.comparable());
+    assertEquals(new BigDecimal("1.0000"), best.averageConsistency());
+
+    var latest = summary.summarize(cohort, MULTI_LATEST, List.of(alice));
+    assertEquals(1, latest.submittedWithoutReport());
+    assertEquals(0, latest.pendingComparison());
+    assertNull(latest.averageConsistency());
+  }
+
+  @Test
+  void bestBreaksScoreTiesBySubmissionOrdinalEvenWhenReportsFinishOutOfOrder() {
+    var cohort = cohort(Set.of("element"));
+    var late = report("a-late", "s1", WEIGHTS, List.of("GM-L", "SF"), false);
+    var early = report("z-early", "s1", WEIGHTS, List.of("SM", "SF"), false);
+    early = withGeneratedAt(early, "2026-12-25T00:00:01Z");
+    var alice = new TeachingLearningSummary.Assignment("alice", List.of(
+        attempt("a-late", 2, late), attempt("z-early", 1, early)));
+    var result = summary.summarize(cohort, MULTI_BEST, List.of(alice));
+    assertEquals(new BigDecimal("0.5000"), result.averageConsistency());
+    assertEquals(List.of(new TeachingLearningSummary.ElementDistribution(
+        TeachingComparison.ElementDifference.TYPE_DIFF, "SF", "GM-L", 1)), result.elementDifferences());
+  }
+
+  private static TeachingComparison.Report withGeneratedAt(TeachingComparison.Report report, String generatedAt) {
+    var overview = report.overview();
+    var regenerated = new ConsistencyReportAssembler.Report(overview.reportId(), overview.standardSetId(),
+        overview.sRev(), overview.answerId(), overview.attemptId(), overview.algorithmVersion(), overview.weights(),
+        overview.dimensions(), overview.overallRate(), overview.notComparable(), generatedAt,
+        overview.alignmentScoreThreshold(), overview.boundaryToleranceChars(), overview.countingGranularity());
+    return new TeachingComparison.Report(regenerated, report.questionId(), report.docId(), report.dRev(),
+        report.gRev(), report.reasoningRange(), report.elements(), report.relationDifferences(), report.excludedRelations());
   }
 
   private static TeachingLearningSummary.Cohort cohort(Set<String> dimensions) {

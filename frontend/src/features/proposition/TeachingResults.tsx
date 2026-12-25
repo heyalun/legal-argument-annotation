@@ -54,6 +54,7 @@ export type TeachingClassSummary = {
   comparable: number
   submittedWithoutReport: number
   reportedWithoutComparableResult: number
+  pendingComparison?: number
   submissionRate: number | null
   averageConsistency: number | null
   smallSample: boolean
@@ -216,7 +217,8 @@ export function TeachingLearningPanel({ summary }: { summary: TeachingClassSumma
         <dt>布置人数</dt><dd>{summary.assigned}</dd>
         <dt>提交人数及提交率</dt><dd>{summary.submitted} · {percent(summary.submissionRate)}</dd>
         <dt>已取得报告 / 纳入当前一致率</dt><dd>{summary.reported} / {summary.comparable}</dd>
-        <dt>已提交待出报告 / 有报告但未纳入</dt><dd>{summary.submittedWithoutReport} / {summary.reportedWithoutComparableResult}</dd>
+        <dt>已提交但无报告 / 有报告但未纳入</dt><dd>{summary.submittedWithoutReport} / {summary.reportedWithoutComparableResult}</dd>
+        {summary.pendingComparison != null && <><dt>待比对人数</dt><dd>{summary.pendingComparison}</dd></>}
         <dt>平均一致率</dt><dd>{percent(summary.averageConsistency)}</dd>
       </dl>
       {summary.smallSample && <p className="notice notice-warn">样本过小，统计结论仅供参考。</p>}
