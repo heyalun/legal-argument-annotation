@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.28",
+  "contractVersion": "v1.29",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
@@ -13,7 +13,9 @@
     "UC V1.1 §2.1",
     "UC V1.1 BR03",
     "UC V1.1 BR13",
-    "SRS v4.0 GR-8"
+    "SRS v4.0 GR-8",
+    "SRS v4.0 FR-F14-09",
+    "设计 V5.0 §8.4.1"
   ],
   "idConventions": {
     "stableIds": {
@@ -214,6 +216,17 @@
         "设计 §7.5.3",
         "FR-F5-12",
         "FR-F7-13"
+      ]
+    },
+    {
+      "name": "Account",
+      "key": "userId",
+      "ownerDomain": "platform",
+      "fieldsSummary": "v1.29（FR-F14-09、设计 §8.4.1）：管理员创建与维护的账号目录记录，由主体目录（PlatformStore.actors）承载；userId 为稳定主键（^[A-Za-z0-9._-]{1,128}$）；roles 为七类角色代码子集（可空、可兼任，去重字典序），classId 可选（学生班级），systemPermissions 为 roles.json 系统权限代码子集（AUDIT_READ|BACKUP_RESTORE|ACCOUNT_MANAGE，可空，去重字典序），active 启用状态（默认 true），passwordHash 为 PBKDF2-HMAC-SHA256 加盐哈希（随机 16 字节盐、120000 次迭代、256 位输出，编码 pbkdf2_sha256$<iterations>$<base64salt>$<base64hash>），passwordUpdatedAt 为最近密码创建/重置时间，createdAt/createdBy/updatedAt/updatedBy 为审计时间与操作人，revision 单调递增（ETag 为带双引号的修订号）。账号视图仅返回 userId/roles/classId/systemPermissions/active/createdAt/createdBy/updatedAt/updatedBy/passwordUpdatedAt/revision/etag，不含明文口令或 passwordHash；本期不提供自助注册，账号仅经 ACCOUNT_MANAGE 路由创建与维护。",
+      "sources": [
+        "FR-F14-09",
+        "设计 V5.0 §8.4.1",
+        "R-ROLE-05"
       ]
     }
   ],
@@ -435,6 +448,18 @@
         "FR-F16-01",
         "FR-F16-03",
         "FR-F15-11"
+      ]
+    },
+    {
+      "id": "INV-28",
+      "ownerDomain": "platform",
+      "text": "（v1.29，FR-F14-09、设计 §8.4.1）账号生命周期与口令存储：账号由管理员创建与维护，本期不提供自助注册；账号以 userId 为稳定主键，roles 为七类角色代码子集（可空、可兼任）、systemPermissions 为 roles.json 系统权限代码子集（可空）、classId 可选、active 默认 true；密码须为 8–128 个 Unicode 码点且不得为空白，仅保存 PBKDF2-HMAC-SHA256 加盐哈希（随机 16 字节盐、120000 次迭代、256 位输出，编码 pbkdf2_sha256$<iterations>$<base64salt>$<base64hash>），明文口令仅出现在创建与重置请求体中，任何响应、审计 before/after 与幂等回执不得包含明文口令或密码哈希；账号列表只读不写审计，创建/维护/重置分别写 CREATE_ACCOUNT / UPDATE_ACCOUNT / RESET_ACCOUNT_PASSWORD 审计（category=PERSONNEL_CHANGE、object.type=USER、objectId=userId）与幂等回执；维护为 roles/classId/systemPermissions/active 整份替换并递增 revision，重置仅更新密码哈希与 passwordUpdatedAt、递增 revision；目标账号不存在 404 NOT_VISIBLE；停用（active=false）账号下一次认证即 401 UNAUTHENTICATED，角色/系统权限变更立即生效（V-05），不删除其历史提交与审计；拒绝请求零副作用。",
+      "sources": [
+        "FR-F14-09",
+        "设计 V5.0 §8.4.1",
+        "R-ROLE-09",
+        "V-05",
+        "FR-F16-01"
       ]
     }
   ],

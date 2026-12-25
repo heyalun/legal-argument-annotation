@@ -32,6 +32,11 @@ public class DemoActorBootstrap implements CommandLineRunner {
     register("u_rel_adj", List.of("RELATION_ADJUDICATOR"), Set.of(), null);
     register("u_teacher", List.of("TEACHER"), Set.of(), null);
     register("u_student", List.of("STUDENT"), Set.of(), "CLASS_A");
+    register(
+        "u_admin",
+        List.of(),
+        Set.of("AUDIT_READ", "BACKUP_RESTORE", "ACCOUNT_MANAGE"),
+        null);
     if (store.classGroup("CLASS_A") == null) {
       store.putClassGroup(new ClassGroup("CLASS_A", "演示班级", "u_teacher"));
     }

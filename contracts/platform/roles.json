@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.28",
+  "contractVersion": "v1.29",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "sources": [
     "SRS v4.0 FR-F14-01",
     "SRS v4.0 FR-F14-02",
@@ -12,7 +12,8 @@
     "SRS v4.0 FR-F14-09",
     "UC V1.1 §2.1–2.2",
     "SRS v4.0 FR-F16-04",
-    "SRS v4.0 SR-F16-05"
+    "SRS v4.0 SR-F16-05",
+    "设计 V5.0 §8.4.1"
   ],
   "codeNote": "角色代码（code）是平台契约定义的机器可读编码；基线文档只给中文角色名（SRS FR-F14-01）。四域与实现统一引用本表，不得另造角色代码或改写中文名。",
   "roles": [
@@ -121,8 +122,37 @@
         "R-ROLE-05",
         "R-ROLE-08"
       ]
+    },
+    {
+      "code": "ACCOUNT_MANAGE",
+      "nameZh": "账号创建与维护",
+      "side": "ANNOTATION",
+      "summary": "由管理员创建与维护账号：查看账号列表、新建账号、整份维护角色/班级/系统权限与启用状态、重置密码；本期不提供自助注册；密码保存为加盐哈希，明文仅在创建/重置请求中出现且任何响应、审计与回执均不回显。",
+      "grantNote": "系统/运维权限，按 R-ROLE-05 单列，不属于七类业务角色、不入标注权限矩阵（P-01）；由正式身份/运维授予（v1.29，FR-F14-09、设计 §8.4.1）；业务角色与 AUDIT_READ、BACKUP_RESTORE 均不自动获得。",
+      "sources": [
+        "FR-F14-09",
+        "设计 V5.0 §8.4.1",
+        "R-ROLE-05"
+      ]
     }
   ],
+  "accountPolicy": {
+    "selfRegistration": false,
+    "passwordMinLength": 8,
+    "passwordMaxLength": 128,
+    "passwordLengthUnit": "UnicodeCodePoint",
+    "passwordHash": {
+      "algorithm": "PBKDF2-HMAC-SHA256",
+      "saltBytes": 16,
+      "iterations": 120000,
+      "keyBits": 256,
+      "encoding": "pbkdf2_sha256$<iterations>$<base64salt>$<base64hash>"
+    },
+    "sources": [
+      "FR-F14-09",
+      "设计 V5.0 §8.4.1"
+    ]
+  },
   "rules": [
     {
       "id": "R-ROLE-01",
@@ -198,6 +228,17 @@
         "R-ROLE-05",
         "V-05",
         "V-12"
+      ]
+    },
+    {
+      "id": "R-ROLE-09",
+      "text": "账号管理权限与账号生命周期（v1.29，FR-F14-09、设计 §8.4.1）：账号由管理员创建与维护，本期不提供自助注册（无公开注册路由）；GET /api/v1/annotation/system/accounts、POST /api/v1/annotation/system/accounts、PUT /api/v1/annotation/system/accounts/{userId}、POST /api/v1/annotation/system/accounts/{userId}/password-resets 统一要求系统权限 ACCOUNT_MANAGE（按 R-ROLE-05 单列，不入七类业务角色与标注权限矩阵）；七类业务角色与 AUDIT_READ、BACKUP_RESTORE 均不自动获得；未认证 401 UNAUTHENTICATED，已认证缺权限 403 SCOPE_DENIED、不返回任何账号信息且零副作用。账号以 userId 为稳定主键，保存 roles（七类角色代码子集，可为空、可兼任）、classId（可选）、systemPermissions（roles.json 系统权限代码子集，可为空）、active（默认 true）、revision 与密码加盐哈希；密码明文仅允许出现在创建与重置请求体中，任何响应、审计事件（before/after）与幂等回执均不含明文口令或密码哈希；停用（active=false）账号下一次请求即 401 UNAUTHENTICATED，角色与系统权限变更立即生效（V-05），不删除历史提交与审计。密码长度须为 8–128 个字符（Unicode 码点）且不得为空白，保存为 PBKDF2-HMAC-SHA256 加盐哈希（随机 16 字节盐、120000 次迭代、256 位输出，编码 pbkdf2_sha256$<iterations>$<base64salt>$<base64hash>）；管理员可维护任意账号（含自身），变更立即生效。",
+      "sources": [
+        "FR-F14-09",
+        "设计 V5.0 §8.4.1",
+        "R-ROLE-05",
+        "V-05",
+        "FR-F16-01"
       ]
     }
   ],

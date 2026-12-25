@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.28",
+  "contractVersion": "v1.29",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "sources": [
     "SRS v4.0 FR-F14-03",
     "SRS v4.0 FR-F14-04",
@@ -427,6 +427,20 @@
         "FR-F15-11",
         "R-ROLE-05",
         "R-ROLE-08"
+      ]
+    },
+    {
+      "id": "V-13",
+      "text": "账号管理授权与可见性（v1.29，FR-F14-09、设计 §8.4.1）：GET/POST /api/v1/annotation/system/accounts、PUT /api/v1/annotation/system/accounts/{userId}、POST /api/v1/annotation/system/accounts/{userId}/password-resets 统一要求系统权限 ACCOUNT_MANAGE（按 R-ROLE-05 单列，不入七类业务角色与标注权限矩阵；七类业务角色、AUDIT_READ、BACKUP_RESTORE 均不自动获得）；未认证 401 UNAUTHENTICATED（停用账号同样 401），已认证缺权限 403 SCOPE_DENIED、不返回任何账号信息且零副作用。列表只读零副作用、不写审计与回执；创建/维护/重置为写命令须 Idempotency-Key（维护与重置另须 If-Match 账号 ETag：缺失 428 PRECONDITION_REQUIRED、不一致 412 REV_CONFLICT），成功写 PERSONNEL_CHANGE 审计（object.type=USER，objectId=userId，action=CREATE_ACCOUNT / UPDATE_ACCOUNT / RESET_ACCOUNT_PASSWORD；before/after 为账号视图且绝不包含明文口令或密码哈希）与幂等回执。目标账号不存在 404 NOT_VISIBLE；停用账号下一次请求即 401 UNAUTHENTICATED；角色与系统权限变更立即生效（V-05）。",
+      "sources": [
+        "FR-F14-09",
+        "FR-F14-05",
+        "FR-F16-01",
+        "FR-F16-02",
+        "设计 V5.0 §8.4.1",
+        "R-ROLE-05",
+        "R-ROLE-09",
+        "V-05"
       ]
     }
   ],
