@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
 import { PlatformLayout } from './features/platform/PlatformLayout'
+import { AccountsPage } from './features/platform/pages/AccountsPage'
 import { AuditPage } from './features/platform/pages/AuditPage'
+import { BackupPage } from './features/platform/pages/BackupPage'
 import { DashboardPage } from './features/platform/pages/DashboardPage'
 import { InputPrepPage } from './features/input'
 import { NotFoundPage } from './features/platform/pages/NotFoundPage'
@@ -35,6 +37,8 @@ const ROUTES: RouteDef[] = [
   },
   { pattern: '/platform/notifications', render: () => <NotificationsPage /> },
   { pattern: '/platform/audit', render: () => <AuditPage /> },
+  { pattern: '/platform/accounts', render: () => <AccountsPage /> },
+  { pattern: '/platform/backup', render: () => <BackupPage /> },
   { pattern: '/platform/input', render: () => <InputPrepPage /> },
   { pattern: '/teaching', render: () => <TeachingPage /> },
   { pattern: '/teaching/*', render: () => <TeachingPage /> },

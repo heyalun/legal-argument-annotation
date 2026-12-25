@@ -23,6 +23,8 @@
 | `#/platform/input` | 输入准备 | 乙（占位：指南 / 文书导入） |
 | `#/platform/notifications` | 站内通知 | 甲：当前操作人通知列表与类型筛选 |
 | `#/platform/audit` | 审计日志 | 甲：条件查询，需 `AUDIT_READ` |
+| `#/platform/accounts` | 账号管理 | 甲（FR-F14-09 / v1.29）：创建、整份维护、停用与重置密码，需 `ACCOUNT_MANAGE` |
+| `#/platform/backup` | 整场备份与恢复 | 甲（FR-F16-08 / UC31 / v1.28）：下载完整备份、读取当前状态摘要与显式确认恢复，需 `BACKUP_RESTORE` |
 | `#/teaching` | 教学支持 | 占位，`/api/v1/teaching/*` 待教学域接入 |
 
 ## 骨架约定

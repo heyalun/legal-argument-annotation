@@ -85,6 +85,15 @@ public final class ConsistencyReportAssembler {
       List<RelationComparison.ParsedRelation> standardRelations,
       List<RelationComparison.ParsedRelation> answerRelations, ConsistencyCalculator.Weights weights,
       PropositionComparison.Parameters parameters, List<NotComparable> notComparable) {
+    var relationDifferences = new RelationComparison().compare(standardRelations, answerRelations);
+    return assembleFromDifferences(identity, elements, standardRelations.size(), relationDifferences,
+        weights, parameters, notComparable);
+  }
+
+  Report assembleFromDifferences(Identity identity, PropositionComparison.Result elements,
+      int standardRelationCount, List<RelationComparison.Difference> relationDifferences,
+      ConsistencyCalculator.Weights weights, PropositionComparison.Parameters parameters,
+      List<NotComparable> notComparable) {
     int comparableElements = elements.matches().size() + elements.unmatchedLeft().size()
         + elements.unmatchedRight().size();
     int consistentElements = (int) elements.matches().stream()
@@ -92,13 +101,12 @@ public final class ConsistencyReportAssembler {
             && !match.differences().contains("BOUNDARY_MISMATCH"))
         .count();
 
-    var relationDifferences = new RelationComparison().compare(standardRelations, answerRelations);
     // Each non-exact pair or unmatched relation contributes one difference. Every remaining
     // standard relation was matched exactly once by the comparison.
     int differentStandardRelations = (int) relationDifferences.stream()
         .filter(difference -> difference.left() != null)
         .count();
-    int consistentRelations = standardRelations.size() - differentStandardRelations;
+    int consistentRelations = standardRelationCount - differentStandardRelations;
     int comparableRelations = consistentRelations + relationDifferences.size();
 
     return assemble(identity, new ConsistencyCalculator.Counts(comparableElements, consistentElements),
