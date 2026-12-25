@@ -10,6 +10,8 @@ const PLATFORM_NAV = [
   { to: '/platform/tasks', label: '任务列表', exact: false },
   { to: '/platform/notifications', label: '站内通知', exact: true },
   { to: '/platform/audit', label: '审计日志', exact: true },
+  { to: '/platform/accounts', label: '账号管理', exact: true },
+  { to: '/platform/backup', label: '备份恢复', exact: true },
   { to: '/platform/input', label: '输入准备（乙）', exact: true },
 ]
 

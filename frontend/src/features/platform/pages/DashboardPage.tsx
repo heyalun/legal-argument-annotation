@@ -85,9 +85,19 @@ const PLATFORM_ENTRIES = [
     description: '按操作人、对象、动作、分类检索只追加审计事件（需 AUDIT_READ）。',
   },
   {
+    title: '账号管理',
+    to: '/platform/accounts',
+    description: '管理员创建与维护账号、整份维护角色与系统权限、停用账号与重置密码（需 ACCOUNT_MANAGE）。',
+  },
+  {
+    title: '整场备份与恢复',
+    to: '/platform/backup',
+    description: '下载整场运行态备份、查看当前状态摘要，并在显式确认后从备份恢复（需 BACKUP_RESTORE）。',
+  },
+  {
     title: '教学支持',
     to: '/teaching',
-    description: '教师端发布练习/标准、学生端练习与反馈的页面占位。',
+    description: '教师端发布练习/标准、学生端练习与反馈。',
   },
 ]
 
