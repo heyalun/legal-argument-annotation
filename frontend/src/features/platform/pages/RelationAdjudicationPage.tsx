@@ -3,6 +3,7 @@ import { getActorId, newIdempotencyKey } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { submitCompareAction, type CompareOutcome } from '../compareActions'
+import { RelationDraftPanel } from '../RelationDraftPanel'
 import { ErrorNotice, LoadingLine, PageHeader } from '../ui'
 import {
   candidatesFor,
@@ -494,6 +495,13 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
               </p>
             </>}
           </section>
+
+          <RelationDraftPanel
+            workId={workId}
+            actorId={actorId}
+            readOnly={readOnly}
+            candidates={candidates}
+          />
         </>}
       </>}
     </div>
