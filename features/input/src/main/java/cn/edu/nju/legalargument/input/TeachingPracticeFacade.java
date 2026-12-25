@@ -1,6 +1,7 @@
 package cn.edu.nju.legalargument.input;
 
 import cn.edu.nju.legalargument.core.TextInterval;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +118,39 @@ public interface TeachingPracticeFacade {
       String expression,
       List<PracticeOperand> operands) {}
 
+  /** F12/F13 计量参数（发布版本快照；只追加可选字段，缺省值见契约 comparisonParameters）。 */
+  record ComparisonParameters(
+      BigDecimal elementWeight,
+      BigDecimal relationWeight,
+      double alignmentScoreThreshold,
+      int boundaryToleranceChars,
+      List<String> countingGranularity) {
+    public static final BigDecimal DEFAULT_ELEMENT_WEIGHT = new BigDecimal("0.60");
+    public static final BigDecimal DEFAULT_RELATION_WEIGHT = new BigDecimal("0.40");
+    public static final double DEFAULT_ALIGNMENT_SCORE_THRESHOLD = 0.50;
+    public static final int DEFAULT_BOUNDARY_TOLERANCE_CHARS = 2;
+    public static final List<String> DEFAULT_COUNTING_GRANULARITY =
+        List.of("element", "relation");
+
+    public ComparisonParameters {
+      elementWeight = elementWeight == null ? DEFAULT_ELEMENT_WEIGHT : elementWeight;
+      relationWeight = relationWeight == null ? DEFAULT_RELATION_WEIGHT : relationWeight;
+      countingGranularity =
+          countingGranularity == null
+              ? DEFAULT_COUNTING_GRANULARITY
+              : List.copyOf(countingGranularity);
+    }
+
+    public static ComparisonParameters defaults() {
+      return new ComparisonParameters(
+          DEFAULT_ELEMENT_WEIGHT,
+          DEFAULT_RELATION_WEIGHT,
+          DEFAULT_ALIGNMENT_SCORE_THRESHOLD,
+          DEFAULT_BOUNDARY_TOLERANCE_CHARS,
+          DEFAULT_COUNTING_GRANULARITY);
+    }
+  }
+
   record PracticeReleaseRecord(
       String releaseId,
       String classId,
@@ -135,7 +169,54 @@ public interface TeachingPracticeFacade {
       List<PracticeQuestion> questions,
       String createdBy,
       String publishedAt,
-      int revision) {
+      int revision,
+      ComparisonParameters comparisonParameters) {
+
+    public PracticeReleaseRecord {
+      comparisonParameters =
+          comparisonParameters == null ? ComparisonParameters.defaults() : comparisonParameters;
+    }
+
+    public PracticeReleaseRecord(
+        String releaseId,
+        String classId,
+        String title,
+        String tRev,
+        String gRev,
+        String standardSetId,
+        String attemptPolicyVersion,
+        String attemptPolicy,
+        int maxAttempts,
+        String annotationScope,
+        String deadlineAt,
+        String coordinateBasis,
+        boolean audienceSnapshotFixed,
+        List<String> audienceStudentIds,
+        List<PracticeQuestion> questions,
+        String createdBy,
+        String publishedAt,
+        int revision) {
+      this(
+          releaseId,
+          classId,
+          title,
+          tRev,
+          gRev,
+          standardSetId,
+          attemptPolicyVersion,
+          attemptPolicy,
+          maxAttempts,
+          annotationScope,
+          deadlineAt,
+          coordinateBasis,
+          audienceSnapshotFixed,
+          audienceStudentIds,
+          questions,
+          createdBy,
+          publishedAt,
+          revision,
+          ComparisonParameters.defaults());
+    }
 
     public String etag() {
       return "\"" + revision + "\"";
@@ -167,7 +248,49 @@ public interface TeachingPracticeFacade {
       List<String> audienceStudentIds,
       List<QuestionInput> questions,
       String createdBy,
-      Instant publishedAt) {}
+      Instant publishedAt,
+      ComparisonParameters comparisonParameters) {
+
+    public CreateReleaseRequest {
+      comparisonParameters =
+          comparisonParameters == null ? ComparisonParameters.defaults() : comparisonParameters;
+    }
+
+    public CreateReleaseRequest(
+        String releaseId,
+        String classId,
+        String title,
+        String tRev,
+        String gRev,
+        String standardSetId,
+        String attemptPolicyVersion,
+        String attemptPolicy,
+        int maxAttempts,
+        String annotationScope,
+        String deadlineAt,
+        List<String> audienceStudentIds,
+        List<QuestionInput> questions,
+        String createdBy,
+        Instant publishedAt) {
+      this(
+          releaseId,
+          classId,
+          title,
+          tRev,
+          gRev,
+          standardSetId,
+          attemptPolicyVersion,
+          attemptPolicy,
+          maxAttempts,
+          annotationScope,
+          deadlineAt,
+          audienceStudentIds,
+          questions,
+          createdBy,
+          publishedAt,
+          ComparisonParameters.defaults());
+    }
+  }
 
   record QuestionInput(
       String questionId,

@@ -37,7 +37,11 @@ public final class MigrationCatalog {
           new Definition(
               2, "platform_store_state", "db/migration/teaching/V2__platform_store_state.sql"),
           new Definition(
-              3, "class_member_grant", "db/migration/teaching/V3__class_member_grant.sql"));
+              3, "class_member_grant", "db/migration/teaching/V3__class_member_grant.sql"),
+          new Definition(
+              4,
+              "teaching_comparison_versions",
+              "db/migration/teaching/V4__teaching_comparison_versions.sql"));
 
   private MigrationCatalog() {}
 

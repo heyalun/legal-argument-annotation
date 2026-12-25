@@ -1,17 +1,21 @@
 {
   "contract": "input",
   "subContract": "teaching-practice",
-  "contractVersion": "v1.4-append-f10-f11",
+  "contractVersion": "v1.5-append-f12-f13",
   "owner": "乙（徐凡）",
   "status": "append-only-after-contract-v2",
   "updatedAt": "2026-12-25",
-  "scope": "教学侧 F10（练习发布与标准标注）与 F11（学生领取、独立作答与提交锁定）只追加契约（issue #123 / #62）。不修改既有已冻结字段、枚举或错误码语义。",
+  "scope": "教学侧 F10（练习发布与标准标注）、F11（学生领取、独立作答与提交锁定）与 F12/F13（只读比对报告、差异讲解与班级学情）只追加契约（issue #123 / #124 / #62）。不修改既有已冻结字段、枚举或错误码语义。",
   "sources": [
     "Issue #123 [F10/F11] 教学发布练习与标准标注、学生领取作答",
+    "Issue #124 [F12/F13] 教学比对报告、差异讲解与班级学情",
     "Issue #62 F9 学习中心与 standardSetId/sRev/REASONING_LOCAL 坐标确认",
+    "contracts/proposition/consistency.json v1.2",
+    "contracts/proposition/difference-rules.json v1.2",
     "contracts/input/label-dictionary.json v1.4",
     "contracts/platform/isolation.json ISO-01~08",
-    "V1__teaching_core.sql"
+    "V1__teaching_core.sql",
+    "V4__teaching_comparison_versions.sql"
   ],
   "storageIdentityMapping": {
     "standardSetId": "standard_set.set_rev",
@@ -116,8 +120,45 @@
       "method": "GET",
       "path": "/attempts/{attemptId}",
       "roleScope": "作答本人（仍为有效成员）可读草稿与已提交作答；本班任课教师仅可读已提交锁定作答（未提交草稿 404 NOT_VISIBLE，UC28/BR09）；同班其他学生与异班统一 404 NOT_VISIBLE"
+    },
+    {
+      "method": "GET",
+      "path": "/attempts/{attemptId}/answers/{questionId}/comparison-reports",
+      "roleScope": "对象链 releaseId → assignmentId → attemptId → questionId → standardSetId/sRev 一致且可见；作答本人（仍为有效成员）或本班任课教师，仅限已提交锁定作答、标准已公开且题目属于所绑定标准集；返回同一报告身份下的历史不可变报告并按 currentParamsDigest 标记现行版本"
+    },
+    {
+      "method": "GET",
+      "path": "/attempts/{attemptId}/answers/{questionId}/feedback",
+      "roleScope": "与 comparison-reports 同一对象链、可见性、提交锁定与标准公开门禁；仅返回已发布的差异讲解（尚无已发布反馈 403 SCOPE_DENIED 零副作用，拒绝体不泄露报告 ID、差异或标准要素数）"
+    },
+    {
+      "method": "GET",
+      "path": "/releases/{releaseId}/questions/{questionId}/learning-summary",
+      "roleScope": "仅本班任课教师（TEACHER ∩ class.teacherId）；题目须属于发布且标准已公开；分母严格取发布时固定受众快照（含未领取者），按同一现行计量口径与作答策略汇总，不因后续班级成员变化或领取数改写"
     }
   ],
+  "comparisonParameters": {
+    "owner": "PracticeReleaseRecord / POST /api/v1/teaching/releases（只追加可选字段）",
+    "status": "F12/F13 平台装配 PR 追加，只追加不改既有字段语义",
+    "defaults": {
+      "weights": {"element": 0.60, "relation": 0.40},
+      "alignmentScoreThreshold": 0.50,
+      "boundaryToleranceChars": 2,
+      "countingGranularity": ["element", "relation"]
+    },
+    "fields": {
+      "weights": "可选对象：element / relation 均为 [0,1] 数值且和为 1；未配置时采用默认 0.60/0.40；报告与学情均显式回显原始配置权重",
+      "alignmentScoreThreshold": "可选数值，(0,1]；缺省 0.50；区间交并比 ≥ 阈值进入候选配对",
+      "boundaryToleranceChars": "可选非负整数；缺省 2；边界偏移超过容差记为边界差异",
+      "countingGranularity": "可选字符串数组，现行一致率规则固定沿用 [\"element\", \"relation\"]（要素与关系独立单位）"
+    },
+    "paramsDigest": "完整计量参数规范化 JSON 的 SHA-256（覆盖 algorithm、algorithmVersion、weights.element/relation、alignmentScoreThreshold、boundaryToleranceChars、countingGranularity；不含 generatedAt、reportId）",
+    "versioning": {
+      "reportIdentity": "attemptId/answerId + questionId + standardSetId + sRev + algorithm + algorithmVersion + paramsDigest",
+      "reuse": "同参数同输入幂等复用同一不可变报告；参数变化生成新版本且旧报告仍可回读",
+      "learningCohort": "学情默认仅聚合同一 standardSetId/sRev/algorithmVersion 与当前 paramsDigest 的现行报告，不跨权重/标准/算法汇总"
+    }
+  },
   "errorMapping": [
     {"condition": "未认证或未知主体", "httpStatus": 401, "errorCode": "UNAUTHENTICATED"},
     {"condition": "学生读取未公开/未提交前标准、不在本次发布受众快照内的同班学生领取或查询本人布置、非任课教师发布或学生读取全班汇总", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
@@ -126,7 +167,11 @@
     {"condition": "If-Match ETag 不一致", "httpStatus": 412, "errorCode": "REV_CONFLICT"},
     {"condition": "缺少 If-Match 请求头", "httpStatus": 428, "errorCode": "PRECONDITION_REQUIRED"},
     {"condition": "含 GM-C / Non 等非法编码、非命题作关系端点或越界区间", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
-    {"condition": "quoteHash 不一致、绑定标准与题目文本摘要/gRev 不一致或题目未作答即提交", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"}
+    {"condition": "quoteHash 不一致、绑定标准与题目文本摘要/gRev 不一致或题目未作答即提交", "httpStatus": 422, "errorCode": "VALIDATION_FAILED"},
+    {"condition": "F12/F13 对象链（releaseId → assignmentId → attemptId → questionId → standardSetId/sRev）不一致、异班、撤权或同班他人作答", "httpStatus": 404, "errorCode": "NOT_VISIBLE"},
+    {"condition": "F12/F13 未提交锁定作答、标准未公开、反馈未发布、教师非有效评价范围或学生请求班级学情", "httpStatus": 403, "errorCode": "SCOPE_DENIED"},
+    {"condition": "comparisonParameters 字段类型/范围/权重和非法或 countingGranularity 非现行规则", "httpStatus": 422, "errorCode": "INVALID_OPERAND"},
+    {"condition": "F12/F13 拒绝响应不得携带标准要素数、差异、报告 ID 或其他答案派生内容；任意 GET 只读零副作用", "httpStatus": 403, "errorCode": "SCOPE_DENIED"}
   ],
   "isolation": {
     "formalDbCredentialsForbidden": true,

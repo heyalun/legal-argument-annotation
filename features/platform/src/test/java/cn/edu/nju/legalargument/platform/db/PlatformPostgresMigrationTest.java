@@ -178,7 +178,7 @@ class PlatformPostgresMigrationTest {
       assertFalse(rerun.changed());
 
       MigrationRunner.Result teachingResult = MigrationRunner.migrate("TEACHING", teaching);
-      assertEquals(List.of(1, 2, 3), teachingResult.appliedNow());
+      assertEquals(List.of(1, 2, 3, 4), teachingResult.appliedNow());
 
       assertTrue(tableExists(formal, "work_item"));
       assertTrue(tableExists(formal, "frozen_version"));
@@ -546,7 +546,18 @@ class PlatformPostgresMigrationTest {
       failsWith(
           c,
           "INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params) VALUES ('RPT_DUP', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb)",
-          "comparison_a_id_set_rev_algorithm_algorithm_version_key");
+          "comparison_version_uq");
+      exec(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, q_id, s_rev, algorithm, algorithm_version, params, params_digest)
+          VALUES ('RPT_VERSIONED_1', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('a', 64)),
+                 ('RPT_VERSIONED_2', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('b', 64));
+          """);
+      failsWith(
+          c,
+          "INSERT INTO comparison(report_id, a_id, set_rev, q_id, s_rev, algorithm, algorithm_version, params, params_digest) VALUES ('RPT_VERSIONED_DUP', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('a', 64))",
+          "comparison_version_uq");
       failsWith(
           c,
           "INSERT INTO diff_locator(diff_id, locator_seq, side, locator_kind, start_u16) VALUES ('DF1', 3, 'ANSWER', 'INTERVAL', 0)",

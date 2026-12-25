@@ -7,6 +7,7 @@ import cn.edu.nju.legalargument.input.TeachingPracticeFacade;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.AnswerRecord;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.AssignmentRecord;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.AttemptRecord;
+import cn.edu.nju.legalargument.input.TeachingPracticeFacade.ComparisonParameters;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.CreateReleaseRequest;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.CreateStandardSetRequest;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.ElementInput;
@@ -31,8 +32,10 @@ import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
 import cn.edu.nju.legalargument.platform.kernel.Receipt;
 import cn.edu.nju.legalargument.platform.kernel.Release;
 import cn.edu.nju.legalargument.platform.kernel.RequestHasher;
+import cn.edu.nju.legalargument.platform.teaching.PlatformTeachingComparisonService;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -71,12 +74,17 @@ public class PlatformTeachingPracticeController {
   private final PlatformKernel kernel;
   private final PlatformStore store;
   private final TeachingPracticeFacade practice;
+  private final PlatformTeachingComparisonService comparisons;
 
   public PlatformTeachingPracticeController(
-      PlatformKernel kernel, PlatformStore store, TeachingPracticeFacade practice) {
+      PlatformKernel kernel,
+      PlatformStore store,
+      TeachingPracticeFacade practice,
+      PlatformTeachingComparisonService comparisons) {
     this.kernel = kernel;
     this.store = store;
     this.practice = practice;
+    this.comparisons = comparisons;
   }
 
   // ==================== 1. 班级与练习目录（按对象授权裁剪） ====================
@@ -208,6 +216,9 @@ public class PlatformTeachingPracticeController {
     if (!result.ok()) {
       throw toApiException(result);
     }
+    if (result.data().published()) {
+      comparisons.onStandardPublished(result.data());
+    }
     Map<String, Object> view = standardSetView(result.data());
     kernel.recordAudit(
         actor,
@@ -304,6 +315,7 @@ public class PlatformTeachingPracticeController {
     if (!result.ok()) {
       throw toApiException(result);
     }
+    comparisons.onStandardPublished(result.data());
     Map<String, Object> after = standardSetView(result.data());
     kernel.recordAudit(
         actor,
@@ -626,6 +638,7 @@ public class PlatformTeachingPracticeController {
     if (!res.ok()) {
       throw toApiException(res);
     }
+    comparisons.onAttemptSubmitted(res.data());
     Map<String, Object> after = attemptView(res.data());
     kernel.recordAudit(
         actor,
@@ -804,6 +817,7 @@ public class PlatformTeachingPracticeController {
     int maxAttempts = payload.has("maxAttempts") ? payload.path("maxAttempts").asInt(1) : 1;
     String annotationScope = optionalText(payload, "annotationScope");
     String deadlineAt = optionalText(payload, "deadlineAt");
+    ComparisonParameters comparisonParameters = parseComparisonParameters(payload);
     JsonNode qNodes = payload.get("questions");
     if (qNodes == null || !qNodes.isArray()) {
       throw invalidOperand("questions", "questions 必填且须为数组", "array");
@@ -847,7 +861,86 @@ public class PlatformTeachingPracticeController {
         audienceStudentIds,
         questions,
         creatorId,
-        Instant.now());
+        Instant.now(),
+        comparisonParameters);
+  }
+
+  private static ComparisonParameters parseComparisonParameters(JsonNode payload) {
+    JsonNode node = payload.get("comparisonParameters");
+    if (node == null || node.isNull()) {
+      return ComparisonParameters.defaults();
+    }
+    if (!node.isObject()) {
+      throw invalidOperand("comparisonParameters", "comparisonParameters 须为对象", "object");
+    }
+    BigDecimal element = ComparisonParameters.DEFAULT_ELEMENT_WEIGHT;
+    BigDecimal relation = ComparisonParameters.DEFAULT_RELATION_WEIGHT;
+    JsonNode weights = node.get("weights");
+    if (weights != null && !weights.isNull()) {
+      if (!weights.isObject()) {
+        throw invalidOperand(
+            "comparisonParameters.weights", "weights 须为对象 {element, relation}", "object");
+      }
+      element = optionalNumber(weights, "element", "comparisonParameters.weights.element", element);
+      relation =
+          optionalNumber(weights, "relation", "comparisonParameters.weights.relation", relation);
+    }
+    double threshold = ComparisonParameters.DEFAULT_ALIGNMENT_SCORE_THRESHOLD;
+    JsonNode thresholdNode = node.get("alignmentScoreThreshold");
+    if (thresholdNode != null && !thresholdNode.isNull()) {
+      if (!thresholdNode.isNumber()) {
+        throw invalidOperand(
+            "comparisonParameters.alignmentScoreThreshold",
+            "alignmentScoreThreshold 须为数值",
+            "number in (0,1]");
+      }
+      threshold = thresholdNode.doubleValue();
+    }
+    int tolerance = ComparisonParameters.DEFAULT_BOUNDARY_TOLERANCE_CHARS;
+    JsonNode toleranceNode = node.get("boundaryToleranceChars");
+    if (toleranceNode != null && !toleranceNode.isNull()) {
+      if (!toleranceNode.isIntegralNumber() || !toleranceNode.canConvertToInt()) {
+        throw invalidOperand(
+            "comparisonParameters.boundaryToleranceChars",
+            "boundaryToleranceChars 须为非负整数",
+            "integer >= 0");
+      }
+      tolerance = toleranceNode.intValue();
+    }
+    List<String> granularity = ComparisonParameters.DEFAULT_COUNTING_GRANULARITY;
+    JsonNode granularityNode = node.get("countingGranularity");
+    if (granularityNode != null && !granularityNode.isNull()) {
+      if (!granularityNode.isArray()) {
+        throw invalidOperand(
+            "comparisonParameters.countingGranularity",
+            "countingGranularity 须为字符串数组",
+            "[\"element\",\"relation\"]");
+      }
+      List<String> parsed = new ArrayList<>();
+      for (JsonNode item : granularityNode) {
+        if (item == null || !item.isTextual()) {
+          throw invalidOperand(
+              "comparisonParameters.countingGranularity",
+              "countingGranularity 元素须为字符串",
+              "[\"element\",\"relation\"]");
+        }
+        parsed.add(item.asText().trim());
+      }
+      granularity = parsed;
+    }
+    return new ComparisonParameters(element, relation, threshold, tolerance, granularity);
+  }
+
+  private static BigDecimal optionalNumber(
+      JsonNode node, String field, String displayField, BigDecimal fallback) {
+    JsonNode value = node.get(field);
+    if (value == null || value.isNull()) {
+      return fallback;
+    }
+    if (!value.isNumber()) {
+      throw invalidOperand(displayField, displayField + " 须为 [0,1] 数值", "number in [0,1]");
+    }
+    return value.decimalValue();
   }
 
   private static List<ElementInput> parseElements(JsonNode node) {
@@ -930,6 +1023,7 @@ public class PlatformTeachingPracticeController {
     view.put("maxAttempts", rel.maxAttempts());
     view.put("annotationScope", rel.annotationScope());
     view.put("deadlineAt", rel.deadlineAt());
+    view.put("comparisonParameters", comparisonParametersView(rel.comparisonParameters()));
     view.put("assignedCount", rel.audienceStudentIds() == null ? 0 : rel.audienceStudentIds().size());
     if (isTeacher) {
       view.put("audienceStudentIds", rel.audienceStudentIds() == null ? List.of() : rel.audienceStudentIds());
@@ -954,6 +1048,20 @@ public class PlatformTeachingPracticeController {
       qViews.add(qm);
     }
     view.put("questions", qViews);
+    return view;
+  }
+
+  private static Map<String, Object> comparisonParametersView(ComparisonParameters params) {
+    ComparisonParameters effective =
+        params == null ? ComparisonParameters.defaults() : params;
+    Map<String, Object> weights = new LinkedHashMap<>();
+    weights.put("element", effective.elementWeight());
+    weights.put("relation", effective.relationWeight());
+    Map<String, Object> view = new LinkedHashMap<>();
+    view.put("weights", weights);
+    view.put("alignmentScoreThreshold", effective.alignmentScoreThreshold());
+    view.put("boundaryToleranceChars", effective.boundaryToleranceChars());
+    view.put("countingGranularity", effective.countingGranularity());
     return view;
   }
 

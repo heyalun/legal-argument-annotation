@@ -740,6 +740,14 @@ public class PlatformReadController {
       body.put("standardPublic", stdSet != null && stdSet.published());
       body.put("assignedCount", detail.audienceStudentIds() == null ? 0 : detail.audienceStudentIds().size());
       body.put("coordinateBasis", detail.coordinateBasis());
+      var params = detail.comparisonParameters();
+      Map<String, Object> paramsView = new LinkedHashMap<>();
+      paramsView.put("weights", Map.of(
+          "element", params.elementWeight(), "relation", params.relationWeight()));
+      paramsView.put("alignmentScoreThreshold", params.alignmentScoreThreshold());
+      paramsView.put("boundaryToleranceChars", params.boundaryToleranceChars());
+      paramsView.put("countingGranularity", params.countingGranularity());
+      body.put("comparisonParameters", paramsView);
     }
     return kernel.jsonOk(body);
   }
