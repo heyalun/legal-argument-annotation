@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -321,6 +322,70 @@ class TeachingComparisonPersistenceTest {
     var next = restored.claimAssignment("rel_state", "s3", NOW);
     assertTrue(next.ok(), next.message());
     assertEquals("asgn_5", next.data().assignmentId());
+  }
+
+  @Test
+  void concurrentPracticeStateSavesDoNotOverwriteNewerState() throws Exception {
+    InMemoryTeachingPracticeFacade original = new InMemoryTeachingPracticeFacade();
+    createStandard(original, "set_conc", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    createRelease(original, "rel_conc", "set_conc", defaults);
+    AttemptRecord first = submit(original, "rel_conc", "s1", List.of("IS", "SF", "SM"),
+        standardRelation("S"));
+
+    CountDownLatch firstOpenEntered = new CountDownLatch(1);
+    CountDownLatch releaseFirst = new CountDownLatch(1);
+    CountDownLatch secondOpenEntered = new CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean();
+    java.util.concurrent.atomic.AtomicInteger opens = new java.util.concurrent.atomic.AtomicInteger();
+    TeachingPracticeStateRepository repository = new TeachingPracticeStateRepository(() -> {
+      if (armed.get()) {
+        int n = opens.incrementAndGet();
+        if (n == 1) {
+          firstOpenEntered.countDown();
+          try {
+            if (!releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+              throw new SQLException("等待释放首次保存超时");
+            }
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SQLException("首次保存被中断", e);
+          }
+        } else if (n == 2) {
+          secondOpenEntered.countDown();
+        }
+      }
+      return connect();
+    });
+    TeachingPracticeStatePersistence writer =
+        new TeachingPracticeStatePersistence(original, repository);
+    armed.set(true);
+
+    java.util.concurrent.ExecutorService pool =
+        java.util.concurrent.Executors.newFixedThreadPool(2);
+    AttemptRecord second;
+    try {
+      var firstSave = pool.submit(writer::persist);
+      assertTrue(firstOpenEntered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+      // 首次快照只含 s1；随后 s2 提交并触发第二次保存，再放行首次写库。
+      second = submit(original, "rel_conc", "s2", List.of("IS", "SF", "SM"),
+          standardRelation("S"));
+      var secondSave = pool.submit(writer::persist);
+      secondOpenEntered.await(500, java.util.concurrent.TimeUnit.MILLISECONDS);
+      releaseFirst.countDown();
+      firstSave.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      secondSave.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    } finally {
+      releaseFirst.countDown();
+      pool.shutdownNow();
+    }
+
+    InMemoryTeachingPracticeFacade restored = new InMemoryTeachingPracticeFacade();
+    new TeachingPracticeStatePersistence(
+        restored, new TeachingPracticeStateRepository(TeachingComparisonPersistenceTest::connect));
+    assertTrue(restored.findAttempt(first.attemptId()).isPresent());
+    assertTrue(restored.findAttempt(second.attemptId()).isPresent());
+    assertEquals(original.exportState(), restored.exportState());
   }
 
   @Test

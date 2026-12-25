@@ -59,7 +59,7 @@ public class TeachingPracticeStatePersistence {
   }
 
   /** 从教学库恢复练习运行态；无记录时保留当前内存状态。 */
-  public boolean restore() {
+  public synchronized boolean restore() {
     if (repository == null) {
       return false;
     }
@@ -78,8 +78,8 @@ public class TeachingPracticeStatePersistence {
     }
   }
 
-  /** 将当前教学练习运行态整体落库（写请求成功后调用）。 */
-  public void persist() {
+  /** 将当前教学练习运行态整体落库（写请求成功后调用）；取快照与写库须按同一顺序执行。 */
+  public synchronized void persist() {
     if (repository == null) {
       return;
     }
