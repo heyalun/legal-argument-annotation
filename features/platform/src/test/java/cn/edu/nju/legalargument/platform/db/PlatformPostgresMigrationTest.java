@@ -624,6 +624,46 @@ class PlatformPostgresMigrationTest {
   }
 
   @Test
+  void v4UpgradeKeepsLegacyComparisonRowsForDistinctStandardSets() throws Exception {
+    try (Connection c = connect("la_teaching")) {
+      exec(c, MigrationCatalog.scriptsFor("TEACHING").get(0).sql());
+      seedTeachingSpine(c);
+      exec(
+          c,
+          """
+          INSERT INTO standard_set(set_rev) VALUES ('SET2');
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD1', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb),
+                 ('OLD2', 'A1', 'SET2', 'DIFF', '1.0', '{}'::jsonb);
+          """);
+      String v4 =
+          MigrationCatalog.scriptsFor("TEACHING").stream()
+              .filter(script -> script.version() == 4)
+              .findFirst()
+              .orElseThrow()
+              .sql();
+      exec(c, v4);
+      assertEquals("2", queryString(c, "SELECT count(*) FROM comparison"));
+      assertEquals(
+          "0", queryString(c, "SELECT count(*) FROM comparison WHERE q_id IS NOT NULL"));
+      failsWith(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD3', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb)
+          """,
+          "comparison_version_uq");
+      exec(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD4', 'A1', 'SET2', 'DIFF', '2.0', '{}'::jsonb)
+          """);
+      assertEquals("3", queryString(c, "SELECT count(*) FROM comparison"));
+    }
+  }
+
+  @Test
   void bootstrapMigratesOwnSideDatabaseOnStartup() throws Exception {
     MockEnvironment formalEnv =
         new MockEnvironment()

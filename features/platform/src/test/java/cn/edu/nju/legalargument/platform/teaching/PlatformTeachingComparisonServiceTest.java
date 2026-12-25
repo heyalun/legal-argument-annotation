@@ -255,6 +255,102 @@ class PlatformTeachingComparisonServiceTest {
   }
 
   @Test
+  void treatsMissingCurrentReportAsPendingInBothHistoryAndSummary() {
+    StandardSetRecord set = createStandard("set_q", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease("rel_q", "set_q", "MULTI_BEST", 2, null,
+        List.of("s1"), defaults);
+    StandardEntry entry = set.standards().getFirst();
+    AttemptRecord first = submit("rel_q", "s1", List.of("IS", "SF", "SM"),
+        List.of("IS", "SF", "SM"), standardRelation("S"));
+    service.generateReport(first, release, set, entry, defaults);
+    AttemptRecord second = openAndSubmitSecond("rel_q", "s1", List.of("IS", "SF", "SM"),
+        List.of("IS", "SF", "SM"), standardRelation("S"));
+
+    assertEquals(PlatformTeachingComparisonService.ReportStatus.PENDING,
+        service.history(second, release, set, entry).currentStatus());
+    TeachingLearningSummary.Summary summary = service.learningSummary(release, entry);
+    assertEquals(1, summary.reported());
+    assertEquals(0, summary.comparable());
+    assertEquals(1, summary.pendingComparison());
+    assertEquals(1, summary.reportedWithoutComparableResult());
+    assertEquals(0, summary.submittedWithoutReport());
+    assertNull(summary.averageConsistency());
+  }
+
+  @Test
+  void ignoresHistoricalVersionWithDifferentParamsDigestInSummary() {
+    StandardSetRecord set = createStandard("set_hist", true);
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease("rel_hist", "set_hist", "SINGLE", 1, null,
+        List.of("s1"), defaults);
+    StandardEntry entry = set.standards().getFirst();
+    AttemptRecord attempt = submit("rel_hist", "s1", List.of("IS", "SF", "SM"),
+        List.of("IS", "SF", "SM"), standardRelation("S"));
+    ComparisonParameters differentGranularity = new ComparisonParameters(
+        defaults.elementWeight(), defaults.relationWeight(), defaults.alignmentScoreThreshold(),
+        defaults.boundaryToleranceChars(), List.of("element"));
+    TeachingComparison.Report historical = service.generateReport(attempt, release, set, entry,
+        differentGranularity);
+
+    PlatformTeachingComparisonService.ReportHistory history =
+        service.history(attempt, release, set, entry);
+    assertEquals(PlatformTeachingComparisonService.ReportStatus.PENDING, history.currentStatus());
+    assertEquals(1, history.reports().size());
+    assertFalse(history.reports().getFirst().current());
+    assertEquals(historical.overview().reportId(),
+        history.reports().getFirst().report().overview().reportId());
+
+    TeachingLearningSummary.Summary summary = service.learningSummary(release, entry);
+    assertEquals(0, summary.reported());
+    assertEquals(0, summary.comparable());
+    assertEquals(1, summary.pendingComparison());
+    assertEquals(1, summary.submittedWithoutReport());
+    assertNull(summary.averageConsistency());
+    assertTrue(summary.relationDifferences().isEmpty());
+  }
+
+  @Test
+  void preservesSingleSidedExtraRelationScoreAndDifferencesInSummary() {
+    StandardSetRecord set = createStandard("set_norel", true, List.of());
+    ComparisonParameters defaults = ComparisonParameters.defaults();
+    PracticeReleaseRecord release = createRelease("rel_norel", "set_norel", "SINGLE", 1, null,
+        List.of("s1"), defaults);
+    StandardEntry entry = set.standards().getFirst();
+    AttemptRecord attempt = submit("rel_norel", "s1", List.of("IS", "SF", "SM"),
+        List.of("IS", "SF", "SM"), standardRelation("S"));
+    TeachingComparison.Report report = service.generateReport(attempt, release, set, entry, defaults);
+    assertEquals(0, report.overview().overallRate().compareTo(new BigDecimal("0.6000")));
+    assertTrue(report.relationDifferences().stream().anyMatch(row ->
+        row.difference() == TeachingComparison.RelationDifference.RELATION_EXTRA));
+
+    TeachingLearningSummary.Summary summary = service.learningSummary(release, entry);
+    assertEquals(1, summary.reported());
+    assertEquals(1, summary.comparable());
+    assertEquals(0, summary.pendingComparison());
+    assertEquals(0, summary.averageConsistency().compareTo(new BigDecimal("0.6000")));
+    assertTrue(summary.cohort().comparableDimensions().contains("relation"));
+    assertEquals(1, summary.relationDifferences().size());
+    assertEquals(TeachingComparison.RelationDifference.RELATION_EXTRA,
+        summary.relationDifferences().getFirst().difference());
+    assertEquals(1, summary.relationDifferences().getFirst().count());
+    assertTrue(summary.elementDifferences().isEmpty());
+
+    // 双方均无关系时关系维度不可比，不得与合法单侧多标混同
+    PracticeReleaseRecord emptyRelease = createRelease("rel_emptyrel", "set_norel", "SINGLE", 1,
+        null, List.of("s1"), defaults);
+    AttemptRecord emptyAttempt = submit("rel_emptyrel", "s1", List.of("IS", "SF", "SM"),
+        List.of("IS", "SF", "SM"), List.of());
+    service.generateReport(emptyAttempt, emptyRelease, set, entry, defaults);
+    TeachingLearningSummary.Summary emptySummary = service.learningSummary(emptyRelease, entry);
+    assertEquals(1, emptySummary.reported());
+    assertEquals(0, emptySummary.comparable());
+    assertEquals(1, emptySummary.reportedWithoutComparableResult());
+    assertNull(emptySummary.averageConsistency());
+    assertTrue(emptySummary.relationDifferences().isEmpty());
+  }
+
+  @Test
   void publishesFeedbackOnlyForCurrentReportAndRefusesUnpublishedOrInvalidNotes() {
     StandardSetRecord set = createStandard("set_fb", true);
     PracticeReleaseRecord release = createRelease("rel_fb", "set_fb", "SINGLE", 1, null,
@@ -301,6 +397,11 @@ class PlatformTeachingComparisonServiceTest {
   }
 
   private StandardSetRecord createStandard(String setId, boolean published) {
+    return createStandard(setId, published, standardRelation("S"));
+  }
+
+  private StandardSetRecord createStandard(String setId, boolean published,
+      List<RelationInput> relations) {
     var result = practice.createStandardSet(new CreateStandardSetRequest(
         setId, "CLASS_A", "标准集", "gRev-v1.2", published, "u_teacher", NOW,
         List.of(new StandardEntryInput("sRev_01", "q_1", REASONING,
@@ -308,7 +409,7 @@ class PlatformTeachingComparisonServiceTest {
                 new ElementInput("p_1", 1, 0, 17, "IS", null, null),
                 new ElementInput("p_2", 2, 17, 24, "SF", null, null),
                 new ElementInput("p_3", 3, 24, 36, "SM", null, null)),
-            standardRelation("S")))));
+            relations))));
     assertTrue(result.ok(), result.message());
     return result.data();
   }

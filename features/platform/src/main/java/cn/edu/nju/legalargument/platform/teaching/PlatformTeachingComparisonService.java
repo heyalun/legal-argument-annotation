@@ -13,6 +13,11 @@ import cn.edu.nju.legalargument.input.TeachingPracticeFacade.PracticeRelation;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.PracticeReleaseRecord;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.StandardEntry;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.StandardSetRecord;
+import cn.edu.nju.legalargument.platform.db.PlatformDatabaseBootstrap;
+import cn.edu.nju.legalargument.platform.db.TeachingComparisonRepository;
+import cn.edu.nju.legalargument.platform.db.TeachingComparisonRepository.FeedbackRow;
+import cn.edu.nju.legalargument.platform.db.TeachingComparisonRepository.JobRow;
+import cn.edu.nju.legalargument.platform.isolation.IsolationGuard;
 import cn.edu.nju.legalargument.proposition.ConsistencyCalculator;
 import cn.edu.nju.legalargument.proposition.ConsistencyReportAssembler;
 import cn.edu.nju.legalargument.proposition.PropositionComparison;
@@ -25,10 +30,15 @@ import cn.edu.nju.legalargument.proposition.TeachingLearningSummary;
 import cn.edu.nju.legalargument.relationrender.CrossVersionRelations;
 import cn.edu.nju.legalargument.relationrender.RelationBatch;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -75,21 +85,62 @@ public class PlatformTeachingComparisonService {
   private final TeachingLearningSummary summary = new TeachingLearningSummary();
   private final Map<ReportIdentity, StoredReport> reports = new LinkedHashMap<>();
   private final Map<String, FeedbackEntry> feedback = new LinkedHashMap<>();
+  private final TeachingComparisonRepository repository;
+  private final ObjectMapper mapper;
 
   @Autowired
+  public PlatformTeachingComparisonService(
+      TeachingPracticeFacade practice, PlatformDatabaseBootstrap bootstrap) {
+    this(practice, Clock.systemUTC(), bootstrap);
+  }
+
   public PlatformTeachingComparisonService(TeachingPracticeFacade practice) {
     this(practice, Clock.systemUTC());
   }
 
   public PlatformTeachingComparisonService(TeachingPracticeFacade practice, Clock clock) {
+    this(practice, clock, (TeachingComparisonRepository) null);
+  }
+
+  public PlatformTeachingComparisonService(
+      TeachingPracticeFacade practice, Clock clock, PlatformDatabaseBootstrap bootstrap) {
+    this(practice, clock, repositoryFor(bootstrap));
+  }
+
+  public PlatformTeachingComparisonService(
+      TeachingPracticeFacade practice,
+      Clock clock,
+      TeachingComparisonRepository.ConnectionProvider connections) {
+    this(practice, clock, new TeachingComparisonRepository(Objects.requireNonNull(connections)));
+  }
+
+  public PlatformTeachingComparisonService(
+      TeachingPracticeFacade practice, Clock clock, TeachingComparisonRepository repository) {
     this.practice = Objects.requireNonNull(practice);
     this.clock = Objects.requireNonNull(clock);
     this.comparison = new TeachingComparison(clock);
+    this.repository = repository;
+    this.mapper =
+        JsonMapper.builder()
+            .findAndAddModules()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .build();
+    restore();
+  }
+
+  private static TeachingComparisonRepository repositoryFor(PlatformDatabaseBootstrap bootstrap) {
+    if (bootstrap == null
+        || !bootstrap.connected()
+        || !IsolationGuard.TEACHING.equals(bootstrap.side())) {
+      return null;
+    }
+    return new TeachingComparisonRepository(bootstrap::openConnection);
   }
 
   public synchronized void reset() {
     reports.clear();
     feedback.clear();
+    restore();
   }
 
   /** FR-F12-06：标准公开后，为全部已锁定且题目属于该标准集的作答生成现行报告。 */
@@ -178,18 +229,25 @@ public class PlatformTeachingComparisonService {
         && fingerprint.equals(existing.fingerprint())) {
       return existing.report();
     }
-    reports.put(identity, new StoredReport(null, identity, ReportStatus.RUNNING, null, fingerprint));
+    StoredReport running = new StoredReport(null, identity, ReportStatus.RUNNING, null, fingerprint);
+    reports.put(identity, running);
+    persistReport(running);
+    TeachingComparison.Report report;
     try {
-      TeachingComparison.Report report = compute(attempt, release, set, entry, question, answer,
+      report = compute(attempt, release, set, entry, question, answer,
           effective, paramsDigest, identity);
-      reports.put(identity, new StoredReport(report, identity, ReportStatus.SUCCEEDED, null, fingerprint));
-      return report;
     } catch (RuntimeException ex) {
       String reason = ex.getMessage() == null || ex.getMessage().isBlank()
           ? ex.getClass().getSimpleName() : ex.getMessage();
-      reports.put(identity, new StoredReport(null, identity, ReportStatus.FAILED, reason, fingerprint));
+      StoredReport failed = new StoredReport(null, identity, ReportStatus.FAILED, reason, fingerprint);
+      reports.put(identity, failed);
+      persistReport(failed);
       throw ex;
     }
+    StoredReport succeeded = new StoredReport(report, identity, ReportStatus.SUCCEEDED, null, fingerprint);
+    reports.put(identity, succeeded);
+    persistReport(succeeded);
+    return report;
   }
 
   private TeachingComparison.Report compute(AttemptRecord attempt, PracticeReleaseRecord release,
@@ -351,8 +409,10 @@ public class PlatformTeachingComparisonService {
     List<TeachingFeedback.Explanation> explanations = new TeachingFeedback()
         .assemble(report, basis, guide, notes == null ? List.of() : notes);
     String key = feedbackKey(attempt.attemptId(), entry.questionId(), report.overview().reportId());
-    feedback.put(key, new FeedbackEntry(report.overview().reportId(), explanations,
-        clock.instant().toString()));
+    FeedbackEntry stored = new FeedbackEntry(report.overview().reportId(), explanations,
+        clock.instant().toString());
+    feedback.put(key, stored);
+    persistFeedback(attempt.attemptId(), entry.questionId(), stored);
     return explanations;
   }
 
@@ -379,8 +439,7 @@ public class PlatformTeachingComparisonService {
         new ConsistencyCalculator.Weights(parameters.elementWeight(), parameters.relationWeight());
     Set<String> dims = new LinkedHashSet<>();
     dims.add("element");
-    if (!"ELEMENTS_ONLY".equalsIgnoreCase(release.annotationScope())
-        && !entry.relations().isEmpty()) {
+    if (!"ELEMENTS_ONLY".equalsIgnoreCase(release.annotationScope())) {
       dims.add("relation");
     }
     TeachingLearningSummary.Cohort cohort = new TeachingLearningSummary.Cohort(entry.questionId(),
@@ -411,21 +470,22 @@ public class PlatformTeachingComparisonService {
         List<AttemptRecord> locked = practice.listAttemptsByAssignment(assignment.assignmentId())
             .stream().filter(PlatformTeachingComparisonService::isSubmitted)
             .sorted(Comparator.comparingInt(AttemptRecord::ordinal)).toList();
+        String currentDigest = paramsDigest(parameters);
         for (AttemptRecord attempt : locked) {
-          List<TeachingComparison.Report> attemptReports = new ArrayList<>();
-          for (StoredReport stored : reports.values()) {
-            if (stored.status() == ReportStatus.SUCCEEDED && stored.report() != null
-                && sameVersionPrefix(stored.identity(), attempt.attemptId(), entry.questionId(),
-                    release.standardSetId(), entry.sRev())) {
-              attemptReports.add(stored.report());
-            }
-          }
           ReportIdentity current = identity(attempt.attemptId(), entry.questionId(),
-              release.standardSetId(), entry.sRev(), paramsDigest(parameters));
+              release.standardSetId(), entry.sRev(), currentDigest);
           StoredReport currentStored = reports.get(current);
-          boolean inProgress = currentStored != null
-              && (currentStored.status() == ReportStatus.PENDING
-                  || currentStored.status() == ReportStatus.RUNNING);
+          // 与 history 统一口径：缺少现行身份记录即排队中（PENDING），不得提前选优；
+          // 仅当前身份的终态成功报告可进入学情汇总，终态失败/成功都不回退到旧参数版本。
+          boolean inProgress = currentStored == null
+              || currentStored.status() == ReportStatus.PENDING
+              || currentStored.status() == ReportStatus.RUNNING;
+          List<TeachingComparison.Report> attemptReports =
+              currentStored != null
+                  && currentStored.status() == ReportStatus.SUCCEEDED
+                  && currentStored.report() != null
+              ? List.of(currentStored.report())
+              : List.of();
           submissions.add(new TeachingLearningSummary.Attempt(attempt.attemptId(),
               attempt.ordinal(), attemptReports, inProgress));
         }
@@ -440,7 +500,121 @@ public class PlatformTeachingComparisonService {
       StandardSetRecord set, StandardEntry entry) {
     ReportIdentity current = identity(attempt.attemptId(), entry.questionId(), set.standardSetId(),
         entry.sRev(), paramsDigest(release.comparisonParameters()));
-    reports.put(current, new StoredReport(null, current, ReportStatus.PENDING, null, null));
+    StoredReport pending = new StoredReport(null, current, ReportStatus.PENDING, null, null);
+    reports.put(current, pending);
+    persistReport(pending);
+  }
+
+  private void restore() {
+    if (repository == null) {
+      return;
+    }
+    try {
+      for (JobRow row : repository.loadJobs()) {
+        ReportIdentity identity = new ReportIdentity(row.attemptId(), row.questionId(),
+            row.standardSetId(), row.sRev(), row.algorithm(), row.algorithmVersion(),
+            row.paramsDigest());
+        ReportStatus status = ReportStatus.valueOf(row.status());
+        TeachingComparison.Report report = null;
+        if (status == ReportStatus.SUCCEEDED) {
+          if (row.payload() == null || row.payload().isBlank()) {
+            throw new IllegalStateException("教学比对报告缺少已持久化正文：" + row.reportId());
+          }
+          report = decodeReport(row.payload());
+        }
+        reports.put(identity, new StoredReport(report, identity, status, row.failureReason(),
+            row.fingerprint()));
+      }
+      for (FeedbackRow row : repository.loadFeedback()) {
+        FeedbackEntry entry = new FeedbackEntry(row.reportId(),
+            decodeExplanations(row.explanations()), row.publishedAt());
+        feedback.put(feedbackKey(row.attemptId(), row.questionId(), row.reportId()), entry);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException("教学比对状态恢复失败：" + e.getMessage(), e);
+    }
+  }
+
+  private void persistReport(StoredReport stored) {
+    if (repository == null) {
+      return;
+    }
+    ReportIdentity identity = stored.identity();
+    String reportId = reportId(identity);
+    try {
+      if (stored.status() == ReportStatus.SUCCEEDED && stored.report() != null) {
+        repository.saveReport(reportId, identity.attemptId(), identity.standardSetId(),
+            identity.questionId(), identity.sRev(), identity.algorithm(), identity.algorithmVersion(),
+            identity.paramsDigest(), encodeParams(stored.report()), encodeReport(stored.report()));
+      }
+      repository.saveJob(identity.attemptId(), identity.questionId(), identity.standardSetId(),
+          identity.sRev(), identity.algorithm(), identity.algorithmVersion(),
+          identity.paramsDigest(), reportId, stored.status().name(), stored.failureReason(),
+          stored.fingerprint());
+    } catch (SQLException e) {
+      throw new IllegalStateException("教学比对报告持久化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private void persistFeedback(String attemptId, String questionId, FeedbackEntry entry) {
+    if (repository == null) {
+      return;
+    }
+    try {
+      repository.saveFeedback(attemptId, questionId, entry.reportId(),
+          encodeExplanations(entry.explanations()), entry.publishedAt());
+    } catch (SQLException e) {
+      throw new IllegalStateException("教学差异讲解持久化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private String encodeReport(TeachingComparison.Report report) {
+    try {
+      return mapper.writeValueAsString(report);
+    } catch (Exception e) {
+      throw new IllegalStateException("教学比对报告序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private TeachingComparison.Report decodeReport(String json) {
+    try {
+      return mapper.readValue(json, TeachingComparison.Report.class);
+    } catch (Exception e) {
+      throw new IllegalStateException("教学比对报告反序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private String encodeParams(TeachingComparison.Report report) {
+    var overview = report.overview();
+    Map<String, Object> weights = new LinkedHashMap<>();
+    weights.put("element", overview.weights().element());
+    weights.put("relation", overview.weights().relation());
+    Map<String, Object> params = new LinkedHashMap<>();
+    params.put("weights", weights);
+    params.put("alignmentScoreThreshold", overview.alignmentScoreThreshold());
+    params.put("boundaryToleranceChars", overview.boundaryToleranceChars());
+    params.put("countingGranularity", overview.countingGranularity());
+    try {
+      return mapper.writeValueAsString(params);
+    } catch (Exception e) {
+      throw new IllegalStateException("教学比对参数序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private String encodeExplanations(List<TeachingFeedback.Explanation> explanations) {
+    try {
+      return mapper.writeValueAsString(explanations);
+    } catch (Exception e) {
+      throw new IllegalStateException("教学差异讲解序列化失败：" + e.getMessage(), e);
+    }
+  }
+
+  private List<TeachingFeedback.Explanation> decodeExplanations(String json) {
+    try {
+      return mapper.readValue(json, new TypeReference<List<TeachingFeedback.Explanation>>() {});
+    } catch (Exception e) {
+      throw new IllegalStateException("教学差异讲解反序列化失败：" + e.getMessage(), e);
+    }
   }
 
   /** 参数规范化 JSON 的 SHA-256；覆盖算法/版本/权重/阈值/容差/粒度，不含生成时间与报告 ID。 */
