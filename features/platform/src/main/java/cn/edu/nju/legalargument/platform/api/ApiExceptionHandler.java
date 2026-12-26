@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -79,8 +80,14 @@ public class ApiExceptionHandler {
     ErrorResponse body =
         new ErrorResponse(new ErrorResponse.ApiError(spec.code(), message, correlationId, details));
     // 契约 envelope.contentType = application/json; charset=utf-8；X-Correlation-Id 由过滤器统一设置，此处不再重复加头
-    return ResponseEntity.status(spec.httpStatus())
-        .contentType(MediaType.parseMediaType("application/json; charset=UTF-8"))
-        .body(body);
+    ResponseEntity.BodyBuilder builder =
+        ResponseEntity.status(spec.httpStatus())
+            .contentType(MediaType.parseMediaType("application/json; charset=UTF-8"));
+    if (request != null
+        && request.getRequestURI() != null
+        && request.getRequestURI().startsWith("/api/v1/teaching/learning")) {
+      builder.cacheControl(CacheControl.noStore());
+    }
+    return builder.body(body);
   }
 }

@@ -45,7 +45,11 @@ public final class MigrationCatalog {
           new Definition(
               5,
               "teaching_practice_state",
-              "db/migration/teaching/V5__teaching_practice_state.sql"));
+              "db/migration/teaching/V5__teaching_practice_state.sql"),
+          new Definition(
+              6,
+              "teaching_learning_state",
+              "db/migration/teaching/V6__teaching_learning_state.sql"));
 
   private MigrationCatalog() {}
 
