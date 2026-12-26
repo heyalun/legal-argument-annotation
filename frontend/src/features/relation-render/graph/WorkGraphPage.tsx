@@ -827,13 +827,13 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
     [data],
   )
   const roundQuotes = roundState.status === 'ready' ? roundState.quotes : null
-  const selectedQuote = selectedDetail
-    ? (selectedDetail.node.originNodeIds
-        .map((id) => roundQuotes?.get(id))
-        .find((check): check is QuoteCheck => Boolean(check)) ?? null)
-    : null
+  const selectedQuotes = selectedDetail && roundQuotes
+    ? [...new Set(selectedDetail.node.originNodeIds)]
+        .map(id => roundQuotes.get(id))
+        .filter((check): check is QuoteCheck => check !== undefined)
+    : []
   const missingDetailFields =
-    selectedQuote?.verified === true
+    selectedQuotes.length > 0 && selectedQuotes.every(check => check.verified)
       ? MISSING_DETAIL_FIELDS.filter(
           (field) => !field.startsWith('原文引文') && !field.startsWith('命题全文'),
         )
@@ -1511,14 +1511,14 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                         </div>
                       )}
                     </dl>
-                    {selectedQuote && (
-                      <div
+                    {selectedQuotes.map(selectedQuote => (
+                      <div key={selectedQuote.elementId}
                         className="wg-quote"
                         data-quote-panel="true"
                         data-quote-element={selectedQuote.elementId}
                         data-quote-verified={selectedQuote.verified ? 'true' : 'false'}
                       >
-                        <h4>原文引文（REASONING_LOCAL）</h4>
+                        <h4>原文引文（REASONING_LOCAL）{selectedQuotes.length > 1 && ' · ' + selectedQuote.elementId}</h4>
                         {selectedQuote.verified && selectedQuote.quote !== null ? (
                           <>
                             <blockquote className="wg-quote-text">
@@ -1537,8 +1537,8 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                           </p>
                         )}
                       </div>
-                    )}
-                    {!selectedQuote &&
+                    ))}
+                    {!selectedQuotes.length &&
                       roundState.status === 'ready' &&
                       roundState.quoteIssue &&
                       selectedDetail.node.kind !== 'RELATION' && (
