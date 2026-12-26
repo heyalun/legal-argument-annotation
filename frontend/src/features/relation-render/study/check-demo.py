@@ -48,12 +48,19 @@ def check_wide(browser):
 
     # 关系候选与依据（折叠面板），不伪造正式版本号
     details = page.locator('details.ex-relations')
-    assert details.count() == 1 and '12 条 · 待人工审定 · 非教学发布' in details.locator('summary').inner_text()
+    assert details.count() == 1 and '10 条 · 待人工审定 · 非教学发布' in details.locator('summary').inner_text()
     details.locator('summary').click()
-    assert page.locator('[data-relation]').count() == 12
+    assert page.locator('[data-relation]').count() == 10
     assert 'J(p7, p8)' in page.locator('[data-relation="rc_demo01_01"]').inner_text()
     assert 'A(p14, p13)' in page.locator('[data-relation="rc_demo01_09"]').inner_text()
-    assert '需人工审定' in page.locator('[data-relation="rc_demo01_11"]').inner_text()
+    assert not page.locator('[data-relation="rc_demo01_11"]').count()
+    docs.nth(4).click()
+    page.locator('[data-id="p_demo02_0001"]').wait_for()
+    if not details.evaluate('e=>e.open'): details.locator('summary').click()
+    assert page.locator('[data-relation]').count() == 6
+    assert '仅就租期超限' in page.locator('[data-relation="rc_demo02_03"]').inner_text()
+    docs.nth(3).click()
+    page.locator('[data-id="p_demo01_0001"]').wait_for()
     body = page.locator('body').inner_text()
     assert 'rRev' not in body and 'finalId' not in body and '已发布教学' not in body
     if SHOTS:
@@ -64,6 +71,10 @@ def check_wide(browser):
     page.locator('[data-id="p_demo03_0001"]').wait_for()
     assert page.locator('.ex-columns [aria-pressed=true]').count() == 0
     assert page.locator('.ex-graph [aria-pressed=true]').count() == 0
+    if not details.evaluate('e=>e.open'): details.locator('summary').click()
+    assert page.locator('[data-relation]').count() == 4
+    assert 'S(M(p4, p3), p5)' in page.locator('[data-relation="rc_demo03_04"]').inner_text()
+    assert 'S(p8, p10)' in page.locator('[data-relation="rc_demo03_06"]').inner_text()
     meta3 = page.locator('.ex-meta').inner_text()
     assert 'w_demo_03' in meta3 and 'P-01' in meta3 and '0–344' in meta3
     page.locator('.ex-graph [data-node="p_demo03_0007"]').click()

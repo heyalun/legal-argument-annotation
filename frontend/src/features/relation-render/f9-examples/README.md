@@ -64,28 +64,23 @@ java -cp "$env:TEMP/f9-classes" Generate $f
 
 | 文书 | 绑定（docId / workId / taskId） | dRev / gRev / cRev | pRev（seq / status / frozenAt） | 要素（冻结） | 候选关系（本模块 `rc_*`） | 类型覆盖（要素数） | 缺口 / 待审定 |
 |---|---|---|---|---|---|---|---|
-| demo-01 普通民事判决书（`(2026)苏0106民初9001号`） | `doc_demo_01` / `w_demo_01` / `t_demo_01` | `dRev-demo-01` / `gRev-v1.2` / `cRev-demo01-unified` | `P-01`（1 / ACTIVE / 2026-12-22T03:00:00Z） | 16/16 哈希通过；局部 `[0,331)`，全文 `[310,641)` | 12 条：S×6、M×3、J×2、A×1 | IS 1、GM-L 3、SM-C 1、SM 6、SF 5 | 指南 §7.3 表 10 适配 p7–p16（r01–r10）；新增 p5/p6 的 r11–r12 为候选结构；无 I 候选 |
+| demo-01 普通民事判决书（`(2026)苏0106民初9001号`） | `doc_demo_01` / `w_demo_01` / `t_demo_01` | `dRev-demo-01` / `gRev-v1.2` / `cRev-demo01-unified` | `P-01`（1 / ACTIVE / 2026-12-22T03:00:00Z） | 16/16 哈希通过；局部 `[0,331)`，全文 `[310,641)` | 10 条：S×5、M×2、J×2、A×1 | IS 1、GM-L 3、SM-C 1、SM 6、SF 5 | 指南 §7.3 表 10 适配 p7–p16（r01–r10）；暂缓 p5/p6 的 r11–r12；无 I 候选 |
 | demo-02 参考案例（`2026-07-2-109-001`） | `doc_demo_02` / `w_demo_02` / `t_demo_02` | `dRev-demo-02` / `gRev-v1.2` / `cRev-demo02-unified` | `P-01`（1 / ACTIVE / 2026-12-23T03:00:00Z） | 10/10 哈希通过；局部 `[0,243)`，全文 `[194,437)` | 6 条：M×2、S×4 | IS 1、GM-L 3、SM-C 1、SM 4、SF 1 | p5 反对解释、缺第 734 条一般规范命题、M(p8,p9) 是否保留待审定；无 A/J/I 候选 |
-| demo-03 指导性案例（`指导案例901号`） | `doc_demo_03` / `w_demo_03` / `t_demo_03` | `dRev-demo-03` / `gRev-v1.2` / `cRev-demo03-unified` | `P-01`（1 / ACTIVE / 2026-12-23T03:15:00Z） | 10/10 哈希通过；局部 `[0,344)`，全文 `[195,539)` | 6 条：M×2、J×2、S×2 | IS 1、SM-C 1、GM-I 1、SF 3、SM 2、GF 1、GM-L 1 | 匹配侧/J(p8,p9) 结构待审定；未建 A（p8 反驳隐含推论而非 p7 命题）；无 I 候选 |
+| demo-03 指导性案例（`指导案例901号`） | `doc_demo_03` / `w_demo_03` / `t_demo_03` | `dRev-demo-03` / `gRev-v1.2` / `cRev-demo03-unified` | `P-01`（1 / ACTIVE / 2026-12-23T03:15:00Z） | 10/10 哈希通过；局部 `[0,344)`，全文 `[195,539)` | 4 条：M×2、S×2 | IS 1、SM-C 1、GM-I 1、SF 3、SM 2、GF 1、GM-L 1 | 按进入邮箱和实际投柜分别建边；未建 A（p8 反驳隐含推论而非 p7 命题）；无 I 候选 |
 
-合计：3 篇、36 要素（36/36 `quoteHash` 与全文哈希校验通过）、24 条候选关系（S 12 / A 1 / J 4 / M 7 / I 0），
-非命题关系端点 0，`iGroups=0`，24/24 通过领域 `RelationNormalizer` 且零警告。
+合计：3 篇、36 要素（36/36 `quoteHash` 与全文哈希校验通过）、20 条候选关系（S 11 / A 1 / J 2 / M 6 / I 0），
+非命题关系端点 0，`iGroups=0`，20/20 通过领域 `RelationNormalizer` 且零警告。
 三篇合计覆盖 15 码中的 7 类（IS、SM-C、SM、SF、GF、GM-L、GM-I），满足 FR-F9-05 要求的
 SF/GF/SM/GM-L/GM-I 与 S/A/J/M；**缺口**：其余 8 类（AS、SS、JG、JD、Non-O、GM-U、GM-M、GM-O）三篇未出现，
 关系 I 未出现（均不强行凑覆盖；FR-F9-05 不要求 I）。
 
-## 待人工审定的语义（摘要，详见 `candidates.json` 各篇 `reviewItems` / 关系 `reviewNote`）
+## 候选快照 2 的语义调整
 
-- **demo-01**：p5（SM-C 合同约定）+ p6（SM 约定效力）为冻结切分相对指南 §7.3 表 10 新增要素；候选 r11/r12 采用
-  `M(p5,p2)+S(…,p6)`，是否改为 `S(p5,p6)`、将 p5 并入 p7/p8 的 J 匹配 p3、或让 p6 另支持 p9 待人工审定；
-  表 10 R5 原文 `J(P8,P6)` 按规范化为 `J(p9,p11)`，请确认展示顺序。
-- **demo-02**：r03 `S(M(p3,p2),p5)` 的“未超过部分仍有效”系反对解释；r04/r05 因冻结集缺少“期满继续使用→原合同继续有效/不定期”
-  的一般规范命题（民法典第七百三十四条仅在关联索引）只能以 p6 直接支持 p7/p8；r06 `M(p8,p9)` 仅表达不定期属性对应，
-  p9/p10 无个案结论且不建关系。
-- **demo-03**：第一段 `M(J(p2,p4),p3)+S(…,p5)`（NT-01）与替代结构（仅 p4 匹配 p3、p2 另支持 p5 或分列 M）待审定；
-  第二段**不建 A**：`p7`（系统显示“本人签收”）与 `p8`（监控显示直接入柜）可同时为真，p8 攻击的是 p6+p7 推出
-  “本人亲自签收”的隐含推论，而冻结集无该结论命题；p10 为 p8+p9 支持的否定结论，按指南 §5.1.4 不误标 A；
-  `J(p8,p9)+S(…,p10)` 与两条独立 S 的取舍待审定。
+保留稳定 ID，删除的编号不复用。三篇均未发布，不变更冻结命题。
+
+- demo-01 暂缓 11、12，保留 p5/p6 原文待复核切分。表 10 的组合按序号规范化。
+- demo-02 保留 6 条。03 仅就租期超限作反对解释，04、05 不以关联索引补造规范，06 只表达不定期属性。
+- demo-03 移除 02、05。03、04 改用 M(p4,p3) 支持 p5，06 由 p8 直接支持 p10。签收记录和实际投柜可同时成立，不建反对边。
 
 ## 给乙（F10）的未发送交接说明
 
@@ -100,12 +95,12 @@ SF/GF/SM/GM-L/GM-I 与 S/A/J/M；**缺口**：其余 8 类（AS、SS、JG、JD�
    将 `standardSetId=standard_set.set_rev`、`sRev=standard.s_rev`（#62 甲/丙/乙确认）与这里的 `docId/dRev/gRev/cRev/pRev`
    绑定并记录来源版本；`rRev/finalId` 目前**不存在**（禁止用候选占用正式版本号），待正式关系裁定/定稿流程产生后再补。
    不要将本模块的 `rc_demoXX_NN` 当作正式关系 ID，发布时由平台/教学侧重新分配正式 ID 并保留映射。
-3. **关系候选与校验**：24 条候选已按真实领域 `RelationNormalizer`/`RelationValidator.validateCreate` 校验（零警告），
+3. **关系候选与校验**：20 条候选已按真实领域 `RelationNormalizer`/`RelationValidator.validateCreate` 校验（零警告），
    表达式由领域计算并经 `GenerateCandidates.java` 复算；预览 SVG 由 `RenderInputProjection.project`（`finalized=false`，
    `preview=true`、`exportReady=false`、`rRev/finalId=null`）与正式布局/SVG 渲染器生成，未走 `projectFormal`，
    不授予导出/发布/授权能力。
 4. **待办/缺口**：人工审定 `candidates.json` 中各篇 `reviewItems`（demo-01 p5/p6；demo-02 p5 推论、第 734 条规范缺失、
-   M(p8,p9)；demo-03 匹配侧与 J/I 结构、无 A）；15 码仅覆盖 7 类，其余 8 类与关系 I 需后续材料补充；
+   M(p8,p9)；demo-03 匹配与直接支持、无 A）；15 码仅覆盖 7 类，其余 8 类与关系 I 需后续材料补充；
    demo-02 缺一般规范命题须由命题/输入域按流程补齐，不在本模块修改冻结样本。
 5. **依据文件**：`candidates.json`、`demo-data.json`、`demo-01/02/03.svg`、`build-demo.mjs`、`GenerateCandidates.java`、
    `study/check-demo.py`；源样本只读引用 `features/input/src/test/resources/demo/demo-0{1,2,3}-*`（main `0b8ed16`）。
