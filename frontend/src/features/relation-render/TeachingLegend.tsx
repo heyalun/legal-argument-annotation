@@ -34,7 +34,7 @@ export function TeachingLegend() {
           <caption>符号速查</caption>
           <tbody>
             {symbols.map(([symbol, meaning]) => (
-              <tr key={symbol}><th scope="row">{symbol}</th><td>{meaning}</td></tr>
+              <tr key={symbol} data-symbol={symbol}><th scope="row">{symbol}</th><td>{meaning}</td></tr>
             ))}
           </tbody>
         </table>
@@ -42,7 +42,7 @@ export function TeachingLegend() {
       <h3>按编号读图</h3>
       <div className="rr-notes">
         {relations.map(([number, name, meaning, direction]) => (
-          <article key={name}>
+          <article key={name} data-relation-code={name[0]}>
             <strong data-index={number}>[{number}]　{name}</strong>
             <div>{meaning}</div>
             <div>{direction}</div>
