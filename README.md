@@ -128,4 +128,4 @@ java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
 
 骨架已实现：`/api/v1/health`（分别反映认证 / 正式库 / 教学库 / 作业队列，当前为 `NOT_IMPLEMENTED` / `NOT_CONFIGURED` 占位）；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
 
-尚未实现（按契约测试先行再填）：认证与 7 类角色、`Idempotency-Key` / `If-Match` 校验、状态机与门禁判定顺序、审计、数据源与迁移、`/api/v1/annotation|teaching` 业务路由。`compose.yaml` 因本机无 Docker 尚未做运行验证。
+当前状态（2026-12-26）：平台域与各域主流程页面、教学支持链路已接入真实路由与实现（认证仍为 `X-Actor-Id` 骨架占位，不提供正式登录会话；正式库/教学库 PostgreSQL 隔离与运行态持久化、账号管理、整场备份恢复、导出与教学 F9–F13 已落地）。具体验收状态、测试计数与后续事项以 `STATUS.md` 为准。

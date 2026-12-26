@@ -168,7 +168,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
               to="/teaching"
               className={teachingMode ? 'nav-link active' : 'nav-link'}
             >
-              教学支持（占位）
+              教学支持
             </Link>
           </div>
 

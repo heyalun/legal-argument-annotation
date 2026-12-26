@@ -41,6 +41,9 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.ok(dashboardHtml.includes('平台总览'))
     assert.ok(dashboardHtml.includes('已接入真实页面'))
     assert.ok(dashboardHtml.includes('部分接入'))
+    assert.ok(dashboardHtml.includes('走输入域 HTTP 导入与切分接口'))
+    assert.equal(dashboardHtml.includes('待乙接入'), false)
+    assert.equal(dashboardHtml.includes('教学支持（占位）'), false)
     assert.equal(dashboardHtml.includes('平台骨架已接'), false)
 
     globalThis.window.location.hash = '#/platform/input'
