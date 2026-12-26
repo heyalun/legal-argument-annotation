@@ -148,3 +148,21 @@ export function prepare(s: Scope, d: Draft, kind: Kind, values: (Endpoint|string
   }
   return body
 }
+
+export const templates = [
+  { label:'M(J(…), pg)', outer:'M', inner:'J', hint:'先保存仅含个别判断的组合 J。' },
+  { label:'J(M1, M2, …)', outer:'J', inner:'M', hint:'先分别保存至少两个匹配 M。' },
+  { label:'S(J(…), pj)', outer:'S', inner:'J', hint:'先保存缺一不可的组合 J。' },
+  { label:'S(M(…), pj)', outer:'S', inner:'M', hint:'先保存个别到一般的匹配 M。' },
+  { label:'A(po, S(…))', outer:'A', inner:'S', hint:'先保存被反对的支持 S。' },
+  { label:'S(M(J(…), pg), pj) 或 S(J(M(…), …), pj)', outer:'S', inner:null, hint:'先保存已嵌套的匹配 M 或组合 J。' },
+] as const
+
+export function templateInputs(index:number, points:readonly Point[], rows:Row[]) {
+  const t=templates[index]
+  if (!t) throw Error('模板不存在')
+  const valid = new Set(choices(points,rows,t.outer,t.outer==='A')
+    .filter(x=>x.kind==='RELATION').map(x=>x.id))
+  return rows.filter(r=>valid.has(r.relationId) && (t.inner ? r.kind===t.inner :
+    r.operands.some(o=>o.kind==='RELATION')))
+}
