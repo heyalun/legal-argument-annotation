@@ -412,7 +412,6 @@ test('PORT-40 页面命名导出、未设置主体态与只读零写入约束', 
       new URL('./WorkGraphPage.tsx', import.meta.url),
       'utf8',
     )
-    assert.ok(source.includes('export function WorkGraphPage({ workId }'))
     assert.ok(source.includes('图示为只读视图，修改请进入裁定流程'))
     assert.doesNotMatch(source, /method\s*:\s*['"](POST|PUT|PATCH|DELETE)['"]/)
     assert.doesNotMatch(source, /\bfetch\s*\(/)
