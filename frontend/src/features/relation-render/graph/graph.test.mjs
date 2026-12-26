@@ -761,3 +761,46 @@ test('F8 直接受影响下游：草稿预览 GraphPreview 在 layout.cycle 时�
     await server.close()
   }
 })
+
+test('授权报告按提交定位三类差异，同名关系隔离，平票保留，错版拒绝', async () => {
+  const previous = installWindow('#/platform/works/w_t_1_doc_001/graph?view=COMPARISON','actor')
+  const { server, page, router } = await loadModules()
+  try {
+    const { projectReport } = await server.ssrLoadModule('/src/features/relation-render/graph/projectReport.ts')
+    const raw = JSON.parse(await readFile(new URL('./__fixtures__/comparison.sample.json', import.meta.url),'utf8'))
+    const binding = {...raw.lanes[0].renderInput.meta, docId:'doc', taskId:'task', cRev:'c',
+      submissionSetDigest:'digest', reportId:'report'}
+    const lanes = raw.lanes.map((l,i)=>({...l, userId:'ann'+i, draftId:'d'+i, revision:1,
+      submissionId:'s'+i, docId:'doc', cRev:'c'}))
+    const versions = lanes.map(({userId,draftId,revision,submissionId,renderInput})=>({
+      userId,draftId,revision,submissionId,relations:renderInput.nodes.filter(n=>n.kind==='RELATION')
+        .map(n=>({relationId:n.id,expression:n.expression,signature:{type:n.expression[0],operands:[n.expression]}}))
+    }))
+    const [a,b] = versions.map(v=>v.relations)
+    const comparisons = [{leftUserId:'ann0',rightUserId:'ann1',leftDraftId:'d0',rightDraftId:'d1', differences:[
+      {code:'DIRECTION_OR_TARGET_MISMATCH',left:a[1],right:b[1]},
+      {code:'RELATION_TYPE_MISMATCH',left:a[3],right:b[3]},
+      {code:'RELATION_MISSING_OR_EXTRA',left:null,right:b[4]}
+    ]}]
+    const presence = [{signature:b[4].signature,presentVersionIds:['ann1'],absentVersionIds:['ann0'],majorityPresent:null}]
+    const report = {...binding,round:'RELATION',current:true,versions,comparisons,presence}
+    const input = {actorId:'actor',binding,report,lanes,algorithmVersion:raw.algorithmVersion}
+    const project = value=>projectReport(value,'actor',binding.workId)
+    const render = authorizedComparison => renderToStaticMarkup(createElement(router.RouterProvider, null,
+      createElement(page.WorkGraphPage, {workId:binding.workId, authorizedComparison})))
+    assert.equal(render(input).match(/data-comparison-svg=/g)?.length,2)
+    assert.ok(render({...input,actorId:'other'}).includes('data-comparison-unavailable="true"'))
+    const out = project(input)
+    assert.deepEqual(out.comparison.lanes.map(l=>l.diffRelationIds),[['R-02','R-04'],['R-02','R-04','R-05']])
+    assert.deepEqual(out.presence[0].presentVersionIds,[lanes[1].versionId])
+    assert.equal(out.presence[0].majorityPresent,null)
+    for (const mutate of [v=>v.actorId='other', v=>v.binding.submissionSetDigest='old', v=>v.report.current=false,
+      v=>v.report.versions[0].relations[0].expression='S(p9,p8)',
+      v=>v.lanes[0].draftId='d1', v=>v.lanes[1].cRev='old', v=>v.lanes[0].revision++,
+      v=>v.report.presence[0].majorityPresent=false, v=>v.lanes[0].submissionId='s1']) {
+      const bad = structuredClone(input)
+      mutate(bad)
+      assert.throws(()=>project(bad))
+    }
+  } finally { restoreWindow(previous); await server.close() }
+})
