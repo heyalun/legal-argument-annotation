@@ -1,0 +1,83 @@
+{
+  "workId": "w_t_1_doc_001",
+  "taskId": "task_demo_01",
+  "docId": "doc_w_t_1_doc_001",
+  "dRev": "D-01",
+  "gRev": "G-01",
+  "cRev": "C-01",
+  "state": "FINALIZED",
+  "archived": false,
+  "coordinateBasis": "REASONING_LOCAL",
+  "reasoningText": "二〇二三年三月一日，甲公司与乙公司签订设备采购合同，约定乙公司于同年四月三十日前交付设备。乙公司逾期十日方才交付设备，甲公司为此支付了临时租赁费用。通常情况下，设备延迟交付会导致采购方另行租赁同类设备以维持生产经营。甲公司主张因乙公司迟延交付造成其额外支出租赁费五万元。合同第五条约定，卖方逾期交付的，每逾期一日按合同总价款的千分之一支付违约金。乙公司在庭审中提出，迟延交付系因运输途中遭遇连续暴雨所致。气象部门当日发布的预警信息显示，事发路段并未出现持续暴雨天气。本案争议焦点为：乙公司是否应就其迟延交付行为向甲公司承担违约责任。本院对乙公司关于不可抗力的抗辩意见不予采纳。",
+  "cutUnits": [
+    {
+      "unitId": "cu_1",
+      "start16": 0,
+      "end16": 45
+    },
+    {
+      "unitId": "cu_2",
+      "start16": 45,
+      "end16": 74
+    },
+    {
+      "unitId": "cu_3",
+      "start16": 74,
+      "end16": 108
+    },
+    {
+      "unitId": "cu_4",
+      "start16": 108,
+      "end16": 135
+    },
+    {
+      "unitId": "cu_5",
+      "start16": 135,
+      "end16": 173
+    },
+    {
+      "unitId": "cu_6",
+      "start16": 173,
+      "end16": 202
+    },
+    {
+      "unitId": "cu_7",
+      "start16": 202,
+      "end16": 233
+    },
+    {
+      "unitId": "cu_8",
+      "start16": 233,
+      "end16": 266
+    },
+    {
+      "unitId": "cu_9",
+      "start16": 266,
+      "end16": 288
+    }
+  ],
+  "enabledLabelCodes": [
+    "GM-I",
+    "GM-L",
+    "GM-M",
+    "GM-O",
+    "GM-U",
+    "GF",
+    "IS",
+    "AS",
+    "JG",
+    "JD",
+    "Non-O",
+    "SF",
+    "SM",
+    "SM-C",
+    "SS"
+  ],
+  "permissions": {
+    "annotateProposition": false,
+    "adjudicateProposition": false,
+    "annotateRelation": false,
+    "adjudicateRelation": false
+  },
+  "fixtureNote": "去敏夹具数据：虚构案情与理由原文，仅用于命题轮视图/引文校验走查，不连接业务服务。"
+}

@@ -1,0 +1,1458 @@
+{
+  "algorithmVersion": "2.0",
+  "lanes": [
+    {
+      "versionId": "u_a",
+      "renderInput": {
+        "schemaVersion": "1.0",
+        "meta": {
+          "workId": "w_t_1_doc_001",
+          "caseNo": "(2023)苏0106民初18909号",
+          "pRev": "pRev-PORT40-01",
+          "rRev": null,
+          "finalId": null,
+          "gRev": "G-01",
+          "dRev": "D-01",
+          "exportReady": false,
+          "preview": false,
+          "generatedAt": "2026-12-26T02:00:00.000Z"
+        },
+        "view": "COMPARISON",
+        "nodes": [
+          {
+            "id": "p1",
+            "kind": "PROPOSITION",
+            "label": "p1",
+            "typeCode": "SF",
+            "displayNo": 1,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p2",
+            "kind": "PROPOSITION",
+            "label": "p2",
+            "typeCode": "SF",
+            "displayNo": 2,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p3",
+            "kind": "PROPOSITION",
+            "label": "p3",
+            "typeCode": "GF",
+            "displayNo": 3,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p4",
+            "kind": "PROPOSITION",
+            "label": "p4",
+            "typeCode": "SF",
+            "displayNo": 4,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p5",
+            "kind": "PROPOSITION",
+            "label": "p5",
+            "typeCode": "SM-C",
+            "displayNo": 5,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p6",
+            "kind": "PROPOSITION",
+            "label": "p6",
+            "typeCode": "SF",
+            "displayNo": 6,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p7",
+            "kind": "PROPOSITION",
+            "label": "p7",
+            "typeCode": "SF",
+            "displayNo": 7,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p8",
+            "kind": "NON_PROPOSITION",
+            "label": "p8",
+            "typeCode": "IS",
+            "displayNo": 8,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p9",
+            "kind": "NON_PROPOSITION",
+            "label": "p9",
+            "typeCode": "AS",
+            "displayNo": 9,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "R-01",
+            "kind": "RELATION",
+            "label": "S(p1,p2)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "S",
+            "symbol": "●",
+            "expression": "S(p1,p2)",
+            "collapsed": false
+          },
+          {
+            "id": "R-02",
+            "kind": "RELATION",
+            "label": "A(p5,S(p1,p2))",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "A",
+            "symbol": "○",
+            "expression": "A(p5,S(p1,p2))",
+            "collapsed": false
+          },
+          {
+            "id": "R-03",
+            "kind": "RELATION",
+            "label": "I(p6,p7)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "I",
+            "symbol": "/",
+            "expression": "I(p6,p7)",
+            "collapsed": false
+          },
+          {
+            "id": "R-04",
+            "kind": "RELATION",
+            "label": "J(p3,p4)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "J",
+            "symbol": "⊕",
+            "expression": "J(p3,p4)",
+            "collapsed": false
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_1",
+            "from": "p1",
+            "to": "R-01",
+            "role": "SOURCE",
+            "ordinal": 1
+          },
+          {
+            "id": "e_2",
+            "from": "p2",
+            "to": "R-01",
+            "role": "TARGET",
+            "ordinal": 2
+          },
+          {
+            "id": "e_3",
+            "from": "p5",
+            "to": "R-02",
+            "role": "SOURCE",
+            "ordinal": 1
+          },
+          {
+            "id": "e_4",
+            "from": "R-01",
+            "to": "R-02",
+            "role": "TARGET",
+            "ordinal": 2
+          },
+          {
+            "id": "e_5",
+            "from": "p6",
+            "to": "R-03",
+            "role": "MEMBER",
+            "ordinal": 1
+          },
+          {
+            "id": "e_6",
+            "from": "p7",
+            "to": "R-03",
+            "role": "MEMBER",
+            "ordinal": 2
+          },
+          {
+            "id": "e_7",
+            "from": "p3",
+            "to": "R-04",
+            "role": "MEMBER",
+            "ordinal": 1
+          },
+          {
+            "id": "e_8",
+            "from": "p4",
+            "to": "R-04",
+            "role": "MEMBER",
+            "ordinal": 2
+          }
+        ],
+        "cycle": null,
+        "warnings": []
+      },
+      "layout": {
+        "algorithmVersion": "2.0",
+        "canvasWidth": 1280.0,
+        "canvasHeight": 720.0,
+        "rootId": "p2",
+        "nodes": [
+          {
+            "id": "p8",
+            "kind": "NON_PROPOSITION",
+            "label": "p8",
+            "typeCode": "IS",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 24.0,
+            "y": 24.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "NON_PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": true,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p8"
+            ]
+          },
+          {
+            "id": "p9",
+            "kind": "NON_PROPOSITION",
+            "label": "p9",
+            "typeCode": "AS",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 24.0,
+            "y": 88.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "NON_PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": true,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p9"
+            ]
+          },
+          {
+            "id": "p2",
+            "kind": "PROPOSITION",
+            "label": "p2",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 264.0,
+            "y": 152.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p2"
+            ]
+          },
+          {
+            "id": "R-04",
+            "kind": "RELATION",
+            "label": "J(p3,p4)",
+            "typeCode": null,
+            "symbol": "⊕",
+            "expression": "J(p3,p4)",
+            "layer": 0,
+            "x": 392.0,
+            "y": 152.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "COMBINATION",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-04"
+            ]
+          },
+          {
+            "id": "p3",
+            "kind": "PROPOSITION",
+            "label": "p3",
+            "typeCode": "GF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 24.0,
+            "y": 240.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p3"
+            ]
+          },
+          {
+            "id": "p4",
+            "kind": "PROPOSITION",
+            "label": "p4",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 152.0,
+            "y": 240.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p4"
+            ]
+          },
+          {
+            "id": "R-01",
+            "kind": "RELATION",
+            "label": "S(p1,p2)",
+            "typeCode": null,
+            "symbol": "●",
+            "expression": "S(p1,p2)",
+            "layer": 1,
+            "x": 280.0,
+            "y": 240.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "SUPPORT",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-01"
+            ]
+          },
+          {
+            "id": "R-02",
+            "kind": "RELATION",
+            "label": "A(p5,S(p1,p2))",
+            "typeCode": null,
+            "symbol": "○",
+            "expression": "A(p5,S(p1,p2))",
+            "layer": 2,
+            "x": 492.0,
+            "y": 240.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "OBJECTION",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-02"
+            ]
+          },
+          {
+            "id": "p5",
+            "kind": "PROPOSITION",
+            "label": "p5",
+            "typeCode": "SM-C",
+            "symbol": null,
+            "expression": null,
+            "layer": 3,
+            "x": 588.0,
+            "y": 240.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p5"
+            ]
+          },
+          {
+            "id": "p1",
+            "kind": "PROPOSITION",
+            "label": "p1",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 2,
+            "x": 24.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p1"
+            ]
+          },
+          {
+            "id": "R-03",
+            "kind": "RELATION",
+            "label": "p6/p7",
+            "typeCode": null,
+            "symbol": "/",
+            "expression": "I(p6,p7)",
+            "layer": 0,
+            "x": 488.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "IDENTITY",
+              "shape": "IDENTITY_BOX",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-03"
+            ]
+          },
+          {
+            "id": "p6",
+            "kind": "PROPOSITION",
+            "label": "p6",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 616.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p6"
+            ]
+          },
+          {
+            "id": "p7",
+            "kind": "PROPOSITION",
+            "label": "p7",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 744.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p7"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_1",
+            "from": "p1",
+            "to": "p2",
+            "relationNodeId": "R-01",
+            "originEdgeIds": [
+              "e_1",
+              "e_2"
+            ],
+            "relationIds": [
+              "R-01"
+            ],
+            "arrow": true,
+            "style": {
+              "category": "SUPPORT",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "S(p1,p2)",
+            "symbol": "●"
+          },
+          {
+            "id": "e_3",
+            "from": "p5",
+            "to": "R-01",
+            "relationNodeId": "R-02",
+            "originEdgeIds": [
+              "e_3",
+              "e_4"
+            ],
+            "relationIds": [
+              "R-02"
+            ],
+            "arrow": true,
+            "style": {
+              "category": "OBJECTION",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "A(p5,S(p1,p2))",
+            "symbol": "○"
+          },
+          {
+            "id": "e_5",
+            "from": "p6",
+            "to": "R-03",
+            "relationNodeId": "R-03",
+            "originEdgeIds": [
+              "e_5"
+            ],
+            "relationIds": [
+              "R-03"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p6,p7)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_6",
+            "from": "p7",
+            "to": "R-03",
+            "relationNodeId": "R-03",
+            "originEdgeIds": [
+              "e_6"
+            ],
+            "relationIds": [
+              "R-03"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p6,p7)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_7",
+            "from": "p3",
+            "to": "R-04",
+            "relationNodeId": "R-04",
+            "originEdgeIds": [
+              "e_7"
+            ],
+            "relationIds": [
+              "R-04"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "COMBINATION",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "J(p3,p4)",
+            "symbol": "⊕"
+          },
+          {
+            "id": "e_8",
+            "from": "p4",
+            "to": "R-04",
+            "relationNodeId": "R-04",
+            "originEdgeIds": [
+              "e_8"
+            ],
+            "relationIds": [
+              "R-04"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "COMBINATION",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "J(p3,p4)",
+            "symbol": "⊕"
+          }
+        ],
+        "cycle": null,
+        "fold": {
+          "folded": false,
+          "hiddenNodeIds": [],
+          "hints": []
+        },
+        "warnings": [],
+        "preview": false,
+        "exportReady": false
+      },
+      "differences": [
+        {
+          "relationId": "R-02",
+          "codes": [
+            "DIRECTION_OR_TARGET_MISMATCH"
+          ]
+        },
+        {
+          "relationId": "R-04",
+          "codes": [
+            "RELATION_TYPE_MISMATCH"
+          ]
+        }
+      ],
+      "diffRelationIds": [
+        "R-02",
+        "R-04"
+      ],
+      "diffEdgeIds": [
+        "e_3",
+        "e_7",
+        "e_8"
+      ]
+    },
+    {
+      "versionId": "u_b",
+      "renderInput": {
+        "schemaVersion": "1.0",
+        "meta": {
+          "workId": "w_t_1_doc_001",
+          "caseNo": "(2023)苏0106民初18909号",
+          "pRev": "pRev-PORT40-01",
+          "rRev": null,
+          "finalId": null,
+          "gRev": "G-01",
+          "dRev": "D-01",
+          "exportReady": false,
+          "preview": false,
+          "generatedAt": "2026-12-26T02:00:00.000Z"
+        },
+        "view": "COMPARISON",
+        "nodes": [
+          {
+            "id": "p1",
+            "kind": "PROPOSITION",
+            "label": "p1",
+            "typeCode": "SF",
+            "displayNo": 1,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p2",
+            "kind": "PROPOSITION",
+            "label": "p2",
+            "typeCode": "SF",
+            "displayNo": 2,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p3",
+            "kind": "PROPOSITION",
+            "label": "p3",
+            "typeCode": "GF",
+            "displayNo": 3,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p4",
+            "kind": "PROPOSITION",
+            "label": "p4",
+            "typeCode": "SF",
+            "displayNo": 4,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p5",
+            "kind": "PROPOSITION",
+            "label": "p5",
+            "typeCode": "SM-C",
+            "displayNo": 5,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p6",
+            "kind": "PROPOSITION",
+            "label": "p6",
+            "typeCode": "SF",
+            "displayNo": 6,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p7",
+            "kind": "PROPOSITION",
+            "label": "p7",
+            "typeCode": "SF",
+            "displayNo": 7,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p8",
+            "kind": "NON_PROPOSITION",
+            "label": "p8",
+            "typeCode": "IS",
+            "displayNo": 8,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "p9",
+            "kind": "NON_PROPOSITION",
+            "label": "p9",
+            "typeCode": "AS",
+            "displayNo": 9,
+            "relationKind": null,
+            "symbol": null,
+            "expression": null,
+            "collapsed": false
+          },
+          {
+            "id": "R-01",
+            "kind": "RELATION",
+            "label": "S(p1,p2)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "S",
+            "symbol": "●",
+            "expression": "S(p1,p2)",
+            "collapsed": false
+          },
+          {
+            "id": "R-02",
+            "kind": "RELATION",
+            "label": "A(p5,p2)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "A",
+            "symbol": "○",
+            "expression": "A(p5,p2)",
+            "collapsed": false
+          },
+          {
+            "id": "R-03",
+            "kind": "RELATION",
+            "label": "I(p6,p7)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "I",
+            "symbol": "/",
+            "expression": "I(p6,p7)",
+            "collapsed": false
+          },
+          {
+            "id": "R-04",
+            "kind": "RELATION",
+            "label": "I(p3,p4)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "I",
+            "symbol": "/",
+            "expression": "I(p3,p4)",
+            "collapsed": false
+          },
+          {
+            "id": "R-05",
+            "kind": "RELATION",
+            "label": "S(p5,p2)",
+            "typeCode": null,
+            "displayNo": null,
+            "relationKind": "S",
+            "symbol": "●",
+            "expression": "S(p5,p2)",
+            "collapsed": false
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_1",
+            "from": "p1",
+            "to": "R-01",
+            "role": "SOURCE",
+            "ordinal": 1
+          },
+          {
+            "id": "e_2",
+            "from": "p2",
+            "to": "R-01",
+            "role": "TARGET",
+            "ordinal": 2
+          },
+          {
+            "id": "e_3",
+            "from": "p5",
+            "to": "R-02",
+            "role": "SOURCE",
+            "ordinal": 1
+          },
+          {
+            "id": "e_4",
+            "from": "p2",
+            "to": "R-02",
+            "role": "TARGET",
+            "ordinal": 2
+          },
+          {
+            "id": "e_5",
+            "from": "p6",
+            "to": "R-03",
+            "role": "MEMBER",
+            "ordinal": 1
+          },
+          {
+            "id": "e_6",
+            "from": "p7",
+            "to": "R-03",
+            "role": "MEMBER",
+            "ordinal": 2
+          },
+          {
+            "id": "e_7",
+            "from": "p3",
+            "to": "R-04",
+            "role": "MEMBER",
+            "ordinal": 1
+          },
+          {
+            "id": "e_8",
+            "from": "p4",
+            "to": "R-04",
+            "role": "MEMBER",
+            "ordinal": 2
+          },
+          {
+            "id": "e_9",
+            "from": "p5",
+            "to": "R-05",
+            "role": "SOURCE",
+            "ordinal": 1
+          },
+          {
+            "id": "e_10",
+            "from": "p2",
+            "to": "R-05",
+            "role": "TARGET",
+            "ordinal": 2
+          }
+        ],
+        "cycle": null,
+        "warnings": []
+      },
+      "layout": {
+        "algorithmVersion": "2.0",
+        "canvasWidth": 1280.0,
+        "canvasHeight": 720.0,
+        "rootId": "p2",
+        "nodes": [
+          {
+            "id": "p8",
+            "kind": "NON_PROPOSITION",
+            "label": "p8",
+            "typeCode": "IS",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 24.0,
+            "y": 24.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "NON_PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": true,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p8"
+            ]
+          },
+          {
+            "id": "p9",
+            "kind": "NON_PROPOSITION",
+            "label": "p9",
+            "typeCode": "AS",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 24.0,
+            "y": 88.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "NON_PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": true,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p9"
+            ]
+          },
+          {
+            "id": "p2",
+            "kind": "PROPOSITION",
+            "label": "p2",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 0,
+            "x": 136.0,
+            "y": 152.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p2"
+            ]
+          },
+          {
+            "id": "R-01",
+            "kind": "RELATION",
+            "label": "S(p1,p2)",
+            "typeCode": null,
+            "symbol": "●",
+            "expression": "S(p1,p2)",
+            "layer": 1,
+            "x": 40.0,
+            "y": 240.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "SUPPORT",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-01"
+            ]
+          },
+          {
+            "id": "R-02",
+            "kind": "RELATION",
+            "label": "A(p5,p2)",
+            "typeCode": null,
+            "symbol": "○",
+            "expression": "A(p5,p2)",
+            "layer": 1,
+            "x": 168.0,
+            "y": 240.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "OBJECTION",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-02"
+            ]
+          },
+          {
+            "id": "R-05",
+            "kind": "RELATION",
+            "label": "S(p5,p2)",
+            "typeCode": null,
+            "symbol": "●",
+            "expression": "S(p5,p2)",
+            "layer": 1,
+            "x": 264.0,
+            "y": 240.0,
+            "width": 40.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "SUPPORT",
+              "shape": "CIRCLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-05"
+            ]
+          },
+          {
+            "id": "p1",
+            "kind": "PROPOSITION",
+            "label": "p1",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 2,
+            "x": 24.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p1"
+            ]
+          },
+          {
+            "id": "p5",
+            "kind": "PROPOSITION",
+            "label": "p5",
+            "typeCode": "SM-C",
+            "symbol": null,
+            "expression": null,
+            "layer": 2,
+            "x": 152.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p5"
+            ]
+          },
+          {
+            "id": "R-03",
+            "kind": "RELATION",
+            "label": "p6/p7",
+            "typeCode": null,
+            "symbol": "/",
+            "expression": "I(p6,p7)",
+            "layer": 0,
+            "x": 360.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "IDENTITY",
+              "shape": "IDENTITY_BOX",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-03"
+            ]
+          },
+          {
+            "id": "R-04",
+            "kind": "RELATION",
+            "label": "p3/p4",
+            "typeCode": null,
+            "symbol": "/",
+            "expression": "I(p3,p4)",
+            "layer": 0,
+            "x": 488.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "IDENTITY",
+              "shape": "IDENTITY_BOX",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "R-04"
+            ]
+          },
+          {
+            "id": "p6",
+            "kind": "PROPOSITION",
+            "label": "p6",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 616.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p6"
+            ]
+          },
+          {
+            "id": "p7",
+            "kind": "PROPOSITION",
+            "label": "p7",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 744.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p7"
+            ]
+          },
+          {
+            "id": "p3",
+            "kind": "PROPOSITION",
+            "label": "p3",
+            "typeCode": "GF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 872.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p3"
+            ]
+          },
+          {
+            "id": "p4",
+            "kind": "PROPOSITION",
+            "label": "p4",
+            "typeCode": "SF",
+            "symbol": null,
+            "expression": null,
+            "layer": 1,
+            "x": 1000.0,
+            "y": 328.0,
+            "width": 72.0,
+            "height": 40.0,
+            "visible": true,
+            "style": {
+              "category": "PROPOSITION",
+              "shape": "RECTANGLE",
+              "dashed": false,
+              "translucent": false
+            },
+            "originNodeIds": [
+              "p4"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_1",
+            "from": "p1",
+            "to": "p2",
+            "relationNodeId": "R-01",
+            "originEdgeIds": [
+              "e_1",
+              "e_2"
+            ],
+            "relationIds": [
+              "R-01"
+            ],
+            "arrow": true,
+            "style": {
+              "category": "SUPPORT",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "S(p1,p2)",
+            "symbol": "●"
+          },
+          {
+            "id": "e_3",
+            "from": "p5",
+            "to": "p2",
+            "relationNodeId": "R-02",
+            "originEdgeIds": [
+              "e_3",
+              "e_4"
+            ],
+            "relationIds": [
+              "R-02"
+            ],
+            "arrow": true,
+            "style": {
+              "category": "OBJECTION",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "A(p5,p2)",
+            "symbol": "○"
+          },
+          {
+            "id": "e_5",
+            "from": "p6",
+            "to": "R-03",
+            "relationNodeId": "R-03",
+            "originEdgeIds": [
+              "e_5"
+            ],
+            "relationIds": [
+              "R-03"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p6,p7)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_6",
+            "from": "p7",
+            "to": "R-03",
+            "relationNodeId": "R-03",
+            "originEdgeIds": [
+              "e_6"
+            ],
+            "relationIds": [
+              "R-03"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p6,p7)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_7",
+            "from": "p3",
+            "to": "R-04",
+            "relationNodeId": "R-04",
+            "originEdgeIds": [
+              "e_7"
+            ],
+            "relationIds": [
+              "R-04"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p3,p4)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_8",
+            "from": "p4",
+            "to": "R-04",
+            "relationNodeId": "R-04",
+            "originEdgeIds": [
+              "e_8"
+            ],
+            "relationIds": [
+              "R-04"
+            ],
+            "arrow": false,
+            "style": {
+              "category": "IDENTITY",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "I(p3,p4)",
+            "symbol": "/"
+          },
+          {
+            "id": "e_9",
+            "from": "p5",
+            "to": "p2",
+            "relationNodeId": "R-05",
+            "originEdgeIds": [
+              "e_9",
+              "e_10"
+            ],
+            "relationIds": [
+              "R-05"
+            ],
+            "arrow": true,
+            "style": {
+              "category": "SUPPORT",
+              "dashed": false,
+              "translucent": false
+            },
+            "expression": "S(p5,p2)",
+            "symbol": "●"
+          }
+        ],
+        "cycle": null,
+        "fold": {
+          "folded": false,
+          "hiddenNodeIds": [],
+          "hints": []
+        },
+        "warnings": [],
+        "preview": false,
+        "exportReady": false
+      },
+      "differences": [
+        {
+          "relationId": "R-02",
+          "codes": [
+            "DIRECTION_OR_TARGET_MISMATCH"
+          ]
+        },
+        {
+          "relationId": "R-04",
+          "codes": [
+            "RELATION_TYPE_MISMATCH"
+          ]
+        },
+        {
+          "relationId": "R-05",
+          "codes": [
+            "RELATION_MISSING_OR_EXTRA"
+          ]
+        }
+      ],
+      "diffRelationIds": [
+        "R-02",
+        "R-04",
+        "R-05"
+      ],
+      "diffEdgeIds": [
+        "e_3",
+        "e_7",
+        "e_8",
+        "e_9"
+      ]
+    }
+  ],
+  "preview": false,
+  "exportReady": false
+}

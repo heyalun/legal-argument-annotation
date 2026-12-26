@@ -519,19 +519,17 @@ class RenderInputProjectionTest {
   }
 
   @Test
-  void rejectsUnsupportedViewsInsteadOfMasqueradingAsFull() {
+  void singleSnapshotComparisonDoesNotMasqueradeAsComparison() {
     var elements = List.of(el("P-01", "SF", 1), el("P-02", "GM-L", 2));
     var relations = List.of(ent("R-01", RelationKind.S, "S(p1, p2)",
         src("P-01"), tgt("P-02")));
     var snapshot = snapshot(elements, relations);
 
-    for (View view : List.of(View.COMPARISON, View.PROPOSITION_ROUND)) {
-      var result = RenderInputProjection.project(snapshot, view);
-      assertFalse(result instanceof Projected, view + " 未实现，不得伪装为 FULL 输出");
-      var issues = issuesOf(result);
-      assertTrue(issues.stream().anyMatch(issue -> issue.kind() == IssueKind.UNSUPPORTED_VIEW),
-          view + " 应返回 UNSUPPORTED_VIEW 诊断，实际=" + issues);
-    }
+    var result = RenderInputProjection.project(snapshot, View.COMPARISON);
+    assertFalse(result instanceof Projected, "单份快照不得伪装为多人对照输出");
+    var issues = issuesOf(result);
+    assertTrue(issues.stream().anyMatch(issue -> issue.kind() == IssueKind.UNSUPPORTED_VIEW),
+        "单快照入口应返回 UNSUPPORTED_VIEW 并指向 projectComparison，实际=" + issues);
     var full = projectViewOk(snapshot, View.FULL);
     assertEquals(View.FULL, full.view());
     assertEquals(projectOk(snapshot), full);

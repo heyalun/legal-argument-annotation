@@ -1,0 +1,121 @@
+{
+  "workId": "w_t_1_doc_001",
+  "pRev": "pRev-PORT40-01",
+  "status": "ACTIVE",
+  "docId": "doc_w_t_1_doc_001",
+  "dRev": "D-01",
+  "gRev": "G-01",
+  "cRev": "C-01",
+  "frozenAt": "2026-12-23T10:00:00.000Z",
+  "coordinateBasis": "REASONING_LOCAL",
+  "elements": [
+    {
+      "elementId": "p1",
+      "displayNo": 1,
+      "start16": 0,
+      "end16": 45,
+      "typeCode": "SF",
+      "quoteHash": "8aecf137a93201574f22c5a373a5a37c22886a946628f72ee1dd9516c2796ef8",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p2",
+      "displayNo": 2,
+      "start16": 45,
+      "end16": 74,
+      "typeCode": "SF",
+      "quoteHash": "c9a354f4ca9a31cacd1edc68f444a0e4641655ec449016e19410dfe36ab23e69",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p3",
+      "displayNo": 3,
+      "start16": 74,
+      "end16": 108,
+      "typeCode": "GF",
+      "quoteHash": "fb4fdf9d29756549834ed310414efd40278eeb1b7339ecd6d6e133305ba93a7c",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p4",
+      "displayNo": 4,
+      "start16": 108,
+      "end16": 135,
+      "typeCode": "SF",
+      "quoteHash": "9bc2d49c8eb56101d080f3d1d6490b0111fedfd6f8fb20b9cc1c32c15e8bc558",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p5",
+      "displayNo": 5,
+      "start16": 135,
+      "end16": 173,
+      "typeCode": "SM-C",
+      "quoteHash": "fa6118bbeb8fd85723ca90880370d6c3bfa1700a34004b92de1401aacf51acda",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p6",
+      "displayNo": 6,
+      "start16": 173,
+      "end16": 202,
+      "typeCode": "SF",
+      "quoteHash": "96d53f778e47a08a61c1aebba1435e98b963148cc397d6b8c382ef58fd4c33da",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p7",
+      "displayNo": 7,
+      "start16": 202,
+      "end16": 233,
+      "typeCode": "SF",
+      "quoteHash": "cc7361ee8773eb11c4ca48986db9ce17ce2ef37a47dad6a9f9c82543faa1bbb8",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p8",
+      "displayNo": 8,
+      "start16": 233,
+      "end16": 266,
+      "typeCode": "IS",
+      "quoteHash": "e5c42dd3a65dbaa48ab3bba88fd1a6b6197f5a1232e5555b206df9654ca39d9e",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    },
+    {
+      "elementId": "p9",
+      "displayNo": 9,
+      "start16": 266,
+      "end16": 288,
+      "typeCode": "AS",
+      "quoteHash": "169a754c13978374096de928cf40c3ae6d7be6acbeca71c1201a3d5859aeb900",
+      "flags": [],
+      "sourceSubmissionIds": [
+        "sub_demo_01"
+      ]
+    }
+  ]
+}
