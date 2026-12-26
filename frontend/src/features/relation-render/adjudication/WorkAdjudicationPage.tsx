@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
-import { labels } from './model.ts'
+import { labels, differenceWindow } from './model.ts'
 import { read, stillCurrent, type Snapshot } from './read.ts'
 import './review.css'
 
@@ -64,10 +64,14 @@ function Preflight({data:d}:{data:Snapshot}){
   </section>
 }
 
-export function Board({data:d}:{data:Snapshot}){
+export function Board({data:d, ranking}:{data:Snapshot; ranking?:readonly string[]}){
   const [filter,setFilter]=useState('')
   const [selected,select]=useState('')
-  const visible=d.rows.filter(r=>!filter || r.code===filter)
+  const {primary,rest,ranked}=differenceWindow(d.rows,ranking)
+  const visible=[...primary,...rest].filter(r=>!filter || r.code===filter)
+  const link=(r:Snapshot['rows'][number])=><button key={r.key} aria-pressed={r===focus} onClick={()=>select(r.key)}>
+    {r.a.userId}　↔　{r.b.userId}<small>{r.left?.relationId || '缺失'} / {r.right?.relationId || '缺失'}</small>
+  </button>
   const focus=visible.find(r=>r.key===selected) ?? visible[0]
   const ids=new Set([focus?.a,focus?.b].flatMap(v=>v?.relations.flatMap(r=>
     r===focus?.left || r===focus?.right ? r.signature.operands : []) ?? []))
@@ -81,13 +85,15 @@ export function Board({data:d}:{data:Snapshot}){
         <option value="">全部类型</option>
         {Object.entries(labels).map(([k,l])=><option key={k} value={k}>{l}</option>)}
       </select>
+      {!filter && rest.length>0 && <small>{ranked?'按影响度显示前 20 处':'未提供完整影响度排名，按报告顺序显示前 20 处'}</small>}
       {Object.entries(labels).map(([k,l])=>{
         const group=visible.filter(r=>r.code===k)
-        return group.length>0 && <details key={k+filter} open={!!filter || visible.length<=50 || k===focus?.code}>
+        const first=filter?group:primary.filter(r=>r.code===k)
+        const more=filter?[]:rest.filter(r=>r.code===k)
+        return group.length>0 && <details key={k+filter} open={first.length>0 || k===focus?.code}>
           <summary>{l} · {group.length}</summary>
-          {group.map(r=><button key={r.key} aria-pressed={r===focus} onClick={()=>select(r.key)}>
-            {r.a.userId}　↔　{r.b.userId}<small>{r.left?.relationId || '缺失'} / {r.right?.relationId || '缺失'}</small>
-          </button>)}
+          {first.map(link)}
+          {!!more.length && <details><summary>其余 {more.length} 处</summary>{more.map(link)}</details>}
         </details>
       })}
       {!visible.length && <p>没有匹配的差异</p>}

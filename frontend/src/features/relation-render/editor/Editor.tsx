@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
 import { platform } from './platform'
-import { dependencies, choices, depths, keyOf, type Endpoint, locked, matches, names, prepare } from './model'
+import { templates, templateInputs, dependencies, choices, depths, keyOf, type Endpoint, locked, matches, names, prepare } from './model'
 import type { Draft, Kind, Scope, Source } from './model'
 import { GraphPreview } from './GraphPreview'
 import { advance, type Layout, type Revision } from './workflow'
+import { DraftMap } from './DraftMap'
 import { Tree } from './Tree'
 import './editor.css'
 
@@ -29,6 +30,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const [empty, setEmpty] = useState(false)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
+  const [template,setTemplate] = useState(0)
   const [kind, setKind] = useState<Kind>('S')
   const [ids, setIds] = useState<(Endpoint | undefined)[]>([undefined,undefined])
   const [exception, setException] = useState('')
@@ -40,6 +42,8 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     s.frozen?.status === 'ACTIVE' ? s.frozen.points : []
 
   const rows = draft?.relations ?? []
+  const pattern=templates[template]
+  const inner=templateInputs(template,points,rows)
   const levels = depths(rows)
   const deep = rows.filter(r => levels.get(r.relationId)! > 5)
   const warnings = rows.flatMap(r => (r.warnings ?? []).map(w => ({r,w})))
@@ -50,6 +54,16 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const stale = group ? selected.length !== ids.length : selected.some((o,i) => !o && ids[i])
   const slots = [...selected]
   while (slots.length < 2) slots.push(undefined)
+
+  const slot = group || !ids[0] ? 0 : 1
+  const available = options[slot].filter(o => group || keyOf(o) !== keys[1-slot])
+  function pick(o: Endpoint) {
+    if (group) {
+      select(kind, keys.includes(keyOf(o)) ? ids.filter(x => x && keyOf(x)!==keyOf(o)) : [...ids,o])
+    } else {
+      select(kind, ids.map((old,i) => i===slot ? o : old))
+    }
+  }
 
   const pending = selected.flatMap(o => o ? [o] : [])
   const pendingDepth = 1 + Math.max(0,...pending.map(o => o.kind === 'RELATION' ? levels.get(o.id)! : 0))
@@ -150,11 +164,41 @@ function Session({ s, source }: { s: Scope; source: Source }) {
       <h2>关系标注</h2></div>
       <button disabled={busy} onClick={() => void reload()}>读取最新草稿</button></header>
     <p role="status">{busy ? '处理中…' : message} {busy ? '' : block}</p>
+    {draft && points.length>0 && <>
+    <DraftMap points={points} rows={rows} levels={levels}
+      selected={keys} available={available} pick={pick} disabled={busy || !!block}
+      prompt={block ? '只读' : names[kind]+' · '+(group ? '点选或取消成员' : !ids[0] ? '选择起点' : '选择或更换终点')}/>
+    {!block && <header className="rr-map-tools">
+      <strong>{kind}({slots.map(o=>o?.label.split('　')[0] ?? '___').join(', ')})</strong>
+      <button disabled={busy} onClick={()=>select(kind)}>清空端点</button>
+      <button disabled={busy || stale || pending.length<2} onClick={()=>void write()}>保存图中关系</button>
+    </header>}
+    </>}
     <div className="rr-cols">
       <article><h3>新增关系</h3>
         <fieldset disabled={busy || !!block}>
           <nav>{(Object.keys(names) as Kind[]).map(k =>
             <button key={k} aria-pressed={k === kind} onClick={() => select(k)}>{k} {names[k]}</button>)}</nav>
+          <details className="rr-template">
+            <summary>按嵌套模板填入端点</summary>
+            <select aria-label="嵌套模板" value={template} onChange={e=>setTemplate(Number(e.target.value))}>
+              {templates.map((t,i)=><option key={t.label} value={i}>{i+1} · {t.label}</option>)}
+            </select>
+            {inner.length < (pattern.outer==='J'?2:1) ? <p>{pattern.hint}</p> : <>
+              <small>{pattern.outer==='J'?'选择两条或更多匹配，再确认保存。':'点选已存关系填入内层，再选择另一端。'}</small>
+              {inner.map(r=>{
+                const endpoint:Endpoint={kind:'RELATION',id:r.relationId}
+                const chosen=kind===pattern.outer && keys.includes(keyOf(endpoint))
+                const members=kind==='J' ? ids.filter(o=>o && inner.some(v=>o.kind==='RELATION' && v.relationId===o.id)) : []
+                return <button type="button" key={r.relationId} aria-pressed={chosen}
+                  onClick={()=>select(pattern.outer,pattern.outer==='J' ?
+                    chosen ? members.filter(o=>o?.id!==r.relationId) : [...members,endpoint] :
+                    pattern.outer==='A' ? [undefined,endpoint] : [endpoint,undefined])}>
+                  {chosen?'✓ ':''}#{r.seq} {r.expression}
+                </button>
+              })}
+            </>}
+          </details>
           <div className="rr-template">
             <b>{kind}({slots.map(o => o?.label.split('　')[0] ?? '___').join(', ')})</b>
             <small>{{S:'S(J, pj) 或 S(M, pj)',A:'A(po, S)',M:'M(J, pg) · 组合成员须全为个别判断',

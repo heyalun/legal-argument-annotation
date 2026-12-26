@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { citations, locate } from './model.ts'
+import { citations, locate, differenceWindow } from './model.ts'
 import { sample } from './sample.ts'
 import { read, stillCurrent } from './read.ts'
 import { setActorId } from '../../../api/client.ts'
@@ -85,5 +85,21 @@ test('2 至 5 份版本与两人平票',()=>{
     const rows=locate({workId,pRev,versions,comparisons},null)
     assert.equal(rows.length,n-1)
     assert.match(rows[0].note,n===2?/平票/:/少数派多余/)
+  }
+})
+
+test('50 项全显，51 项按完整排名展开 20 项；错误或缺失排名回退报告顺序',()=>{
+  const rows=Array.from({length:51},(_,i)=>({key:String(i)}))
+  const keys=rows.map(r=>r.key).reverse()
+  assert.equal(differenceWindow(rows.slice(1)).primary.length,50)
+  const {primary,rest,ranked}=differenceWindow(rows,keys)
+  assert.ok(ranked)
+  assert.equal(primary.length,20)
+  assert.deepEqual([...primary,...rest].map(r=>r.key),keys)
+  for(const bad of [undefined,keys.slice(1),keys.map(()=>keys[0]),['old',...keys.slice(1)]]) {
+    const result=differenceWindow(rows,bad)
+    assert.equal(result.ranked,false)
+    assert.deepEqual(result.primary,rows.slice(0,20))
+    assert.deepEqual(result.rest,rows.slice(20))
   }
 })

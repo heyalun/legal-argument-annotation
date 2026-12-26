@@ -43,3 +43,13 @@
 .rr-row:focus { background:#fff4dc; outline:2px solid #8a3f00 }
 .rr-editor .rr-template button { color:#8a3f00; text-align:left; text-decoration:underline; border:0; padding:4px; background:transparent }
 @media(max-width:420px){ .rr-editor nav button { font-size:13px } }
+.rr-map { margin-bottom:18px }
+.rr-canvas { overflow:auto; max-height:360px; background:#f7fafc; margin-top:12px }
+.rr-editor button.rr-node { position:absolute; transform:translate(-50%,-50%); width:122px; height:40px; padding:0; touch-action:none; user-select:none; border-color:currentColor }
+.rr-editor button.rr-node[data-circle=true] { width:40px; border-radius:50% }
+.rr-node b { font:24px/1 sans-serif }
+.rr-node span { position:absolute; top:40px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#f7fafc }
+.rr-editor button.rr-node[aria-disabled=true] { cursor:grab; border-style:dashed }
+.rr-editor button.rr-node[aria-pressed=true] { background:#fff0c5; outline:2px solid #ba7500; color:#533100 }
+.rr-map-tools { margin:0 0 16px; padding:0 8px }
+.rr-map-tools strong { flex:1 1 170px }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { prepare, locked, dependencies, eligible, matches } from './model.ts'
+import { templateInputs, prepare, locked, dependencies, eligible, matches } from './model.ts'
 import { platform } from './platform.ts'
 import { setActorId } from '../../../api/client.ts'
 
@@ -107,4 +107,16 @@ test('逐层构造、共享引用、同一历史与五层边界',()=>{
   assert.match(depthWarning(6),/建议拆分/)
   assert.throws(()=>depths([synthetic]))
   assert.throws(()=>depths([{relationId:j.id,operands:[j]}]))
+})
+
+test('六类模板只列可引用的内层，M 的组合侧不能含一般判断',()=>{
+  const p=id=>({kind:'PROPOSITION',id})
+  const r=id=>({kind:'RELATION',id})
+  const rows=[
+    ['j','J',[p('0'),p('1')]],['bad','J',[p('1'),p('2')]],
+    ['m','M',[p('1'),p('2')]],['nested','M',[r('j'),p('2')]],
+    ['s','S',[r('nested'),p('1')]]
+  ].map(([relationId,kind,operands])=>({relationId,kind,operands}))
+  assert.deepEqual([0,1,2,3,4,5].map(i=>templateInputs(i,points,rows).map(x=>x.relationId)),
+    [['j'],['m','nested'],['j','bad'],['m','nested'],['s'],['nested']])
 })
