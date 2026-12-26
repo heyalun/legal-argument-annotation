@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
+import { useSessionToken } from './api/useActor'
 import { PlatformLayout } from './features/platform/PlatformLayout'
 import { AccountsPage } from './features/platform/pages/AccountsPage'
 import { AuditPage } from './features/platform/pages/AuditPage'
 import { BackupPage } from './features/platform/pages/BackupPage'
 import { DashboardPage } from './features/platform/pages/DashboardPage'
 import { InputPrepPage } from './features/input'
+import { LoginPage } from './features/platform/pages/LoginPage'
 import { NotFoundPage } from './features/platform/pages/NotFoundPage'
 import { NotificationsPage } from './features/platform/pages/NotificationsPage'
 import { TaskDetailPage } from './features/platform/pages/TaskDetailPage'
@@ -55,12 +57,27 @@ function AppRoutes() {
   return <NotFoundPage />
 }
 
+function AppShell() {
+  const { location } = useRouter()
+  const token = useSessionToken()
+
+  if (location.path === '/login') {
+    return token ? <Redirect to="/platform" /> : <LoginPage />
+  }
+  if (!token) {
+    return <Redirect to="/login" />
+  }
+  return (
+    <PlatformLayout>
+      <AppRoutes />
+    </PlatformLayout>
+  )
+}
+
 export default function App() {
   return (
     <RouterProvider>
-      <PlatformLayout>
-        <AppRoutes />
-      </PlatformLayout>
+      <AppShell />
     </RouterProvider>
   )
 }

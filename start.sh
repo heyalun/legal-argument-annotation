@@ -35,10 +35,11 @@ if [ ! -f "$JAR" ]; then
 fi
 
 echo "[3/3] 启动服务：$URL   （按 Ctrl+C 停止）"
+echo "      本地演示登录：账号 u_creator / u_admin / u_ann1 等，默认口令 Demo@1234（可用 --la.demo.default-password 或环境变量覆盖）"
 (
   sleep 4
   if command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1 || true
   elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
   fi
 ) &
-exec java -jar "$JAR" --server.port=8080
+exec java -jar "$JAR" --server.port=8080 --la.demo.seed-actors=true

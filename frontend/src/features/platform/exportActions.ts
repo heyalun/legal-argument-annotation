@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, getActorId } from '../../api/client.ts'
+import { ApiError, apiRequest, authHeaders, getActorId } from '../../api/client.ts'
 
 export type ExportFormat = 'JSON' | 'CSV' | 'SVG' | 'PNG' | 'PDF'
 
@@ -49,10 +49,9 @@ export async function fetchExportFile(options: {
   requestActor: string
   fallbackFilename?: string
 }): Promise<ExportFileOutcome> {
-  const headers: Record<string, string> = {}
-  if (options.requestActor) {
-    headers['X-Actor-Id'] = options.requestActor
-  }
+  const headers: Record<string, string> = options.requestActor
+    ? authHeaders(options.requestActor)
+    : {}
   let response: Response
   try {
     response = await fetch(

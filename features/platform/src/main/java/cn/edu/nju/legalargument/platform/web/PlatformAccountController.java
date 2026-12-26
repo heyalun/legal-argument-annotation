@@ -4,6 +4,7 @@ import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
+import cn.edu.nju.legalargument.platform.kernel.AuthSessionStore;
 import cn.edu.nju.legalargument.platform.kernel.PasswordHasher;
 import cn.edu.nju.legalargument.platform.kernel.PlatformKernel;
 import cn.edu.nju.legalargument.platform.kernel.PlatformStore;
@@ -57,12 +58,17 @@ public class PlatformAccountController {
   private final PlatformKernel kernel;
   private final PlatformStore store;
   private final ContractCatalog catalog;
+  private final AuthSessionStore sessions;
 
   public PlatformAccountController(
-      PlatformKernel kernel, PlatformStore store, ContractCatalog catalog) {
+      PlatformKernel kernel,
+      PlatformStore store,
+      ContractCatalog catalog,
+      AuthSessionStore sessions) {
     this.kernel = kernel;
     this.store = store;
     this.catalog = catalog;
+    this.sessions = sessions;
   }
 
   @GetMapping("/accounts")
@@ -169,6 +175,9 @@ public class PlatformAccountController {
               actor.id(),
               existing.revision() + 1);
       store.putActor(updated);
+      if (!updated.enabled()) {
+        sessions.revokeActor(userId);
+      }
       Map<String, Object> before = accountView(existing);
       Map<String, Object> after = accountView(updated);
       kernel.recordAudit(
@@ -223,6 +232,7 @@ public class PlatformAccountController {
               actor.id(),
               existing.revision() + 1);
       store.putActor(updated);
+      sessions.revokeActor(userId);
       Map<String, Object> before = accountView(existing);
       Map<String, Object> after = accountView(updated);
       kernel.recordAudit(
@@ -420,7 +430,7 @@ public class PlatformAccountController {
         List.of(new ErrorResponse.Detail(field, objectId, reason, expected)));
   }
 
-  private static Map<String, Object> accountView(Actor actor) {
+  static Map<String, Object> accountView(Actor actor) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("userId", actor.id());
     view.put("roles", sortedCodes(actor.roles()));

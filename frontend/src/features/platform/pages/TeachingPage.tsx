@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { apiRequest, getActorId } from '../../../api/client'
+import { apiRequest, authHeaders, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { useRouter } from '../../../router'
 import { TeachingPracticePage } from '../../input/TeachingPracticePage'
@@ -160,7 +160,10 @@ export function TeachingPage() {
   const learningRequest = useCallback<typeof fetch>(
     async (input, init) => {
       const headers = new Headers(init?.headers)
-      if (actorId) headers.set('X-Actor-Id', actorId)
+      const auth = authHeaders(actorId)
+      for (const [name, value] of Object.entries(auth)) {
+        headers.set(name, value)
+      }
       return fetch(input, { ...init, headers, cache: 'no-store' })
     },
     [actorId],

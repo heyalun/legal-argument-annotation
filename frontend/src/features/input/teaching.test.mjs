@@ -10,7 +10,7 @@ function installWindow(hash) {
   globalThis.window = {
     location: { hash, pathname: '/', search: '' },
     localStorage: {
-      getItem: () => '',
+      getItem: (key) => (key === 'la.sessionToken' ? 'test-session-token' : ''),
       setItem: () => {},
       removeItem: () => {},
     },

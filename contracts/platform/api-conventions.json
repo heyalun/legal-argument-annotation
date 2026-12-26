@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.31",
+  "contractVersion": "v1.32",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-26",
@@ -78,6 +78,20 @@
       ],
       "sources": [
         "设计 §6.6.1"
+      ]
+    },
+    {
+      "name": "Authorization",
+      "requiredOn": "登录后全部受保护接口（/api/v1/health 与 POST /api/v1/auth/login 除外）",
+      "rules": [
+        "取值为 Bearer <token>，token 由 POST /api/v1/auth/login 签发",
+        "携带 Authorization 时以会话解析出的主体为准并覆盖请求中的 X-Actor-Id；令牌无效或过期时清空该头，由认证步骤返回 401 UNAUTHENTICATED",
+        "会话固定 8 小时过期；登出、账号停用或密码重置后立即失效",
+        "不参与幂等判定，不写业务审计"
+      ],
+      "sources": [
+        "设计 V5.0 §6.4",
+        "errors.json UNAUTHENTICATED"
       ]
     }
   ],
@@ -418,9 +432,27 @@
       "method": "*",
       "path": "/…",
       "note": "其余教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
+    },
+    {
+      "domain": "platform",
+      "method": "POST",
+      "path": "/auth/login",
+      "note": "正式登录（v1.32，完整路径 /api/v1/auth/login）：匿名接口，不要求 Idempotency-Key / If-Match，不写业务审计或幂等回执。请求体 {actorId, password}，拒绝未知字段；actorId 须匹配 ^[A-Za-z0-9._-]{1,128}$、password 须为非空字符串（缺失/类型错误 422 INVALID_OPERAND）；账号不存在、未设置口令、口令不匹配或 active=false 统一 401 UNAUTHENTICATED（不区分原因，未知账号仍执行等时哈希比较）。成功签发 256 位随机不透明会话令牌（服务端仅存 SHA-256 摘要，固定 8 小时过期），返回 200 {token, tokenType:\"Bearer\", expiresAt, actor:账号视图}，响应 Cache-Control: no-store，不回显口令或密码哈希；不提供自助注册。"
+    },
+    {
+      "domain": "platform",
+      "method": "POST",
+      "path": "/auth/logout",
+      "note": "退出登录（v1.32，完整路径 /api/v1/auth/logout）：要求有效会话（Authorization: Bearer）；不要求 Idempotency-Key / If-Match，不写业务审计或幂等回执；立即吊销当前令牌并返回 200 {loggedOut:true}；无有效会话或令牌已失效统一 401 UNAUTHENTICATED。"
+    },
+    {
+      "domain": "platform",
+      "method": "GET",
+      "path": "/auth/me",
+      "note": "当前登录主体（v1.32，完整路径 /api/v1/auth/me）：要求有效会话（兼容开关开启时亦可 X-Actor-Id）；只读，不写审计或回执，响应 Cache-Control: no-store，返回 200 账号视图 {userId, roles, classId, systemPermissions, active, createdAt, createdBy, updatedAt, updatedBy, passwordUpdatedAt, revision, etag}，不含口令或密码哈希；账号停用后返回 401 UNAUTHENTICATED。"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。 v1.31 追加教学域 POST /learning-admin/examples、POST /learning-admin/grants、POST /learning-admin/grants/{grantId}/revoke（F9 正式学习示例受控发布/替换、独立对象授予与原授予人撤回；平台生成正式 rRev=R-01 与正式关系 ID 且绝不沿用候选 ID；标准集 published=true 不构成授权；授撤即时生效并写 OTHER/PERSONNEL_CHANGE 审计与幂等回执）。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。 v1.31 追加教学域 POST /learning-admin/examples、POST /learning-admin/grants、POST /learning-admin/grants/{grantId}/revoke（F9 正式学习示例受控发布/替换、独立对象授予与原授予人撤回；平台生成正式 rRev=R-01 与正式关系 ID 且绝不沿用候选 ID；标准集 published=true 不构成授权；授撤即时生效并写 OTHER/PERSONNEL_CHANGE 审计与幂等回执）。 v1.32 追加正式登录会话认证：`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` 与 `Authorization: Bearer <token>` 约定（登录/登出免幂等键且不写业务审计，会话固定 8 小时过期，登出/停用/重置密码即时吊销；默认关闭裸 X-Actor-Id，仅 la.auth.allow-legacy-actor-header=true 本地联调/既有契约测试兼容；初始管理员由 LA_AUTH_BOOTSTRAP_ADMIN_ID/LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD 引导，演示模式账号默认口令 Demo@1234）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",
@@ -460,5 +492,23 @@
         "IF-SW-05"
       ]
     }
-  ]
+  ],
+  "authentication": {
+    "scheme": "Authorization: Bearer <session-token>",
+    "login": "POST /api/v1/auth/login 请求体 {actorId, password} → 200 {token, tokenType:\"Bearer\", expiresAt, actor}",
+    "me": "GET /api/v1/auth/me → 200 账号视图（不含口令或密码哈希）",
+    "logout": "POST /api/v1/auth/logout → 200 {loggedOut:true}",
+    "token": "256 位随机不透明令牌（base64url），仅登录响应返回一次，服务端内存仅保存 SHA-256 摘要；固定 8 小时过期；不写入平台运行态快照与整场备份",
+    "password": "复用账号 PBKDF2-HMAC-SHA256 加盐哈希校验；不提供自助注册；账号不存在、未设口令、密码错误或已停用统一 401 UNAUTHENTICATED",
+    "exemptions": "登录与登出不要求 Idempotency-Key / If-Match，不写业务审计或幂等回执；/api/v1/health 与 POST /api/v1/auth/login 为匿名接口",
+    "revocation": "登出、账号 active=false、重置密码立即吊销会话；每次请求从主体目录读取角色与系统权限",
+    "legacyHeader": "la.auth.allow-legacy-actor-header 默认 false；仅本地联调与既有契约测试可开启裸 X-Actor-Id，正式部署关闭",
+    "bootstrap": "全新部署侧可用环境变量 LA_AUTH_BOOTSTRAP_ADMIN_ID / LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD 创建仅持 ACCOUNT_MANAGE 的初始管理员；演示模式 --la.demo.seed-actors=true 下演示账号默认口令 Demo@1234（la.demo.default-password 可覆盖）",
+    "sources": [
+      "errors.json UNAUTHENTICATED",
+      "FR-F14-09",
+      "设计 V5.0 §6.4",
+      "设计 V5.0 §8.4.1"
+    ]
+  }
 }

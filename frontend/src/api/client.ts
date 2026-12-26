@@ -1,4 +1,5 @@
 const ACTOR_STORAGE_KEY = 'la.actorId'
+const SESSION_STORAGE_KEY = 'la.sessionToken'
 
 type ActorListener = () => void
 
@@ -34,6 +35,59 @@ export function setActorId(next: string): void {
   listeners.forEach((listener) => listener())
 }
 
+export function getSessionToken(): string {
+  try {
+    return window.localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function setSession(token: string, actorId: string): void {
+  const nextToken = token.trim()
+  cachedActorId = actorId.trim()
+  try {
+    if (nextToken) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, nextToken)
+    } else {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY)
+    }
+    if (cachedActorId) {
+      window.localStorage.setItem(ACTOR_STORAGE_KEY, cachedActorId)
+    } else {
+      window.localStorage.removeItem(ACTOR_STORAGE_KEY)
+    }
+  } catch {
+    // 本地存储不可用时仅保留内存态
+  }
+  listeners.forEach((listener) => listener())
+}
+
+export function clearSession(): void {
+  cachedActorId = ''
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY)
+    window.localStorage.removeItem(ACTOR_STORAGE_KEY)
+  } catch {
+    // 本地存储不可用时仅保留内存态
+  }
+  listeners.forEach((listener) => listener())
+}
+
+/** 认证头：正式会话使用 Authorization: Bearer；保留 X-Actor-Id 供本地联调与契约测试兼容。 */
+export function authHeaders(actorId?: string): Record<string, string> {
+  const headers: Record<string, string> = {}
+  const token = getSessionToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  const resolvedActor = actorId ?? getActorId()
+  if (resolvedActor) {
+    headers['X-Actor-Id'] = resolvedActor
+  }
+  return headers
+}
+
 export function subscribeActor(listener: ActorListener): () => void {
   listeners.add(listener)
   return () => {
@@ -54,6 +108,8 @@ export type ApiRequestOptions = {
   ifMatch?: string
   idempotencyKey?: string
   autoIdempotency?: boolean
+  /** 登录等匿名接口：不携带会话令牌与操作人头。 */
+  anonymous?: boolean
 }
 
 export class ApiError extends Error {
@@ -73,9 +129,8 @@ export class ApiError extends Error {
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET'
   const headers: Record<string, string> = { Accept: 'application/json' }
-  const actorId = getActorId()
-  if (actorId) {
-    headers['X-Actor-Id'] = actorId
+  if (!options.anonymous) {
+    Object.assign(headers, authHeaders())
   }
   const idempotencyKey =
     options.idempotencyKey ?? (options.autoIdempotency ? newIdempotencyKey() : undefined)
@@ -136,6 +191,22 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       }
     } else if (typeof payload === 'string' && payload.trim()) {
       message = payload
+    }
+    if (
+      response.status === 401 &&
+      code === 'UNAUTHENTICATED' &&
+      !options.anonymous &&
+      !path.startsWith('auth/') &&
+      getSessionToken()
+    ) {
+      clearSession()
+      try {
+        if (typeof window !== 'undefined' && window.location && window.location.hash !== '#/login') {
+          window.location.hash = '#/login'
+        }
+      } catch {
+        // 无浏览器环境（测试）时不跳转
+      }
     }
     throw new ApiError(response.status, message, code, details)
   }

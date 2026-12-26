@@ -58,7 +58,7 @@ public class PlatformBackupService {
 
   public static final String BACKUP_FORMAT = "legal-argument-platform-backup";
   public static final String FORMAT_VERSION = "1.0";
-  public static final String CONTRACT_VERSION = "v1.31";
+  public static final String CONTRACT_VERSION = "v1.32";
 
   private static final String ACTION_RESTORE = "SYSTEM_RESTORE";
   private static final String ACTION_RESTORE_FAILED = "SYSTEM_RESTORE_FAILED";

@@ -19,9 +19,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * 平台内核：按 contracts/platform/gates.json 的 7 步判定顺序执行公共约束。
@@ -36,8 +40,10 @@ import org.springframework.stereotype.Service;
  *   <li>PAYLOAD：字段/结构非法 → 422 INVALID_OPERAND
  * </ol>
  *
- * <p>认证方式在骨架阶段为请求头 {@code X-Actor-Id}（用户目录由 {@link PlatformStore} 提供），
- * 正式接入会话认证后只替换 {@link #authenticate(String)} 的解析来源，判定顺序不变。
+ * <p>认证方式自 v1.32 起为登录会话令牌（{@code Authorization: Bearer <token>}）：会话过滤器校验令牌后
+ * 写入已验证主体请求属性，{@link #authenticate(String)} 据此放行；本地联调与既有契约测试可通过
+ * {@code la.auth.allow-legacy-actor-header=true} 临时恢复 {@code X-Actor-Id} 骨架占位（默认关闭）。
+ * 判定顺序不变。
  */
 @Service
 public class PlatformKernel {
@@ -80,11 +86,17 @@ public class PlatformKernel {
   private final PlatformStore store;
   private final ContractCatalog catalog;
   private final ObjectMapper mapper;
+  private final boolean allowLegacyActorHeader;
 
-  public PlatformKernel(PlatformStore store, ContractCatalog catalog, ObjectMapper mapper) {
+  public PlatformKernel(
+      PlatformStore store,
+      ContractCatalog catalog,
+      ObjectMapper mapper,
+      @Value("${la.auth.allow-legacy-actor-header:false}") boolean allowLegacyActorHeader) {
     this.store = store;
     this.catalog = catalog;
     this.mapper = mapper;
+    this.allowLegacyActorHeader = allowLegacyActorHeader;
   }
 
   // ---------- 步骤 1：认证 ----------
@@ -93,10 +105,26 @@ public class PlatformKernel {
     if (actorHeader == null || actorHeader.isBlank()) {
       throw new ApiException("UNAUTHENTICATED");
     }
+    String actorId = actorHeader.trim();
+    if (!allowLegacyActorHeader && !actorId.equals(verifiedSessionActorId())) {
+      throw new ApiException("UNAUTHENTICATED");
+    }
     return store
-        .findActor(actorHeader.trim())
+        .findActor(actorId)
         .filter(Actor::enabled)
         .orElseThrow(() -> new ApiException("UNAUTHENTICATED"));
+  }
+
+  private static String verifiedSessionActorId() {
+    RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+    if (attributes instanceof ServletRequestAttributes servletAttributes) {
+      Object value =
+          servletAttributes.getRequest().getAttribute(AuthSessionStore.REQUEST_ATTRIBUTE);
+      if (value instanceof String actorId && !actorId.isBlank()) {
+        return actorId;
+      }
+    }
+    return null;
   }
 
   // ---------- 步骤 2：可见性 ----------

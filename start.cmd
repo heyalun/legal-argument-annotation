@@ -59,6 +59,8 @@ if not exist "%JAR%" (
 )
 
 echo [3/3] 启动服务：%URL%   （按 Ctrl+C 停止）
+
+echo      本地演示登录：账号 u_creator / u_admin / u_ann1 等，默认口令 Demo@1234（可用 --la.demo.default-password 覆盖）
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 4; Start-Process '%URL%'" >nul 2>nul
-java -jar "%JAR%" --server.port=8080
+java -jar "%JAR%" --server.port=8080 --la.demo.seed-actors=true
 endlocal

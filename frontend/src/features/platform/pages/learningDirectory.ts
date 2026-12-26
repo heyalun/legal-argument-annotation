@@ -1,5 +1,6 @@
 import dictionary from '../../../../../contracts/input/label-dictionary.json'
 import relationGrammar from '../../../../../contracts/relation-render/relation-grammar.json'
+import { authHeaders } from '../../../api/client'
 import type { KnowledgePoint } from '../../relation-render/learning/knowledge'
 
 export type KnowledgePointEntry = {
@@ -46,7 +47,7 @@ export async function fetchKnowledgePointMap(
   const response = await fetch(path, {
     signal,
     cache: 'no-store',
-    headers: { 'X-Actor-Id': actorId, Accept: 'application/json' },
+    headers: { ...authHeaders(actorId), Accept: 'application/json' },
   })
   if (!response.ok) {
     return {}

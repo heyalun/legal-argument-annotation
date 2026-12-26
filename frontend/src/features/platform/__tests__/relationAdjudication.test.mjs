@@ -251,7 +251,7 @@ test('工作项路由挂载关系裁定与定稿页面', async () => {
   const prevWindow = globalThis.window
   globalThis.window = {
     location: { hash: '#/platform/works/w_demo_01/relation-adjudication', pathname: '/', search: '' },
-    localStorage: { getItem: () => '', setItem: () => {}, removeItem: () => {} },
+    localStorage: { getItem: (key) => (key === 'la.sessionToken' ? 'test-session-token' : ''), setItem: () => {}, removeItem: () => {} },
     addEventListener: () => {},
     removeEventListener: () => {},
   }

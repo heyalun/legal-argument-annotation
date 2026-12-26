@@ -113,11 +113,8 @@ export function DashboardPage() {
 
       {!actorId && (
         <div className="notice notice-warn">
-          <strong>尚未设置操作人</strong>
-          <p>
-            在右上角填写已在后端主体目录注册的主体 ID 并点击“应用”，请求会携带{' '}
-            <code>X-Actor-Id</code>。未设置时所有需要认证的接口都会返回 401。
-          </p>
+          <strong>登录状态已失效</strong>
+          <p>请返回登录页重新登录；未登录时所有需要认证的接口都会返回 401。</p>
         </div>
       )}
 

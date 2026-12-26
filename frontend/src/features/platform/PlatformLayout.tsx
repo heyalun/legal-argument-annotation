@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, setActorId } from '../../api/client'
+import { useEffect, useState, type ReactNode } from 'react'
+import { apiRequest, clearSession } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useRouter } from '../../router'
 
 type Health = { status: string; components?: Record<string, string> }
+type MeView = { userId: string; roles?: string[]; systemPermissions?: string[] }
 
 const PLATFORM_NAV = [
   { to: '/platform', label: '平台总览', exact: true },
@@ -82,12 +83,31 @@ function HealthFooter() {
 }
 
 export function PlatformLayout({ children }: { children: ReactNode }) {
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
   const actorId = useActorId()
-  const [draftActor, setDraftActor] = useState(actorId)
+  const [me, setMe] = useState<MeView | null>(null)
+  const [loggingOut, setLoggingOut] = useState(false)
 
   useEffect(() => {
-    setDraftActor(actorId)
+    if (!actorId) {
+      setMe(null)
+      return
+    }
+    let active = true
+    apiRequest<MeView>('auth/me')
+      .then((value) => {
+        if (active) {
+          setMe(value)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setMe(null)
+        }
+      })
+    return () => {
+      active = false
+    }
   }, [actorId])
 
   const workMatch = location.path.match(/^\/platform\/works\/([^/]+)/)
@@ -100,12 +120,23 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
     }
   }
 
-  const applyActor = (event: FormEvent) => {
-    event.preventDefault()
-    setActorId(draftActor)
+  const logout = async () => {
+    setLoggingOut(true)
+    try {
+      await apiRequest('auth/logout', { method: 'POST' })
+    } catch {
+      // 会话已失效时仍清理本地登录态
+    } finally {
+      clearSession()
+      setLoggingOut(false)
+      navigate('/login')
+    }
   }
 
   const teachingMode = location.path === '/teaching' || location.path.startsWith('/teaching/')
+  const roleSummary = me
+    ? [...(me.roles ?? []), ...(me.systemPermissions ?? [])].join(' / ')
+    : ''
 
   return (
     <div className="app-shell">
@@ -127,24 +158,20 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           </Link>
         </nav>
 
-        <form className="actor-switcher" onSubmit={applyActor}>
-          <label htmlFor="actor-id">操作人（X-Actor-Id）</label>
-          <div className="actor-inputs">
-            <input
-              id="actor-id"
-              value={draftActor}
-              onChange={(event) => setDraftActor(event.target.value)}
-              placeholder="输入已注册主体 ID"
-              autoComplete="off"
-            />
-            <button type="submit" className="btn btn-secondary">
-              应用
-            </button>
+        <div className="session-box">
+          <div className="session-ident">
+            <span className="session-user">当前用户：{actorId || '未登录'}</span>
+            <span className="session-roles">{roleSummary || '已建立会话'}</span>
           </div>
-          <span className={actorId ? 'actor-state ok' : 'actor-state warn'}>
-            {actorId ? `当前：${actorId}` : '未设置操作人，写请求将返回 401'}
-          </span>
-        </form>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={logout}
+            disabled={loggingOut}
+          >
+            {loggingOut ? '正在退出…' : '退出登录'}
+          </button>
+        </div>
       </header>
 
       <div className="app-body">

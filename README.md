@@ -89,9 +89,9 @@
 |---|---|---|
 | `pom.xml`、`mvnw`、`mvnw.cmd`、`.mvn/` | 聚合 POM 与 Maven Wrapper | 甲 |
 | `argument-core/` | 共享规则纯计算（`TextInterval` 等值对象），无 Spring / HTTP / SQL 依赖 | 甲（共享内核，改动由甲合并） |
-| `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/`（两库迁移与运行态持久化） | 甲 |
+| `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、正式登录与会话认证（`/api/v1/auth/login|logout|me`，默认强制 Bearer 会话）、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/`（两库迁移与运行态持久化） | 甲 |
 | `features/input/` `features/proposition/` `features/relation-render/` | 各自域的空模块（`package-info.java` + README） | 乙 / 丙 / 丁 |
-| `frontend/` | React + Vite + TS 平台端页面：哈希路由（任务 / 工作项 / 通知 / 审计 / 账号 / 备份 / 各域页面与教学支持）+ `X-Actor-Id` 与幂等头封装；域页面放 `frontend/src/features/<域>/` | 各域 |
+| `frontend/` | React + Vite + TS 平台端页面：正式登录页（`#/login`）与会话失效回登录、哈希路由（任务 / 工作项 / 通知 / 审计 / 账号 / 备份 / 各域页面与教学支持）+ `Authorization: Bearer` 与幂等头封装；域页面放 `frontend/src/features/<域>/` | 各域 |
 | `compose.yaml`、`.env.example` | PostgreSQL 两实例：`db-formal` 5432 / `db-teaching` 5433，各自独立卷与口令 | 甲 |
 
 启动（开发模式：前后端分离热更新）：
@@ -100,8 +100,10 @@
 # 后端（8080）
 ./mvnw -B package        # Windows cmd/PowerShell 用 mvnw.cmd -B package
 java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
-# 联调演示（可选）：加 --la.demo.seed-actors=true 预置演示主体（默认不生效）：
-# u_creator（含 AUDIT_READ）、u_ann1/u_ann2/u_adj、u_rel1/u_rel2/u_rel_adj、u_teacher、u_student
+# 联调演示（可选）：加 --la.demo.seed-actors=true 预置演示主体及默认口令（默认不生效）：
+# u_creator（含 AUDIT_READ）、u_ann1/u_ann2/u_adj、u_rel1/u_rel2/u_rel_adj、u_teacher、u_student、u_admin
+# 默认演示口令 Demo@1234（可用 --la.demo.default-password=... 覆盖）；正式引导管理员用环境变量
+# LA_AUTH_BOOTSTRAP_ADMIN_ID / LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD 指定（首次启动创建 ACCOUNT_MANAGE 管理员）
 
 # 前端开发（5173，/api 代理到 8080）
 cd frontend && npm install && npm run dev
@@ -115,7 +117,8 @@ docker compose up -d
 
 - 前置：JDK 21 + Node.js 22（首次运行需联网拉取 Maven / npm 依赖），不需要数据库。
 - Windows：双击 `start.cmd`（或命令行执行 `start.cmd`）；macOS / Linux / Git Bash：`bash start.sh`。
-- 脚本依次构建前端 `frontend/dist` → `mvn -Pwith-frontend package` → `java -jar` 启动并打开 <http://localhost:8080>；已构建过可加 `--skip-build` 跳过构建。
+- 脚本依次构建前端 `frontend/dist` → `mvn -Pwith-frontend package` → `java -jar --la.demo.seed-actors=true` 启动并打开 <http://localhost:8080>（浏览器进入 `#/login`）；已构建过可加 `--skip-build` 跳过构建。
+- 本地演示账号：`u_creator`（任务创建者，兼 `AUDIT_READ`）、`u_admin`（兼 `ACCOUNT_MANAGE`）、`u_ann1`/`u_ann2`/`u_adj`、`u_rel1`/`u_rel2`/`u_rel_adj`、`u_teacher`、`u_student`，默认口令 `Demo@1234`；正式环境不要使用演示口令。
 - 等价手工命令：
 
 ```bash
@@ -126,6 +129,6 @@ java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
 
 持续集成（仅测试与构建，不含部署）：`.github/workflows/ci.yml` 在 PR 与 `main` push 时执行 `bash mvnw -B test`（全模块测试，含各域契约测试）、前端 `npm ci && npm run build`，以及 `-Pwith-frontend` 单 jar 的首页与 `/api/v1/health` 冒烟（public 仓库 GitHub-hosted runner 免费）。
 
-健康检查：`/api/v1/health` 返回 `authentication=NOT_IMPLEMENTED`（当前使用 `X-Actor-Id` 骨架占位）、`formalDatabase`/`teachingDatabase`（按本侧数据库配置与迁移结果返回 `CONNECTED` 或 `NOT_CONFIGURED`，跨侧始终 `NOT_CONFIGURED`）、`jobQueue=IN_PROCESS`、`isolation=OK:<side>`、`deploymentSide`；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
+健康检查：`/api/v1/health` 返回 `authentication=SESSION`（正式登录会话，`POST /api/v1/auth/login` 签发 Bearer 令牌；服务默认拒绝裸 `X-Actor-Id`，仅在显式 `la.auth.allow-legacy-actor-header=true` 时兼容旧调试头）、`formalDatabase`/`teachingDatabase`（按本侧数据库配置与迁移结果返回 `CONNECTED` 或 `NOT_CONFIGURED`，跨侧始终 `NOT_CONFIGURED`）、`jobQueue=IN_PROCESS`、`isolation=OK:<side>`、`deploymentSide`；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
 
-当前状态（2026-12-26）：平台域与各域主流程页面、教学支持链路已接入真实路由与实现（认证仍为 `X-Actor-Id` 骨架占位，不提供正式登录会话；正式库/教学库 PostgreSQL 隔离与运行态持久化、账号管理、整场备份恢复、导出与教学 F9–F13 已落地）。具体验收状态、测试计数与后续事项以 `STATUS.md` 为准。
+当前状态（2026-12-26）：平台域与各域主流程页面、教学支持链路、正式登录与会话认证（`/api/v1/auth/login|logout|me`、前端 `#/login` 登录页、账号停用/重设口令即时吊销会话）已接入真实路由与实现；正式库/教学库 PostgreSQL 隔离与运行态持久化、账号管理、整场备份恢复、导出与教学 F9–F13 已落地。具体验收状态、测试计数与后续事项以 `STATUS.md` 为准。

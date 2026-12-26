@@ -149,7 +149,7 @@ function roundErrorGuidance(error: unknown): string {
       return '当前主体不可见该工作项或冻结命题不存在（不存在与无权统一返回 404 NOT_VISIBLE）。'
     }
     if (error.status === 401 || error.code === 'UNAUTHENTICATED') {
-      return '请先在页面顶部设置有效操作人（X-Actor-Id）后重试。'
+      return '请先登录后重试（会话过期时请重新登录）。'
     }
     return `读取冻结命题失败（${error.status}${error.code ? ` ${error.code}` : ''}），页面不展示替代数据。`
   }
@@ -276,7 +276,7 @@ function errorGuidance(error: unknown): string | null {
       return '当前角色不具备 VIEW_GRAPH 权限或未被分配到本工作项，无法查看正式图示。'
     }
     if (error.status === 401 || error.code === 'UNAUTHENTICATED') {
-      return '请先在页面顶部设置有效操作人（X-Actor-Id）后重试。'
+      return '请先登录后重试（会话过期时请重新登录）。'
     }
     if (error.status === 422) {
       return '图示投影或结构校验未通过（如存在结构循环或版本字段缺失）；正式图不展示，请回到关系裁定流程处理。'

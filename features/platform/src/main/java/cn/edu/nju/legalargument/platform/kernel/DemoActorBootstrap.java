@@ -4,17 +4,21 @@ import cn.edu.nju.legalargument.platform.teaching.PlatformLearningService;
 import cn.edu.nju.legalargument.relationrender.LearningService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
  * 本地联调演示主体：仅当显式传入 {@code --la.demo.seed-actors=true} 时注册到内存目录，
- * 默认不生效；不改变正式认证（{@code X-Actor-Id}）与角色判定语义。
+ * 默认不生效；v1.32 起为演示账号写入默认口令哈希（{@code la.demo.default-password}，默认
+ * {@code Demo@1234}），演示账号经 {@code POST /api/v1/auth/login} 登录，不再依赖 X-Actor-Id 骨架头。
  */
 @Component
 @ConditionalOnProperty(name = "la.demo.seed-actors", havingValue = "true")
@@ -22,10 +26,15 @@ public class DemoActorBootstrap implements CommandLineRunner {
 
   private final PlatformStore store;
   private final PlatformLearningService learning;
+  private final String defaultPassword;
 
-  public DemoActorBootstrap(PlatformStore store, PlatformLearningService learning) {
+  public DemoActorBootstrap(
+      PlatformStore store,
+      PlatformLearningService learning,
+      @Value("${la.demo.default-password:Demo@1234}") String defaultPassword) {
     this.store = store;
     this.learning = learning;
+    this.defaultPassword = defaultPassword;
   }
 
   @Override
@@ -120,9 +129,41 @@ public class DemoActorBootstrap implements CommandLineRunner {
 
   private void register(
       String id, List<String> roles, Set<String> systemPermissions, String classId) {
-    if (store.findActor(id).isPresent()) {
+    String now = Instant.now().toString();
+    Optional<Actor> existing = store.findActor(id);
+    if (existing.isPresent()) {
+      Actor actor = existing.get();
+      if (actor.passwordHash() == null || actor.passwordHash().isBlank()) {
+        store.putActor(
+            new Actor(
+                actor.id(),
+                actor.roles(),
+                actor.classId(),
+                actor.systemPermissions(),
+                actor.active(),
+                PasswordHasher.hash(defaultPassword),
+                now,
+                actor.createdAt(),
+                actor.createdBy(),
+                now,
+                "system",
+                actor.revision()));
+      }
       return;
     }
-    store.putActor(new Actor(id, new LinkedHashSet<>(roles), classId, systemPermissions));
+    store.putActor(
+        new Actor(
+            id,
+            new LinkedHashSet<>(roles),
+            classId,
+            systemPermissions,
+            true,
+            PasswordHasher.hash(defaultPassword),
+            now,
+            now,
+            "system",
+            now,
+            "system",
+            1));
   }
 }

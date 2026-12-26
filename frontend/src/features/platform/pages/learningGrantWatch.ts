@@ -1,3 +1,5 @@
+import { authHeaders } from '../../../api/client'
+
 export const LEARNING_GRANT_POLL_MS = 2000
 
 const VERSION_FIELDS = [
@@ -61,7 +63,7 @@ export async function fetchLearningGrantFingerprint(
     response = await fetcher(path, {
       signal,
       cache: 'no-store',
-      headers: { 'X-Actor-Id': actorId, Accept: 'application/json' },
+      headers: { ...authHeaders(actorId), Accept: 'application/json' },
     })
   } catch {
     return null

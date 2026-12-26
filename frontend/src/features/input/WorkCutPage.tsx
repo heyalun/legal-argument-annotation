@@ -692,7 +692,7 @@ export function WorkCutPage({
       {!standalonePreview && !actorId && (
         <section className="panel" data-panel="cut-locked">
           <p className="muted" style={{ margin: 0 }}>
-            请先在右上角填写当前操作人（X-Actor-Id），确认工作项可见后方可查看与编辑切分草稿。
+            请先登录并确认工作项可见后，再查看与编辑切分草稿。
           </p>
         </section>
       )}
