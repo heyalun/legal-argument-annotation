@@ -617,6 +617,52 @@ class PlatformCompareReportTest {
         "DIRECTION_OR_TARGET_MISMATCH",
         report.path("comparisons").get(0).path("differences").get(0).path("code").asText());
     assertEquals(2, report.path("presence").size(), raw(saved));
+    JsonNode lanes = report.path("lanes");
+    assertEquals(2, lanes.size(), "关系报告应附 F8 授权对照通道：" + raw(saved));
+    Set<String> laneVersionIds = new HashSet<>();
+    for (JsonNode version : report.path("versions")) {
+      JsonNode lane = null;
+      for (JsonNode candidate : lanes) {
+        if (version.path("userId").asText().equals(candidate.path("userId").asText())) {
+          lane = candidate;
+          break;
+        }
+      }
+      assertNotNull(lane, "每个提交版本都应有对应 lane：" + version);
+      String versionId = lane.path("versionId").asText();
+      assertTrue(versionId.matches("v_[0-9a-f]{24}"), "versionId 应为匿名稳定键：" + versionId);
+      assertTrue(laneVersionIds.add(versionId), "versionId 不得重复：" + versionId);
+      assertEquals(version.path("draftId").asText(), lane.path("draftId").asText());
+      assertEquals(version.path("revision").asLong(), lane.path("revision").asLong());
+      assertTrue(lane.path("submissionId").asText().startsWith("sub_"), lane.toString());
+      assertEquals("cRev_unified_auto", lane.path("cRev").asText());
+      assertEquals(work.docId, lane.path("docId").asText());
+      JsonNode renderInput = lane.path("renderInput");
+      assertEquals("COMPARISON", renderInput.path("view").asText());
+      assertEquals(workId, renderInput.path("meta").path("workId").asText());
+      assertEquals(pRev, renderInput.path("meta").path("pRev").asText());
+      assertTrue(renderInput.path("meta").path("rRev").isNull());
+      assertTrue(renderInput.path("meta").path("finalId").isNull());
+      assertFalse(renderInput.path("meta").path("exportReady").asBoolean(true));
+      assertTrue(renderInput.path("meta").path("preview").asBoolean(false));
+      JsonNode layout = lane.path("layout");
+      assertEquals("2.0", layout.path("algorithmVersion").asText());
+      assertTrue(layout.path("preview").asBoolean(false));
+      assertFalse(layout.path("exportReady").asBoolean(true));
+      Map<String, String> relationNodes = new LinkedHashMap<>();
+      for (JsonNode node : renderInput.path("nodes")) {
+        if ("RELATION".equals(node.path("kind").asText())) {
+          relationNodes.put(node.path("id").asText(), node.path("expression").asText());
+        }
+      }
+      assertEquals(version.path("relations").size(), relationNodes.size(), lane.toString());
+      for (JsonNode relation : version.path("relations")) {
+        assertEquals(
+            relation.path("expression").asText(),
+            relationNodes.get(relation.path("relationId").asText()),
+            lane.toString());
+      }
+    }
     String digest = report.path("submissionSetDigest").asText();
     assertTrue(digest.matches("[0-9a-f]{64}"), "submissionSetDigest 应为 SHA-256：" + digest);
     assertFalse(report.path("createdAt").asText().isBlank());
@@ -644,6 +690,7 @@ class PlatformCompareReportTest {
     assertEquals(reportId, read.path("reportId").asText());
     assertEquals(pRev, read.path("alignment").path("pRev").asText());
     assertTrue(read.path("current").asBoolean(false), raw(saved));
+    assertEquals(report.path("lanes"), read.path("lanes"), "回读应原样保留授权对照通道");
     assertEquals(beforeRead, store.snapshot(), "报告回读不得产生任何持久化副作用");
 
     MvcResult byAnnotator = mvc.perform(get(url).header("X-Actor-Id", "r1")).andReturn();
@@ -665,6 +712,40 @@ class PlatformCompareReportTest {
     MvcResult crossRound = mvc.perform(get(propUrl).header("X-Actor-Id", "ra")).andReturn();
     assertEquals(403, crossRound.getResponse().getStatus(), raw(crossRound));
     assertEquals("SCOPE_DENIED", json(crossRound).path("error").path("code").asText());
+  }
+
+  /** 4b）授权对照通道的稳定匿名版本键不随重复保存改变，且可供前端按当前权限投影。 */
+  @Test
+  void relationReportLanesKeepStableAnonymousVersionKeysAcrossRepeatedReports() throws Exception {
+    String workId = prepareRelationWork("k-lane-stable");
+    String url = "/api/v1/annotation/works/" + workId + "/relation-compare-reports";
+    MvcResult first = postJson(url, "ra", "k-lane-stable-r1", null, "{}");
+    assertEquals(200, first.getResponse().getStatus(), raw(first));
+    JsonNode firstReport = json(first);
+    assertEquals(2, firstReport.path("lanes").size(), raw(first));
+    Map<String, String> keysByUser = new LinkedHashMap<>();
+    for (JsonNode lane : firstReport.path("lanes")) {
+      String userId = lane.path("userId").asText();
+      String versionId = lane.path("versionId").asText();
+      assertTrue(versionId.matches("v_[0-9a-f]{24}"), "versionId 应为匿名稳定键：" + versionId);
+      assertFalse(versionId.contains(userId), "versionId 不得泄露标注员 ID：" + versionId);
+      keysByUser.put(userId, versionId);
+    }
+    assertEquals(Set.of("r1", "r2"), keysByUser.keySet());
+
+    MvcResult second = postJson(url, "ra", "k-lane-stable-r2", null, "{}");
+    assertEquals(200, second.getResponse().getStatus(), raw(second));
+    JsonNode secondReport = json(second);
+    for (JsonNode lane : secondReport.path("lanes")) {
+      assertEquals(
+          keysByUser.get(lane.path("userId").asText()),
+          lane.path("versionId").asText(),
+          "同一提交版本的授权版本键应保持稳定：" + lane);
+    }
+    JsonNode listed = getJson(url, "ra");
+    assertEquals(2, listed.path("total").asInt());
+    assertEquals(2, listed.path("reports").get(0).path("lanes").size());
+    assertEquals(2, listed.path("reports").get(1).path("lanes").size());
   }
 
   /** 5）命题轮新有效提交使旧报告 current=false，历史报告保持可回读；再保存生成新现行报告。 */

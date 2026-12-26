@@ -309,7 +309,7 @@ class PlatformBackupRestoreTest {
     JsonNode env = json(ok);
     assertEquals("legal-argument-platform-backup", env.path("format").asText());
     assertEquals("1.0", env.path("formatVersion").asText());
-    assertEquals("v1.29", env.path("contractVersion").asText());
+    assertEquals("v1.30", env.path("contractVersion").asText());
     assertEquals("FORMAL", env.path("side").asText());
     assertEquals(2, env.path("migrations").size());
     assertEquals(ADMIN, env.path("createdBy").asText());
@@ -501,7 +501,7 @@ class PlatformBackupRestoreTest {
     assertEquals(currentSha, resp.path("previousStateSha256").asText());
     assertEquals(backupSha, resp.path("backup").path("stateSha256").asText());
     assertEquals("1.0", resp.path("backup").path("formatVersion").asText());
-    assertEquals("v1.29", resp.path("backup").path("contractVersion").asText());
+    assertEquals("v1.30", resp.path("backup").path("contractVersion").asText());
     String auditEventId = resp.path("auditEventId").asText();
     assertEquals("evt_11", auditEventId);
     assertEquals(2, resp.path("counts").path("works").asInt());

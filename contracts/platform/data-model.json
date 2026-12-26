@@ -1,6 +1,6 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.29",
+  "contractVersion": "v1.30",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
   "updatedAt": "2026-12-25",
@@ -209,7 +209,7 @@
       "name": "CompareReport / CompareReport.current",
       "key": "reportId",
       "ownerDomain": "platform（校验、保存与回读）/ proposition（命题比对算法与差异常量）/ relation-render（关系签名、归一化与结构校验）",
-      "fieldsSummary": "v1.19（FR-F5-12、FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：命题轮或关系轮正式多方（2~5 份）比对成功后写入的不可变报告，固定 workId/taskId/docId/dRev/gRev/cRev/pRev、round（PROPOSITION|RELATION）、algorithmVersion（proposition-compare-v1|relation-compare-v1）、parameters（命题轮 alignmentScoreThreshold/boundaryToleranceChars/unmatchedAlertRate；关系轮为空对象）、各版本快照与两两比对结果（关系轮另含 presence 与 alignment 对齐证据：basis=SNAPSHOT_ELEMENT_ID、pRev、冻结快照 elementId/displayNo/typeCode 映射）、submissionSetDigest（当前有效标注员按 userId 字典序的 draftId@revision 集合摘要）、createdAt、createdBy；只追加不可改删，回读时由服务端按当前状态/版本与提交集合计算 current（新提交使旧报告成为历史 current=false）；v1.24：versions[] 追加可选 submissionId（对应草稿提交时持久化的真实提交 ID），供逐条认定记录引用来源提交，不改既有字段语义",
+      "fieldsSummary": "v1.19（FR-F5-12、FR-F7-13、设计 §7.2.1/§7.5.1/§7.5.3）：命题轮或关系轮正式多方（2~5 份）比对成功后写入的不可变报告，固定 workId/taskId/docId/dRev/gRev/cRev/pRev、round（PROPOSITION|RELATION）、algorithmVersion（proposition-compare-v1|relation-compare-v1）、parameters（命题轮 alignmentScoreThreshold/boundaryToleranceChars/unmatchedAlertRate；关系轮为空对象）、各版本快照与两两比对结果（关系轮另含 presence 与 alignment 对齐证据：basis=SNAPSHOT_ELEMENT_ID、pRev、冻结快照 elementId/displayNo/typeCode 映射）、submissionSetDigest（当前有效标注员按 userId 字典序的 draftId@revision 集合摘要）、createdAt、createdBy；只追加不可改删，回读时由服务端按当前状态/版本与提交集合计算 current（新提交使旧报告成为历史 current=false）；v1.24：versions[] 追加可选 submissionId（对应草稿提交时持久化的真实提交 ID），供逐条认定记录引用来源提交，不改既有字段语义；v1.30：关系轮报告追加可选 lanes[]（F8 授权对照通道，按匿名稳定 versionId 字典序排列，每项含 versionId/userId/draftId/revision/submissionId/cRev/docId/renderInput(view=COMPARISON)/layout），与报告同写入不可变且回读原样保留；versionId 不得由显示顺序、表达式或裸关系 ID 推断，平台宿主仅在当前裁定者具备 ADJUDICATE_RELATION、报告 current=true 且版本/摘要一致时注入，撤权、失效或缺失数据即清空不绘图",
       "sources": [
         "设计 §7.2.1",
         "设计 §7.5.1",

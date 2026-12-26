@@ -7,9 +7,11 @@ import cn.edu.nju.legalargument.proposition.PropositionElement;
 import cn.edu.nju.legalargument.proposition.PropositionViolation;
 import cn.edu.nju.legalargument.proposition.PropositionWorkspace;
 import cn.edu.nju.legalargument.proposition.RelationComparison;
+import cn.edu.nju.legalargument.relationrender.ArgumentGraphLayout;
 import cn.edu.nju.legalargument.relationrender.RelationFinalizeCheck;
 import cn.edu.nju.legalargument.relationrender.RelationSignatures;
 import cn.edu.nju.legalargument.relationrender.RelationValidator;
+import cn.edu.nju.legalargument.relationrender.RenderInputProjection;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
@@ -354,6 +356,7 @@ public final class CompareBridge {
     kernel.validatePayload(rawBody);
     PropositionBinding binding = requireBinding(kernel, work);
     PropositionWorkspace.FrozenVersion frozen = requireActiveFrozenVersion(work, binding);
+    List<Map<String, Object>> lanes = relationLanes(kernel, store, work, binding, frozen);
     String digest = relationSubmissionDigest(kernel, store, work);
     String reportId = store.nextId("cr");
     String createdAt = Instant.now().toString();
@@ -371,6 +374,9 @@ public final class CompareBridge {
     body.put("parameters", new LinkedHashMap<>());
     body.put("alignment", relationAlignmentView(frozen));
     copyResultFields(result, body);
+    if (!lanes.isEmpty()) {
+      body.put("lanes", lanes);
+    }
     body.put("submissionSetDigest", digest);
     body.put("createdAt", createdAt);
     body.put("createdBy", actor.id());
@@ -438,6 +444,124 @@ public final class CompareBridge {
         target.put(entry.getKey(), entry.getValue());
       }
     }
+  }
+
+  /**
+   * F8 授权对照通道（v1.30）：按当前有效关系标注员提交版本生成匿名稳定 versionId 与每版 COMPARISON
+   * renderInput + 确定性布局，供平台前端在核验当前裁定者权限后注入 WorkGraphPage；无真实 submissionId
+   * 的旧手工封存快照不生成 lanes，宿主将视为不可用而不绘图。
+   */
+  private static List<Map<String, Object>> relationLanes(
+      PlatformKernel kernel,
+      PlatformStore store,
+      WorkItem work,
+      PropositionBinding binding,
+      PropositionWorkspace.FrozenVersion frozen) {
+    List<String> users =
+        sorted(effectiveAnnotators(kernel, work, PlatformKernel.RELATION_ANNOTATOR_ROLE));
+    Map<String, Draft> latest = latestRelationDrafts(store, work, new LinkedHashSet<>(users));
+    requireVersions(kernel, work, users, latest);
+    RelationValidator.Scope scope = new RelationValidator.Scope(work.docId, work.activePRev);
+    List<RelationValidator.Proposition> propositions = new ArrayList<>();
+    for (PropositionElement e : frozen.elements()) {
+      propositions.add(
+          new RelationValidator.Proposition(e.elementId(), scope, e.typeCode(), e.displayNo()));
+    }
+    List<RelVersion> versions = new ArrayList<>();
+    for (String userId : users) {
+      Draft draft = latest.get(userId);
+      RelVersion version = buildRelVersion(draft, userId, scope, propositions);
+      if (version.rows.stream().anyMatch(row -> row.parseError)) {
+        throw new ApiException("VALIDATION_FAILED", List.of(), RELATION_PARSE_FAILED);
+      }
+      versions.add(version);
+    }
+    if (versions.stream().anyMatch(v -> v.submissionId == null || v.submissionId.isBlank())) {
+      return List.of();
+    }
+    List<RenderInputProjection.ComparisonVersion> comparisonVersions = new ArrayList<>();
+    for (RelVersion version : versions) {
+      Draft draft = latest.get(version.userId);
+      RenderInputProjection.Snapshot snapshot =
+          GraphBridge.snapshot(kernel, store, work, draft.relations, false);
+      String versionId = relationVersionId(work.id, version);
+      version.versionId = versionId;
+      comparisonVersions.add(new RenderInputProjection.ComparisonVersion(versionId, snapshot));
+    }
+    RelationComparison comparator = new RelationComparison();
+    List<RenderInputProjection.Difference> differences = new ArrayList<>();
+    for (int i = 0; i < versions.size(); i++) {
+      for (int j = i + 1; j < versions.size(); j++) {
+        RelVersion left = versions.get(i);
+        RelVersion right = versions.get(j);
+        for (RelationComparison.Difference difference :
+            comparator.compare(parsedOf(left), parsedOf(right))) {
+          List<RenderInputProjection.DiffSide> sides = new ArrayList<>();
+          if (difference.left() != null) {
+            sides.add(
+                new RenderInputProjection.DiffSide(
+                    left.versionId, difference.left().relationId()));
+          }
+          if (difference.right() != null) {
+            sides.add(
+                new RenderInputProjection.DiffSide(
+                    right.versionId, difference.right().relationId()));
+          }
+          differences.add(new RenderInputProjection.Difference(difference.code(), sides));
+        }
+      }
+    }
+    RenderInputProjection.ComparisonResult projected =
+        RenderInputProjection.projectComparison(
+            new RenderInputProjection.Comparison(comparisonVersions, differences));
+    if (projected instanceof RenderInputProjection.Rejected rejected) {
+      throw GraphBridge.rejected(rejected.issues());
+    }
+    RenderInputProjection.ComparisonProjected comparison =
+        (RenderInputProjection.ComparisonProjected) projected;
+    Map<String, RelVersion> byVersionId = new LinkedHashMap<>();
+    for (RelVersion version : versions) {
+      byVersionId.put(version.versionId, version);
+    }
+    List<Map<String, Object>> lanes = new ArrayList<>();
+    for (RenderInputProjection.ComparisonLane lane : comparison.lanes()) {
+      RelVersion version = byVersionId.get(lane.versionId());
+      if (version == null) {
+        continue;
+      }
+      ArgumentGraphLayout.LayoutResult layout =
+          ArgumentGraphLayout.layout(
+              lane.input(),
+              new ArgumentGraphLayout.LayoutConfig(
+                  GraphBridge.VIEWPORT_WIDTH, GraphBridge.VIEWPORT_HEIGHT));
+      Map<String, Object> view = new LinkedHashMap<>();
+      view.put("versionId", lane.versionId());
+      view.put("userId", version.userId);
+      view.put("draftId", version.draftId);
+      view.put("revision", version.revision);
+      view.put("submissionId", version.submissionId);
+      view.put("cRev", binding.cRev);
+      view.put("docId", work.docId);
+      view.put("renderInput", JSON.convertValue(lane.input(), Map.class));
+      view.put("layout", JSON.convertValue(layout, Map.class));
+      lanes.add(view);
+    }
+    return lanes;
+  }
+
+  private static String relationVersionId(String workId, RelVersion version) {
+    String material =
+        "RELATION|"
+            + workId
+            + "|"
+            + version.userId
+            + "|"
+            + version.draftId
+            + "|"
+            + version.revision
+            + "|"
+            + version.submissionId;
+    return "v_" + PropositionWorkspace.hash(material).substring(0, 24);
   }
 
   private static Map<String, Object> relationAlignmentView(
@@ -936,6 +1060,7 @@ public final class CompareBridge {
     final long revision;
     final String submissionId;
     final List<RelRow> rows;
+    String versionId;
 
     RelVersion(
         String userId, String draftId, long revision, String submissionId, List<RelRow> rows) {
