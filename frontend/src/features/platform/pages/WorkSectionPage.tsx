@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react'
+import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { WorkCutPage } from '../../input'
 import { WorkPropositionPage } from '../../proposition'
 import { WorkRelationPage } from '../../relation-render/editor/WorkRelationPage'
 import { WorkGraphPage } from '../../relation-render/graph/WorkGraphPage'
+import type { AuthorizedComparison } from '../../relation-render/graph/projectReport'
+import { loadAuthorizedComparison } from '../authorizedComparison'
 import { PageHeader } from '../ui'
 import { CompareSectionPage } from './CompareSectionPage'
 import { ExportSectionPage } from './ExportSectionPage'
@@ -72,6 +76,47 @@ const SECTION_INFO: Record<string, SectionInfo> = {
   },
 }
 
+function AuthorizedGraphPage({ workId }: { workId: string }) {
+  const actorId = useActorId()
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [authorizedComparison, setAuthorizedComparison] = useState<AuthorizedComparison | null>(
+    null,
+  )
+
+  useEffect(() => {
+    const refresh = () => setRefreshTick((value) => value + 1)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    const timer = window.setInterval(refresh, 30000)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    // 主体/工作项/刷新变化先清空旧对照，撤权、报告失效或切换在途回包一律不保留旧图。
+    setAuthorizedComparison(null)
+    if (!actorId) return
+    let active = true
+    loadAuthorizedComparison({ workId, requestActor: actorId }).then((outcome) => {
+      if (!active) return
+      setAuthorizedComparison(outcome.kind === 'ready' ? outcome.comparison : null)
+    })
+    return () => {
+      active = false
+    }
+  }, [actorId, workId, refreshTick])
+
+  return (
+    <WorkGraphPage
+      workId={workId}
+      authorizedComparison={authorizedComparison ?? undefined}
+    />
+  )
+}
+
 export function WorkSectionPage({ workId, section }: { workId: string; section: string }) {
   if (section === 'input') {
     return <WorkCutPage workId={workId} />
@@ -89,7 +134,7 @@ export function WorkSectionPage({ workId, section }: { workId: string; section: 
     return <RelationAdjudicationPage workId={workId} />
   }
   if (section === 'graph') {
-    return <WorkGraphPage workId={workId} />
+    return <AuthorizedGraphPage workId={workId} />
   }
   if (section === 'export') {
     return <ExportSectionPage workId={workId} />

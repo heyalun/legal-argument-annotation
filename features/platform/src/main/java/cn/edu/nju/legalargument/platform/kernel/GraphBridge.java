@@ -90,7 +90,7 @@ public final class GraphBridge {
     return snapshot(kernel, store, work, relations, finalized);
   }
 
-  private static RenderInputProjection.Snapshot snapshot(
+  static RenderInputProjection.Snapshot snapshot(
       PlatformKernel kernel,
       PlatformStore store,
       WorkItem work,
@@ -148,7 +148,7 @@ public final class GraphBridge {
         entries);
   }
 
-  private static ApiException rejected(List<RenderInputProjection.Issue> issues) {
+  static ApiException rejected(List<RenderInputProjection.Issue> issues) {
     List<ErrorResponse.Detail> details = new ArrayList<>();
     for (RenderInputProjection.Issue issue : issues) {
       details.add(new ErrorResponse.Detail(issue.kind().name(), issue.targetId(), issue.message(), null));
