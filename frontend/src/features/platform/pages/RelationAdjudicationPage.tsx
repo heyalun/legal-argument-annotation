@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getActorId, newIdempotencyKey } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { submitCompareAction, type CompareOutcome } from '../compareActions'
 import { RelationDraftPanel } from '../RelationDraftPanel'
+import { RelationImpactBoard } from '../RelationImpactBoard'
+import { rankFormalRelationReport } from '../relationImpact'
 import { ErrorNotice, LoadingLine, PageHeader } from '../ui'
 import {
   candidatesFor,
@@ -123,6 +125,10 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
   const readOnly = !!context && (context.archived || context.state !== 'PENDING_RELATION_ADJUDICATION'
     || !context.permissions.adjudicateRelation)
   const report = reports.find((value) => value.reportId === reportId)
+  const impactRanking = useMemo(
+    () => context && report ? rankFormalRelationReport(report, context) : null,
+    [context, report],
+  )
   const candidates = report ? candidatesFor(report, actorId) : []
   const body = toPayload(reportId, items, issues)
   const problems = report ? payloadProblems(body, candidates) : []
@@ -288,6 +294,15 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
             </label>}
             {report && <ReportSummary report={report} />}
           </section>
+
+          {!readOnly && report && <section className="panel" data-relation-impact-panel>
+            <h2>关系差异影响度只读板</h2>
+            <p className="muted">
+              只读只展示当前正式报告的成对差异与冻结引文；影响度排名仅在该报告仍为当前有效、
+              命题轮版本与提交集合摘要均一致且排名完整无重复时应用，否则回退报告顺序。
+            </p>
+            <RelationImpactBoard actorId={actorId} workId={workId} ranking={impactRanking} />
+          </section>}
 
           <section className="panel" data-relation-adjudication-record>
             <h2>逐条差异认定与疑难续办</h2>
