@@ -53,7 +53,7 @@ export async function submitDraftAction(options: {
       return { kind: 'stale' }
     }
     if (!draft || typeof draft.etag !== 'string' || !draft.etag) {
-      throw new Error('草稿响应缺少 ETag，无法提交')
+      throw new Error('草稿数据尚未就绪，无法提交，请刷新后重试')
     }
     const data = await apiRequest<unknown>(
       `annotation/works/${encodeURIComponent(options.workId)}/submissions`,

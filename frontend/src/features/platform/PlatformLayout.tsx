@@ -13,8 +13,28 @@ const PLATFORM_NAV = [
   { to: '/platform/audit', label: '审计日志', exact: true },
   { to: '/platform/accounts', label: '账号管理', exact: true },
   { to: '/platform/backup', label: '备份恢复', exact: true },
-  { to: '/platform/input', label: '输入准备（乙）', exact: true },
+  { to: '/platform/input', label: '输入准备', exact: true },
 ]
+
+const ROLE_LABELS: Record<string, string> = {
+  TASK_CREATOR: '任务创建者',
+  PROPOSITION_ANNOTATOR: '命题标注员',
+  PROPOSITION_ADJUDICATOR: '命题裁定者',
+  RELATION_ANNOTATOR: '关系标注员',
+  RELATION_ADJUDICATOR: '关系裁定者',
+  TEACHER: '教师',
+  STUDENT: '学生',
+}
+
+const PERMISSION_LABELS: Record<string, string> = {
+  AUDIT_READ: '审计日志读取',
+  ACCOUNT_MANAGE: '账号管理',
+  BACKUP_RESTORE: '备份与恢复',
+}
+
+function roleLabel(code: string): string {
+  return ROLE_LABELS[code] ?? PERMISSION_LABELS[code] ?? code
+}
 
 const WORK_TABS = [
   { suffix: '', label: '概览' },
@@ -66,16 +86,25 @@ function HealthFooter() {
     }
   }, [])
 
+  const healthy = health
+    ? health.status.toLowerCase() === 'ok' || health.status.toUpperCase() === 'up'
+    : false
   return (
     <footer className="health-footer">
-      {error && <span className="bad">后端未连通：{error}</span>}
-      {!error && !health && <span className="muted">正在探测后端健康检查…</span>}
+      {error && <span className="bad">服务暂时无法连接，请稍后重试</span>}
+      {!error && !health && <span className="muted">正在检查服务状态…</span>}
       {health && (
         <span>
-          后端 {health.status} ·{' '}
-          {Object.entries(health.components ?? {})
-            .map(([name, value]) => `${name}=${value}`)
-            .join(' · ') || '无组件信息'}
+          {healthy ? '服务运行正常' : `服务状态：${health.status}`}
+          <details className="json-details" style={{ display: 'inline-block', marginLeft: 8 }}>
+            <summary>技术详情</summary>
+            <span>
+              后端 {health.status}
+              {Object.entries(health.components ?? {})
+                .map(([name, value]) => ` · ${name}=${value}`)
+                .join('')}
+            </span>
+          </details>
         </span>
       )}
     </footer>
@@ -135,7 +164,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
 
   const teachingMode = location.path === '/teaching' || location.path.startsWith('/teaching/')
   const roleSummary = me
-    ? [...(me.roles ?? []), ...(me.systemPermissions ?? [])].join(' / ')
+    ? [...(me.roles ?? []), ...(me.systemPermissions ?? [])].map(roleLabel).join(' / ')
     : ''
 
   return (
@@ -145,7 +174,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           <span className="brand-mark">LA</span>
           <span>
             <strong>法律论证标注与教学支持系统</strong>
-            <small>前端页面骨架 · 平台端路由</small>
+            <small>结构化论证标注与教学平台</small>
           </span>
         </Link>
 
@@ -161,7 +190,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
         <div className="session-box">
           <div className="session-ident">
             <span className="session-user">当前用户：{actorId || '未登录'}</span>
-            <span className="session-roles">{roleSummary || '已建立会话'}</span>
+            <span className="session-roles">{roleSummary || '已登录'}</span>
           </div>
           <button
             type="button"
@@ -218,8 +247,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           )}
 
           <div className="nav-note">
-            入口按域划分：平台负责任务、通知、审计与骨架；各域页面在
-            <code>frontend/src/features/&lt;域&gt;/</code> 下实现。
+            可从左侧菜单进入平台功能，并在工作项内按阶段完成标注。
           </div>
         </aside>
 

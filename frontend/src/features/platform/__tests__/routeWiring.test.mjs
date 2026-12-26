@@ -39,9 +39,13 @@ test('平台路由将各域真实页面接入工作项路由，未知 section �
 
     const dashboardHtml = renderToStaticMarkup(createElement(App))
     assert.ok(dashboardHtml.includes('平台总览'))
-    assert.ok(dashboardHtml.includes('已接入真实页面'))
-    assert.ok(dashboardHtml.includes('部分接入'))
-    assert.ok(dashboardHtml.includes('走输入域 HTTP 导入与切分接口'))
+    assert.ok(dashboardHtml.includes('标注流程'))
+    assert.ok(dashboardHtml.includes('>可用<'))
+    assert.ok(dashboardHtml.includes('>部分可用<'))
+    assert.ok(dashboardHtml.includes('导入指南与裁判文书'))
+    assert.equal(dashboardHtml.includes('已接入真实页面'), false)
+    assert.equal(dashboardHtml.includes('（甲）'), false)
+    assert.equal(dashboardHtml.includes('Idempotency-Key'), false)
     assert.equal(dashboardHtml.includes('待乙接入'), false)
     assert.equal(dashboardHtml.includes('教学支持（占位）'), false)
     assert.equal(dashboardHtml.includes('平台骨架已接'), false)
@@ -98,13 +102,15 @@ test('平台路由将各域真实页面接入工作项路由，未知 section �
     const { WORK_SECTIONS } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkDetailPage.tsx',
     )
-    const sectionStatus = Object.fromEntries(WORK_SECTIONS.map((s) => [s.suffix, s.status]))
-    assert.equal(sectionStatus.input, '已接入真实页面')
-    assert.equal(sectionStatus.compare, '已接入真实页面')
-    assert.equal(sectionStatus.export, '已接入真实页面')
-    assert.equal(sectionStatus.proposition, '已接入真实页面')
-    assert.equal(sectionStatus.relation, '部分接入（关系标注员）')
-    assert.equal(sectionStatus.graph, '已接入真实页面')
+    const sectionDescriptions = Object.fromEntries(
+      WORK_SECTIONS.map((s) => [s.suffix, s.description]),
+    )
+    assert.equal(sectionDescriptions.input, '切割校验与统一切割版')
+    assert.equal(sectionDescriptions.compare, '查看两轮差异并保存比对报告')
+    assert.equal(sectionDescriptions.export, '导出多种格式文件')
+    assert.equal(sectionDescriptions.proposition, '提交命题草稿与裁定依据')
+    assert.equal(sectionDescriptions.relation, '编辑并提交关系草稿')
+    assert.equal(sectionDescriptions.graph, '查看正式论证图示')
   } finally {
     await server.close()
     restoreWindow(prevWindow)
@@ -147,10 +153,10 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
     assert.equal(adjudicateHtml.includes('前往关系标注页'), false)
     assert.equal(adjudicateHtml.includes('#/platform/works/w_demo_01/relation-adjudication'), true)
     assert.ok(adjudicateHtml.includes('前往关系裁定页'))
-    assert.ok(adjudicateHtml.includes('确认本次为有意零关系定稿'))
+    assert.ok(adjudicateHtml.includes('确认本次为无关系定稿'))
     assert.equal(adjudicateHtml.includes('个人草稿 ID draftId'), false)
     assert.equal(adjudicateHtml.includes('提交草稿'), false)
-    assert.ok(adjudicateHtml.includes('不引导至个人标注页'))
+    assert.ok(adjudicateHtml.includes('保存最终关系草稿'))
     assert.ok(adjudicateHtml.includes('人工确认推进'))
     assert.ok(adjudicateHtml.includes('确认关系定稿'))
 

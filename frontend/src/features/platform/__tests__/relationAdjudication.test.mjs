@@ -268,8 +268,10 @@ test('工作项路由挂载关系裁定与定稿页面', async () => {
     const { WORK_SECTIONS } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkDetailPage.tsx',
     )
-    const sectionStatus = Object.fromEntries(WORK_SECTIONS.map((section) => [section.suffix, section.status]))
-    assert.equal(sectionStatus['relation-adjudication'], '已接入真实页面')
+    const sectionDescriptions = Object.fromEntries(
+      WORK_SECTIONS.map((section) => [section.suffix, section.description]),
+    )
+    assert.equal(sectionDescriptions['relation-adjudication'], '逐条认定差异并完成定稿')
   } finally {
     await server.close()
     if (prevWindow === undefined) delete globalThis.window

@@ -27,12 +27,12 @@ export function ErrorNotice({ error }: { error: unknown }) {
   }
   if (error instanceof ApiError) {
     const detailList = Array.isArray(error.details) ? error.details : []
+    const technical = [error.code, error.status ? `HTTP ${error.status}` : '']
+      .filter(Boolean)
+      .join(' · ')
     return (
       <div className="notice notice-error" role="alert">
-        <strong>
-          请求失败{error.code ? `（${error.code}）` : ''}
-          {error.status ? ` · HTTP ${error.status}` : ''}
-        </strong>
+        <strong>操作失败</strong>
         <p>{error.message}</p>
         {detailList.length > 0 && (
           <ul className="detail-list">
@@ -40,6 +40,14 @@ export function ErrorNotice({ error }: { error: unknown }) {
               <li key={index}>{formatDetail(item)}</li>
             ))}
           </ul>
+        )}
+        {technical && (
+          <details className="json-details">
+            <summary>查看技术详情</summary>
+            <p>
+              <code>{technical}</code>
+            </p>
+          </details>
         )}
       </div>
     )
@@ -63,7 +71,7 @@ function formatDetail(item: unknown): string {
   return parts.length > 0 ? parts.join(' · ') : JSON.stringify(item)
 }
 
-export function JsonDetails({ value, label = '查看原始 JSON' }: { value: unknown; label?: string }) {
+export function JsonDetails({ value, label = '查看技术详情' }: { value: unknown; label?: string }) {
   return (
     <details className="json-details">
       <summary>{label}</summary>
