@@ -99,3 +99,13 @@ export function locate(data:Comparison,reportId:string|null) {
     })
   })
 }
+
+// Only a complete, report-specific ordering may be described as an impact ranking.
+export function differenceWindow<T extends {key:string}>(rows:T[], ranking?:readonly string[]) {
+  const byKey = new Map(rows.map(row=>[row.key,row]))
+  const ranked = !!ranking && ranking.length===rows.length && new Set(ranking).size===rows.length &&
+    ranking.every(key=>byKey.has(key))
+  const ordered = ranked ? ranking.map(key=>byKey.get(key)!) : rows
+  const limit = rows.length>50 ? 20 : rows.length
+  return { primary:ordered.slice(0,limit), rest:ordered.slice(limit), ranked }
+}
