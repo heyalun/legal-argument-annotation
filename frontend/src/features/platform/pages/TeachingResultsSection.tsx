@@ -100,7 +100,18 @@ function isSubmittedAttempt(attempt: AttemptLite): boolean {
  * 教学侧 F12/F13 平台装配：只读加载已提交锁定的比对报告、已发布差异讲解与班级学情。
  * 不修改输入域页面；按主体切换整块重挂载，门禁与对象可见性由后端只读路由裁决。
  */
-export function TeachingResultsSection({ actorId }: { actorId: string }) {
+export type KnowledgePointHrefFor = (
+  reportGRev: string,
+  allowed: ReadonlySet<string>,
+) => ((knowledgePointId: string) => string | undefined) | undefined
+
+export function TeachingResultsSection({
+  actorId,
+  knowledgePointHrefFor,
+}: {
+  actorId: string
+  knowledgePointHrefFor?: KnowledgePointHrefFor
+}) {
   const [classes, setClasses] = useState<VisibleClass[]>([])
   const [releases, setReleases] = useState<ReleaseSummary[]>([])
   const [selectedReleaseId, setSelectedReleaseId] = useState('')
@@ -212,6 +223,7 @@ export function TeachingResultsSection({ actorId }: { actorId: string }) {
                 key={`student:${actorId}:${selectedRelease.releaseId}:${refreshToken}`}
                 actorId={actorId}
                 release={selectedRelease}
+                knowledgePointHrefFor={knowledgePointHrefFor}
               />
             )}
             {selectedRelease && standardPublic && role === 'TEACHER' && (
@@ -219,6 +231,7 @@ export function TeachingResultsSection({ actorId }: { actorId: string }) {
                 key={`teacher:${actorId}:${selectedRelease.releaseId}:${refreshToken}`}
                 actorId={actorId}
                 release={selectedRelease}
+                knowledgePointHrefFor={knowledgePointHrefFor}
               />
             )}
             {selectedRelease && !role && (
@@ -234,7 +247,15 @@ export function TeachingResultsSection({ actorId }: { actorId: string }) {
 }
 
 /** 学生：仅加载本人已提交锁定的作答，按题目展示现行/历史报告版本与已发布差异讲解。 */
-function StudentResults({ actorId, release }: { actorId: string; release: ReleaseSummary }) {
+function StudentResults({
+  actorId,
+  release,
+  knowledgePointHrefFor,
+}: {
+  actorId: string
+  release: ReleaseSummary
+  knowledgePointHrefFor?: KnowledgePointHrefFor
+}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [attempts, setAttempts] = useState<AttemptLite[]>([])
@@ -320,6 +341,7 @@ function StudentResults({ actorId, release }: { actorId: string; release: Releas
             actorId={actorId}
             attemptId={selectedAttemptId}
             questionId={question.questionId}
+            knowledgePointHrefFor={knowledgePointHrefFor}
           />
         ))}
     </div>
@@ -327,7 +349,15 @@ function StudentResults({ actorId, release }: { actorId: string; release: Releas
 }
 
 /** 教师：按题目展示 F13 班级学情，并可选择任一已提交作答查看 F12 报告与已发布讲解。 */
-function TeacherResults({ actorId, release }: { actorId: string; release: ReleaseSummary }) {
+function TeacherResults({
+  actorId,
+  release,
+  knowledgePointHrefFor,
+}: {
+  actorId: string
+  release: ReleaseSummary
+  knowledgePointHrefFor?: KnowledgePointHrefFor
+}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [submittedAttempts, setSubmittedAttempts] = useState<AttemptLite[]>([])
@@ -414,6 +444,7 @@ function TeacherResults({ actorId, release }: { actorId: string; release: Releas
                   actorId={actorId}
                   attemptId={selectedAttemptId}
                   questionId={question.questionId}
+                  knowledgePointHrefFor={knowledgePointHrefFor}
                 />
               ))}
           </>
@@ -476,10 +507,12 @@ function AttemptQuestionResult({
   actorId,
   attemptId,
   questionId,
+  knowledgePointHrefFor,
 }: {
   actorId: string
   attemptId: string
   questionId: string
+  knowledgePointHrefFor?: KnowledgePointHrefFor
 }) {
   const [loading, setLoading] = useState(true)
   const [blockMessage, setBlockMessage] = useState<string | null>(null)
@@ -597,6 +630,12 @@ function AttemptQuestionResult({
     history.reports.find((report) => report.current) ??
     history.reports[0]
   const selectedIsCurrent = Boolean(selectedReport.current)
+  const reportKnowledgePointHref = selectedIsCurrent
+    ? knowledgePointHrefFor?.(
+        selectedReport.gRev,
+        new Set(explanations.map((row) => row.knowledgePointId)),
+      )
+    : undefined
 
   return (
     <div data-teaching-question={questionId} style={{ marginTop: 12 }}>
@@ -632,6 +671,7 @@ function AttemptQuestionResult({
       <TeachingReportPanel
         report={selectedReport}
         explanations={selectedIsCurrent ? explanations : []}
+        knowledgePointHref={reportKnowledgePointHref}
       />
     </div>
   )
