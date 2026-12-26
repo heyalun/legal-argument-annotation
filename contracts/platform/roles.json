@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.30",
+  "contractVersion": "v1.31",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "sources": [
     "SRS v4.0 FR-F14-01",
     "SRS v4.0 FR-F14-02",

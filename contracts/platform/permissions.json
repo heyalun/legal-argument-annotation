@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.30",
+  "contractVersion": "v1.31",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "sources": [
     "SRS v4.0 FR-F14-03",
     "SRS v4.0 FR-F14-04",
@@ -494,6 +494,54 @@
           "UC V1.1 §2.2 教学支持权限",
           "FR-F14-08",
           "FR-F16-01",
+          "设计 §6.4 授权与恢复"
+        ]
+      },
+      "PUBLISH_LEARNING_EXAMPLE": {
+        "object": "LearningExample",
+        "allowedRoles": [
+          "TEACHER"
+        ],
+        "grantBasis": "仅当前持 TEACHER 角色且为请求 standardSetId 所属班级任课教师；未知标准集、异班教师与非 TEACHER 主体统一 403 SCOPE_DENIED（不泄露存在性）；兼任不扩权。",
+        "route": "POST /api/v1/teaching/learning-admin/examples",
+        "receiptSubject": "learning-admin/examples",
+        "effects": "从教学标准集已审定快照生成正式 rRev=R-01 与正式关系 ID（按 seq 升序 R-01...，表达式按要素 displayNo 与正式内层关系重建，绝不沿用候选 relationId/expression），经 RelationValidator 与正式图示投影成功后发布或替换当前 LearningService.Example；同一 exampleId 属于其他标准集 412 REV_CONFLICT；写 PUBLISH_LEARNING_EXAMPLE 审计（OTHER，before=旧视图/null，after=新视图）与幂等回执；拒绝零副作用；标准集 published=true 不构成学习示例授权。",
+        "sources": [
+          "FR-F9-05",
+          "issue #122",
+          "contracts/relation-render/learning.json",
+          "设计 §6.4 授权与恢复"
+        ]
+      },
+      "GRANT_LEARNING_OBJECT": {
+        "object": "LearningObjectGrant",
+        "allowedRoles": [
+          "TEACHER"
+        ],
+        "grantBasis": "仅当前持 TEACHER 角色且示例版本来自本人任课班级已发布教学标准集；班级授予须 classId 为本人任课班级，受权人为启用账号、持 STUDENT、classId 一致且有效在班；classId 省略或 null 的显式个人授予仅允许 subject=当前主体本人；未知/异班统一 403 SCOPE_DENIED，其余语义不符 422 VALIDATION_FAILED；兼任不扩权。",
+        "route": "POST /api/v1/teaching/learning-admin/grants",
+        "receiptSubject": "learning-admin/grants",
+        "effects": "追加独立对象授予（grantId=lgr_N、active=true、revision=1），同一主体/版本可并存多条独立授予，立即影响 LearningService.View 有效授予；写 GRANT_LEARNING_OBJECT 审计（PERSONNEL_CHANGE，objectId=grantId，before=null，after=授予视图）与幂等回执；拒绝零副作用。",
+        "sources": [
+          "FR-F9-05",
+          "issue #122",
+          "contracts/relation-render/learning.json",
+          "设计 §6.4 授权与恢复"
+        ]
+      },
+      "REVOKE_LEARNING_OBJECT": {
+        "object": "LearningObjectGrant",
+        "allowedRoles": [
+          "TEACHER"
+        ],
+        "grantBasis": "仅原授予人（grant.grantedBy == actor.id）且当前仍持 TEACHER 角色；授予不存在或非原授予人统一 404 NOT_VISIBLE；已撤回再次撤回 409 STAGE_CLOSED；独立授予互不影响。",
+        "route": "POST /api/v1/teaching/learning-admin/grants/{grantId}/revoke",
+        "receiptSubject": "路径中的 grantId",
+        "effects": "仅将指定 grantId 置为 active=false 并记录 revokedBy/revokedAt/revocationReason、revision+1，其他独立授予与历史保留；立即从有效授权移除（下一次学习读取即不可见）并写 REVOKE_LEARNING_OBJECT 审计（PERSONNEL_CHANGE，objectId=grantId，before/after 为授予视图）与幂等回执；拒绝零副作用。",
+        "sources": [
+          "FR-F9-05",
+          "issue #122",
+          "contracts/relation-render/learning.json",
           "设计 §6.4 授权与恢复"
         ]
       }
