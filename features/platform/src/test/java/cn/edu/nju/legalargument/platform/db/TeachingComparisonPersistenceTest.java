@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cn.edu.nju.legalargument.core.TextInterval;
 import cn.edu.nju.legalargument.input.InMemoryTeachingPracticeFacade;
+import cn.edu.nju.legalargument.input.TeachingPracticeFacade;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.AttemptRecord;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.ComparisonParameters;
 import cn.edu.nju.legalargument.input.TeachingPracticeFacade.CreateReleaseRequest;
@@ -51,6 +52,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -514,6 +516,705 @@ class TeachingComparisonPersistenceTest {
       assertEquals(200, attempt.statusCode(), attempt.body());
       assertEquals(attemptId, json.readTree(attempt.body()).path("attemptId").asText());
     }
+  }
+
+  @Test
+  void fullF9ToF13HttpFlowSurvivesRestartAndRevocation() throws Exception {
+    String dbUrl = postgres.getJdbcUrl("postgres", "la_teaching");
+    HttpClient client = HttpClient.newHttpClient();
+    ObjectMapper json = JsonMapper.builder().findAndAddModules().build();
+    String attemptId;
+    String reportId;
+    String grantId;
+
+    try (ConfigurableApplicationContext first = startTeachingInstance(dbUrl)) {
+      String base = baseUrl(first);
+      PlatformStore store = first.getBean(PlatformStore.class);
+      store.putActor(new Actor("u_teacher_e2e", new LinkedHashSet<>(List.of("TEACHER")), null));
+      store.putActor(
+          new Actor("u_student_e2e1", new LinkedHashSet<>(List.of("STUDENT")), "CLASS_A"));
+      store.putActor(
+          new Actor("u_student_e2e2", new LinkedHashSet<>(List.of("STUDENT")), "CLASS_A"));
+      store.putClassGroup(new ClassGroup("CLASS_A", "法学一班", "u_teacher_e2e"));
+      store.putClassMember(new ClassMember("CLASS_A", "u_student_e2e1", true));
+      store.putClassMember(new ClassMember("CLASS_A", "u_student_e2e2", true));
+
+      HttpResponse<String> std =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/standard-sets",
+              Map.of("X-Actor-Id", "u_teacher_e2e", "Idempotency-Key", "k-e2e-std"),
+              json.writeValueAsString(f9StandardBody("set_e2e_full", false)));
+      assertEquals(200, std.statusCode(), std.body());
+      JsonNode stdJson = json.readTree(std.body());
+      String stdEtag = stdJson.path("etag").asText();
+      assertNotEquals("", stdEtag);
+
+      Map<String, Object> publishBody =
+          f9PublishBody("ex_e2e_01", "set_e2e_full", "sRev_e2e_01", "劳务合同学习示例");
+      HttpResponse<String> published =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/learning-admin/examples",
+              Map.of("X-Actor-Id", "u_teacher_e2e", "Idempotency-Key", "k-e2e-pub"),
+              json.writeValueAsString(publishBody));
+      assertEquals(200, published.statusCode(), published.body());
+      assertEquals("no-store", published.headers().firstValue("Cache-Control").orElse(""));
+      JsonNode publishedJson = json.readTree(published.body());
+      assertEquals("R-01", publishedJson.path("rRev").asText());
+      String svg = publishedJson.path("svg").asText();
+      assertTrue(svg.contains("J(p1, p2)"), svg);
+      assertTrue(svg.contains("M(J(p1, p2), p3)"), svg);
+      assertTrue(svg.contains("S(M(J(p1, p2), p3), p4)"), svg);
+      assertTrue(!svg.contains("rc_e2e"), svg);
+
+      Map<String, Object> grantBody = new LinkedHashMap<>();
+      grantBody.put("subject", "u_student_e2e1");
+      grantBody.put("version", f9VersionMap("ex_e2e_01", "set_e2e_full", "sRev_e2e_01"));
+      grantBody.put("classId", "CLASS_A");
+      grantBody.put("reason", "课堂学习");
+      HttpResponse<String> grant =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/learning-admin/grants",
+              Map.of("X-Actor-Id", "u_teacher_e2e", "Idempotency-Key", "k-e2e-grant"),
+              json.writeValueAsString(grantBody));
+      assertEquals(200, grant.statusCode(), grant.body());
+      JsonNode grantJson = json.readTree(grant.body());
+      grantId = grantJson.path("grantId").asText();
+      assertTrue(grantJson.path("active").asBoolean());
+
+      HttpResponse<String> teacherExamples =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_teacher_e2e"),
+              null);
+      assertEquals(200, teacherExamples.statusCode(), teacherExamples.body());
+      assertEquals(0, json.readTree(teacherExamples.body()).size());
+
+      HttpResponse<String> entries =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/entries?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, entries.statusCode(), entries.body());
+      assertEquals("no-store", entries.headers().firstValue("Cache-Control").orElse(""));
+      assertTrue(json.readTree(entries.body()).path("entries").toString().contains("示例文书"));
+
+      HttpResponse<String> examples =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, examples.statusCode(), examples.body());
+      JsonNode exampleList = json.readTree(examples.body());
+      assertEquals(1, exampleList.size());
+      assertEquals("ex_e2e_01", exampleList.get(0).path("version").path("exampleId").asText());
+      assertEquals(4, exampleList.get(0).path("count").asInt());
+
+      HttpResponse<String> detail =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples/ex_e2e_01?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, detail.statusCode(), detail.body());
+      JsonNode detailJson = json.readTree(detail.body());
+      assertEquals(F9_REASONING, detailJson.path("reasoningText").asText());
+      assertEquals("REASONING_LOCAL", detailJson.path("coordinateBasis").asText());
+      assertEquals(4, detailJson.path("items").size());
+      assertTrue(detailJson.path("svg").asText().contains("J(p1, p2)"));
+
+      HttpResponse<String> search =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/search?gRev=gRev-v1.2&q=合同",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, search.statusCode(), search.body());
+      JsonNode hits = json.readTree(search.body());
+      assertEquals(1, hits.size());
+      assertEquals(4, hits.get(0).path("count").asInt());
+
+      HttpResponse<String> occ =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples/ex_e2e_01/occurrences?gRev=gRev-v1.2&typeCode=SF",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, occ.statusCode(), occ.body());
+      JsonNode occItems = json.readTree(occ.body()).path("items");
+      assertEquals(2, occItems.size());
+      assertEquals("p_1", occItems.get(0).path("id").asText());
+      assertEquals("p_2", occItems.get(1).path("id").asText());
+
+      assertEquals(
+          0,
+          json.readTree(
+                  http(
+                          client,
+                          "GET",
+                          base + "/api/v1/teaching/learning/progress?gRev=gRev-v1.2",
+                          Map.of("X-Actor-Id", "u_student_e2e1"),
+                          null)
+                      .body())
+              .size());
+      Map<String, Object> progressBody = new LinkedHashMap<>();
+      progressBody.put("gRev", "gRev-v1.2");
+      progressBody.put("entryKey", "示例文书");
+      progressBody.put("version", f9VersionMap("ex_e2e_01", "set_e2e_full", "sRev_e2e_01"));
+      progressBody.put("itemId", "p_1");
+      HttpResponse<String> savedProgress =
+          http(
+              client,
+              "PUT",
+              base + "/api/v1/teaching/learning/progress",
+              Map.of("X-Actor-Id", "u_student_e2e1", "Idempotency-Key", "k-e2e-progress"),
+              json.writeValueAsString(progressBody));
+      assertEquals(204, savedProgress.statusCode());
+      assertEquals("no-store", savedProgress.headers().firstValue("Cache-Control").orElse(""));
+      HttpResponse<String> progress =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/progress?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, progress.statusCode(), progress.body());
+      assertEquals("p_1", json.readTree(progress.body()).get(0).path("itemId").asText());
+
+      HttpResponse<String> rel =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/releases",
+              Map.of("X-Actor-Id", "u_teacher_e2e", "Idempotency-Key", "k-e2e-rel"),
+              json.writeValueAsString(f9ReleaseBody("rel_e2e_full", "set_e2e_full")));
+      assertEquals(200, rel.statusCode(), rel.body());
+
+      HttpResponse<String> legacyRelease =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/releases/rel_e2e_full",
+              Map.of("X-Actor-Id", "u_teacher_e2e"),
+              null);
+      assertEquals(200, legacyRelease.statusCode(), legacyRelease.body());
+      JsonNode releaseJson = json.readTree(legacyRelease.body());
+      assertEquals("set_e2e_full", releaseJson.path("standardSetId").asText());
+      assertEquals("sRev_e2e_01", releaseJson.path("sRevs").get(0).asText());
+      assertTrue(!releaseJson.path("standardPublic").asBoolean());
+      assertEquals(2, releaseJson.path("assignedCount").asInt());
+      assertEquals("REASONING_LOCAL", releaseJson.path("coordinateBasis").asText());
+
+      HttpResponse<String> assignments =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/releases/rel_e2e_full/assignments",
+              Map.of("X-Actor-Id", "u_teacher_e2e"),
+              null);
+      assertEquals(200, assignments.statusCode(), assignments.body());
+      assertEquals(2, json.readTree(assignments.body()).path("assignedCount").asInt());
+
+      HttpResponse<String> claim =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/releases/rel_e2e_full/assignments/claim",
+              Map.of("X-Actor-Id", "u_student_e2e1", "Idempotency-Key", "k-e2e-claim"),
+              null);
+      assertEquals(200, claim.statusCode(), claim.body());
+      String assignmentId = json.readTree(claim.body()).path("assignmentId").asText();
+
+      HttpResponse<String> claimAgain =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/releases/rel_e2e_full/assignments/claim",
+              Map.of("X-Actor-Id", "u_student_e2e1", "Idempotency-Key", "k-e2e-claim"),
+              null);
+      assertEquals(200, claimAgain.statusCode(), claimAgain.body());
+      assertEquals(assignmentId, json.readTree(claimAgain.body()).path("assignmentId").asText());
+
+      HttpResponse<String> open =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/assignments/" + assignmentId + "/attempts",
+              Map.of("X-Actor-Id", "u_student_e2e1", "Idempotency-Key", "k-e2e-open"),
+              null);
+      assertEquals(200, open.statusCode(), open.body());
+      JsonNode opened = json.readTree(open.body());
+      attemptId = opened.path("attemptId").asText();
+      String draftEtag = opened.path("etag").asText();
+
+      HttpResponse<String> answer =
+          http(
+              client,
+              "PUT",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1",
+              Map.of(
+                  "X-Actor-Id", "u_student_e2e1",
+                  "If-Match", draftEtag,
+                  "Idempotency-Key", "k-e2e-answer"),
+              json.writeValueAsString(f9AnswerBody()));
+      assertEquals(200, answer.statusCode(), answer.body());
+      String answerEtag = json.readTree(answer.body()).path("etag").asText();
+
+      HttpResponse<String> submitted =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/submit",
+              Map.of(
+                  "X-Actor-Id", "u_student_e2e1",
+                  "If-Match", answerEtag,
+                  "Idempotency-Key", "k-e2e-submit"),
+              null);
+      assertEquals(200, submitted.statusCode(), submitted.body());
+      assertTrue(json.readTree(submitted.body()).path("locked").asBoolean());
+
+      HttpResponse<String> lockedRewrite =
+          http(
+              client,
+              "PUT",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1",
+              Map.of(
+                  "X-Actor-Id", "u_student_e2e1",
+                  "If-Match", json.readTree(submitted.body()).path("etag").asText(),
+                  "Idempotency-Key", "k-e2e-answer-locked"),
+              json.writeValueAsString(f9AnswerBody()));
+      assertEquals(409, lockedRewrite.statusCode(), lockedRewrite.body());
+      assertEquals(
+          "STAGE_CLOSED",
+          json.readTree(lockedRewrite.body()).path("error").path("code").asText());
+
+      HttpResponse<String> gateUnpublished =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(403, gateUnpublished.statusCode(), gateUnpublished.body());
+      assertEquals(
+          "SCOPE_DENIED",
+          json.readTree(gateUnpublished.body()).path("error").path("code").asText());
+
+      HttpResponse<String> publishStandard =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/standard-sets/set_e2e_full/publish",
+              Map.of(
+                  "X-Actor-Id", "u_teacher_e2e",
+                  "If-Match", stdEtag,
+                  "Idempotency-Key", "k-e2e-std-publish"),
+              null);
+      assertEquals(200, publishStandard.statusCode(), publishStandard.body());
+      assertTrue(json.readTree(publishStandard.body()).path("published").asBoolean());
+
+      HttpResponse<String> reports =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, reports.statusCode(), reports.body());
+      JsonNode reportJson = json.readTree(reports.body());
+      assertEquals("SUCCEEDED", reportJson.path("status").asText());
+      assertEquals(1, reportJson.path("total").asInt());
+      JsonNode firstReport = reportJson.path("reports").get(0);
+      assertTrue(firstReport.path("current").asBoolean());
+      reportId = firstReport.path("overview").path("reportId").asText();
+      assertTrue(reportId.startsWith("trpt_"));
+      assertTrue(firstReport.path("paramsDigest").asText().matches("[0-9a-f]{64}"));
+
+      HttpResponse<String> noFeedback =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/feedback",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(403, noFeedback.statusCode(), noFeedback.body());
+      assertEquals(
+          "SCOPE_DENIED",
+          json.readTree(noFeedback.body()).path("error").path("code").asText());
+      assertTrue(!noFeedback.body().contains(reportId));
+
+      TeachingPracticeFacade practice = first.getBean(TeachingPracticeFacade.class);
+      PlatformTeachingComparisonService comparisons =
+          first.getBean(PlatformTeachingComparisonService.class);
+      PracticeReleaseRecord release = practice.findRelease("rel_e2e_full").orElseThrow();
+      StandardSetRecord set = practice.findStandardSet("set_e2e_full").orElseThrow();
+      StandardEntry entry = set.standards().getFirst();
+      AttemptRecord attempt = practice.findAttempt(attemptId).orElseThrow();
+      TeachingComparison.Report stored =
+          comparisons.history(attempt, release, set, entry).reports().getFirst().report();
+      TeachingComparison.ElementRow diffRow =
+          stored.elements().stream()
+              .filter(row -> !row.differences().isEmpty())
+              .findFirst()
+              .orElseThrow();
+      comparisons.publishFeedback(
+          attempt,
+          release,
+          set,
+          entry,
+          new TeachingFeedback.GuideCopy("gRev-v1.2", F9_REASONING),
+          List.of(
+              new TeachingFeedback.Note(
+                  diffRow,
+                  null,
+                  new TeachingFeedback.Annotation(
+                      new TextInterval(0, 2),
+                      new TeachingFeedback.GuideCitation("§1.1", new TextInterval(0, 2)),
+                      "kp_1",
+                      "复习要点",
+                      false))));
+
+      HttpResponse<String> feedback =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/feedback",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, feedback.statusCode(), feedback.body());
+      JsonNode feedbackJson = json.readTree(feedback.body());
+      assertEquals(1, feedbackJson.path("total").asInt());
+      assertEquals(
+          "kp_1",
+          feedbackJson.path("explanations").get(0).path("knowledgePointId").asText());
+      assertEquals(
+          "§1.1",
+          feedbackJson.path("explanations").get(0).path("guideLocator").asText());
+
+      HttpResponse<String> summary =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/releases/rel_e2e_full/questions/q_1/learning-summary",
+              Map.of("X-Actor-Id", "u_teacher_e2e"),
+              null);
+      assertEquals(200, summary.statusCode(), summary.body());
+      JsonNode summaryJson = json.readTree(summary.body());
+      assertEquals(2, summaryJson.path("assigned").asInt());
+      assertEquals(1, summaryJson.path("submitted").asInt());
+      assertEquals(1, summaryJson.path("reported").asInt());
+      assertEquals(1, summaryJson.path("comparable").asInt());
+      assertEquals(
+          "TYPE_DIFF",
+          summaryJson.path("elementDifferences").get(0).path("difference").asText());
+    }
+
+    try (ConfigurableApplicationContext second = startTeachingInstance(dbUrl)) {
+      String base = baseUrl(second);
+      HttpResponse<String> examples =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, examples.statusCode(), examples.body());
+      assertEquals(1, json.readTree(examples.body()).size());
+
+      HttpResponse<String> detail =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples/ex_e2e_01?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, detail.statusCode(), detail.body());
+      assertEquals(4, json.readTree(detail.body()).path("items").size());
+      assertEquals("no-store", detail.headers().firstValue("Cache-Control").orElse(""));
+
+      HttpResponse<String> progress =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/progress?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, progress.statusCode(), progress.body());
+      JsonNode restoredProgress = json.readTree(progress.body());
+      assertEquals(1, restoredProgress.size());
+      assertEquals("p_1", restoredProgress.get(0).path("itemId").asText());
+
+      HttpResponse<String> reports =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, reports.statusCode(), reports.body());
+      JsonNode restoredReports = json.readTree(reports.body());
+      assertEquals(1, restoredReports.path("total").asInt());
+      assertTrue(restoredReports.path("reports").get(0).path("current").asBoolean());
+      assertEquals(
+          reportId,
+          restoredReports.path("reports").get(0).path("overview").path("reportId").asText());
+
+      HttpResponse<String> feedback =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/feedback",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, feedback.statusCode(), feedback.body());
+      assertEquals(1, json.readTree(feedback.body()).path("total").asInt());
+
+      HttpResponse<String> summary =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/releases/rel_e2e_full/questions/q_1/learning-summary",
+              Map.of("X-Actor-Id", "u_teacher_e2e"),
+              null);
+      assertEquals(200, summary.statusCode(), summary.body());
+      JsonNode restoredSummary = json.readTree(summary.body());
+      assertEquals(2, restoredSummary.path("assigned").asInt());
+      assertEquals(1, restoredSummary.path("submitted").asInt());
+      assertEquals(1, restoredSummary.path("reported").asInt());
+      assertEquals(
+          "TYPE_DIFF",
+          restoredSummary.path("elementDifferences").get(0).path("difference").asText());
+
+      HttpResponse<String> revoked =
+          http(
+              client,
+              "POST",
+              base + "/api/v1/teaching/learning-admin/grants/" + grantId + "/revoke",
+              Map.of("X-Actor-Id", "u_teacher_e2e", "Idempotency-Key", "k-e2e-revoke"),
+              json.writeValueAsString(Map.of("reason", "结课撤权")));
+      assertEquals(200, revoked.statusCode(), revoked.body());
+      JsonNode revokedJson = json.readTree(revoked.body());
+      assertEquals(false, revokedJson.path("active").asBoolean());
+      assertEquals(2, revokedJson.path("revision").asLong());
+
+      HttpResponse<String> examplesAfter =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, examplesAfter.statusCode(), examplesAfter.body());
+      assertEquals(0, json.readTree(examplesAfter.body()).size());
+
+      HttpResponse<String> detailAfter =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/examples/ex_e2e_01?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(404, detailAfter.statusCode(), detailAfter.body());
+      assertEquals(
+          "NOT_VISIBLE",
+          json.readTree(detailAfter.body()).path("error").path("code").asText());
+      assertEquals("no-store", detailAfter.headers().firstValue("Cache-Control").orElse(""));
+
+      HttpResponse<String> progressAfter =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/learning/progress?gRev=gRev-v1.2",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, progressAfter.statusCode(), progressAfter.body());
+      assertEquals(0, json.readTree(progressAfter.body()).size());
+
+      Map<String, Object> progressAfterBody = new LinkedHashMap<>();
+      progressAfterBody.put("gRev", "gRev-v1.2");
+      progressAfterBody.put("entryKey", "示例文书");
+      progressAfterBody.put("version", f9VersionMap("ex_e2e_01", "set_e2e_full", "sRev_e2e_01"));
+      progressAfterBody.put("itemId", "p_2");
+      HttpResponse<String> progressWriteAfter =
+          http(
+              client,
+              "PUT",
+              base + "/api/v1/teaching/learning/progress",
+              Map.of(
+                  "X-Actor-Id", "u_student_e2e1",
+                  "Idempotency-Key", "k-e2e-progress-revoked"),
+              json.writeValueAsString(progressAfterBody));
+      assertEquals(404, progressWriteAfter.statusCode(), progressWriteAfter.body());
+
+      HttpResponse<String> reportsAfter =
+          http(
+              client,
+              "GET",
+              base + "/api/v1/teaching/attempts/" + attemptId + "/answers/q_1/comparison-reports",
+              Map.of("X-Actor-Id", "u_student_e2e1"),
+              null);
+      assertEquals(200, reportsAfter.statusCode(), reportsAfter.body());
+      assertEquals(
+          reportId,
+          json.readTree(reportsAfter.body())
+              .path("reports")
+              .get(0)
+              .path("overview")
+              .path("reportId")
+              .asText());
+    }
+  }
+
+  private static final String F9_REASONING = "合同成立。合同成立。应当付款。应当付款。";
+
+  private static Map<String, Object> f9StandardBody(String setId, boolean publishImmediately) {
+    return Map.of(
+        "standardSetId", setId,
+        "classId", "CLASS_A",
+        "title", "劳务合同学习示例标准",
+        "gRev", "gRev-v1.2",
+        "publishImmediately", publishImmediately,
+        "standards",
+            List.of(
+                Map.of(
+                    "sRev", "sRev_e2e_01",
+                    "questionId", "q_1",
+                    "reasoningText", F9_REASONING,
+                    "elements",
+                        List.of(
+                            Map.of("elementId", "p_1", "displayNo", 1, "start16", 0, "end16", 5, "typeCode", "SF"),
+                            Map.of("elementId", "p_2", "displayNo", 2, "start16", 5, "end16", 10, "typeCode", "SF"),
+                            Map.of("elementId", "p_3", "displayNo", 3, "start16", 10, "end16", 15, "typeCode", "GM-L"),
+                            Map.of("elementId", "p_4", "displayNo", 4, "start16", 15, "end16", 20, "typeCode", "SM")),
+                    "relations",
+                        List.of(
+                            Map.of(
+                                "relationId", "rc_e2e_01",
+                                "kind", "J",
+                                "seq", 1,
+                                "operands",
+                                    List.of(
+                                        Map.of("role", "MEMBER", "kind", "PROPOSITION", "id", "p_2", "ordinal", 1),
+                                        Map.of("role", "MEMBER", "kind", "PROPOSITION", "id", "p_1", "ordinal", 2))),
+                            Map.of(
+                                "relationId", "rc_e2e_02",
+                                "kind", "M",
+                                "seq", 2,
+                                "operands",
+                                    List.of(
+                                        Map.of("role", "SOURCE", "kind", "RELATION", "id", "rc_e2e_01", "ordinal", 1),
+                                        Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_3", "ordinal", 2))),
+                            Map.of(
+                                "relationId", "rc_e2e_03",
+                                "kind", "S",
+                                "seq", 3,
+                                "operands",
+                                    List.of(
+                                        Map.of("role", "SOURCE", "kind", "RELATION", "id", "rc_e2e_02", "ordinal", 1),
+                                        Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_4", "ordinal", 2)))))));
+  }
+
+  private static Map<String, Object> f9VersionMap(
+      String exampleId, String standardSetId, String sRev) {
+    Map<String, Object> version = new LinkedHashMap<>();
+    version.put("exampleId", exampleId);
+    version.put("standardSetId", standardSetId);
+    version.put("sRev", sRev);
+    version.put("docId", "doc_demo_01");
+    version.put("dRev", "dRev-demo-01");
+    version.put("gRev", "gRev-v1.2");
+    version.put("cRev", "cRev-demo01-unified");
+    version.put("pRev", "P-01");
+    version.put("rRev", "R-01");
+    return version;
+  }
+
+  private static Map<String, Object> f9PublishBody(
+      String exampleId, String standardSetId, String sRev, String title) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("exampleId", exampleId);
+    body.put("standardSetId", standardSetId);
+    body.put("sRev", sRev);
+    body.put("docId", "doc_demo_01");
+    body.put("dRev", "dRev-demo-01");
+    body.put("gRev", "gRev-v1.2");
+    body.put("cRev", "cRev-demo01-unified");
+    body.put("pRev", "P-01");
+    body.put("reasoningText", F9_REASONING);
+    body.put("reasoningRange", Map.of("start16", 100, "end16", 120));
+    body.put("title", title);
+    body.put("caseNo", "（2026）苏0106民初9001号");
+    return body;
+  }
+
+  private static Map<String, Object> f9ReleaseBody(String releaseId, String setId) {
+    return Map.of(
+        "releaseId", releaseId,
+        "classId", "CLASS_A",
+        "title", "第一周劳务合同论证练习",
+        "gRev", "gRev-v1.2",
+        "standardSetId", setId,
+        "maxAttempts", 1,
+        "questions",
+            List.of(
+                Map.of(
+                    "questionId", "q_1",
+                    "title", "案例一：劳务报酬",
+                    "docId", "doc_demo_01",
+                    "dRev", "dRev-demo-01",
+                    "prompt", "请标注争议焦点、事实、规范及支持关系",
+                    "reasoningRange", Map.of("start16", 100, "end16", 120),
+                    "reasoningText", F9_REASONING)));
+  }
+
+  private static Map<String, Object> f9AnswerBody() {
+    return Map.of(
+        "elements",
+            List.of(
+                Map.of("elementId", "p_1", "displayNo", 1, "start16", 0, "end16", 5, "typeCode", "SM"),
+                Map.of("elementId", "p_2", "displayNo", 2, "start16", 5, "end16", 10, "typeCode", "SF"),
+                Map.of("elementId", "p_3", "displayNo", 3, "start16", 10, "end16", 15, "typeCode", "GM-L"),
+                Map.of("elementId", "p_4", "displayNo", 4, "start16", 15, "end16", 20, "typeCode", "SM")),
+        "relations",
+            List.of(
+                Map.of(
+                    "relationId", "r_1",
+                    "kind", "J",
+                    "seq", 1,
+                    "operands",
+                        List.of(
+                            Map.of("role", "MEMBER", "kind", "PROPOSITION", "id", "p_1", "ordinal", 1),
+                            Map.of("role", "MEMBER", "kind", "PROPOSITION", "id", "p_2", "ordinal", 2))),
+                Map.of(
+                    "relationId", "r_2",
+                    "kind", "M",
+                    "seq", 2,
+                    "operands",
+                        List.of(
+                            Map.of("role", "SOURCE", "kind", "RELATION", "id", "r_1", "ordinal", 1),
+                            Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_3", "ordinal", 2))),
+                Map.of(
+                    "relationId", "r_3",
+                    "kind", "S",
+                    "seq", 3,
+                    "operands",
+                        List.of(
+                            Map.of("role", "SOURCE", "kind", "RELATION", "id", "r_2", "ordinal", 1),
+                            Map.of("role", "TARGET", "kind", "PROPOSITION", "id", "p_4", "ordinal", 2)))));
   }
 
   private static ConfigurableApplicationContext startTeachingInstance(String dbUrl) {
