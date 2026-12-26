@@ -8,7 +8,7 @@
   "coverage": {
     "documents": 3,
     "elements": 36,
-    "relationCandidates": 24,
+    "relationCandidates": 20,
     "elementTypes": {
       "IS": 3,
       "GM-L": 7,
@@ -29,10 +29,10 @@
       "GM-O"
     ],
     "relationKinds": {
-      "S": 12,
+      "S": 11,
       "A": 1,
-      "J": 4,
-      "M": 7,
+      "J": 2,
+      "M": 6,
       "I": 0
     },
     "missingRelationKinds": [
@@ -76,7 +76,7 @@
       "svgFile": "demo-01.svg",
       "title": "某市某区人民法院民事判决书（劳务合同纠纷）",
       "question": "被告是否应支付剩余劳务报酬及额外搬运费？",
-      "revision": "候选快照 1（未定稿）",
+      "revision": "候选快照 2（未定稿）",
       "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
       "coordinateBasis": "REASONING_LOCAL",
       "reasoningRange": {
@@ -520,77 +520,20 @@
           "rationale": "举证不足（p14）支持裁判结论 p16「本院不予支持」；对应表 10 的 S(P11,P13)。",
           "reviewNote": null,
           "warnings": []
-        },
-        {
-          "id": "rc_demo01_11",
-          "kind": "M",
-          "kindNameZh": "匹配",
-          "operands": [
-            {
-              "role": "SOURCE",
-              "kind": "PROPOSITION",
-              "id": "p_demo01_0005",
-              "ordinal": 1
-            },
-            {
-              "role": "TARGET",
-              "kind": "PROPOSITION",
-              "id": "p_demo01_0002",
-              "ordinal": 2
-            }
-          ],
-          "expression": "M(p5, p2)",
-          "basis": "CANDIDATE",
-          "guideRefs": [
-            "指南 §5.1.3",
-            "指南 §5.3.4",
-            "指南 §4.2.2（SM-C）"
-          ],
-          "rationale": "书面结算单中的具体合同约定 p5（SM-C，个别）匹配一般规范 p2「依法成立的合同，自成立时生效」（GM-L），用于支持约定效力结论 p6；冻结切分新增 p5/p6，指南 §7.3 表 10 未给出对应关系。",
-          "reviewNote": "p5/p6 为冻结切分新增要素（指南 §7.3 简化示例未含）：候选采用 M(p5,p2)+S(…,p6)；亦存在 S(p5,p6)、将 p5 并入 p7/p8 的 J 匹配 p3，或 p6 另支持 p9 等替代结构，须人工审定。",
-          "warnings": []
-        },
-        {
-          "id": "rc_demo01_12",
-          "kind": "S",
-          "kindNameZh": "支持",
-          "operands": [
-            {
-              "role": "SOURCE",
-              "kind": "RELATION",
-              "id": "rc_demo01_11",
-              "ordinal": 1
-            },
-            {
-              "role": "TARGET",
-              "kind": "PROPOSITION",
-              "id": "p_demo01_0006",
-              "ordinal": 2
-            }
-          ],
-          "expression": "S(M(p5, p2), p6)",
-          "basis": "CANDIDATE",
-          "guideRefs": [
-            "指南 §5.1.1",
-            "指南 §5.3.4"
-          ],
-          "rationale": "合同约定匹配合同生效规范的结果支持 p6「该约定系双方真实意思表示，对双方具有法律约束力」；与 rc_demo01_11 配套，待人工审定。",
-          "reviewNote": "同 rc_demo01_11：是否保留该匹配链、或改为 S(p5,p6) / 并入给付论证，须人工审定；未另建 p6→p9 的 S，避免与指南表 10 R3 重复或形成传递支持。",
-          "warnings": []
         }
       ],
       "reviewItems": [
-        "p5（SM-C 合同约定）与 p6（SM 约定效力）是冻结切分相对指南 §7.3 表 10 新增的要素：rc_demo01_11/12 为候选结构，需人工确认是否保留 M(p5,p2)+S(…,p6)，或改为直接 S(p5,p6)、或将 p5 并入 p7/p8 的 J 匹配 p3；p6 是否另支持 p9 亦待确认（当前未建，避免传递支持）。",
+        "暂缓 11、12。p5 是结算条款，未明示合同依法成立；p6 合并真实意思与法律约束力。保留原文待切分复核，不把 p5 并入给付链，也不补 S(p6,p9)。",
         "指南 §7.3 表 10 R5 写作 J(P8,P6)，按指南 §5.1.2(4) 与契约规范化按显示序号升序存储为 J(p9,p11)，表达式已由领域 RelationNormalizer 核对；请确认展示顺序不影响语义。",
         "指南 §7.3 表 10 的 P1（依法成立的合同…，p2）、P4–P13 与冻结切分 p2、p7–p16 一一对应；冻结切分新增 IS p1（非命题）不得进入任何关系端点。"
       ],
       "gaps": [
-        "指南 §7.3 表 10 直接示例仅覆盖 p7–p16；p5/p6 无权威关系示例，列于待人工审定项。",
+        "p5、p6 保留为独立要素，暂不建边。表 10 的反对示例只针对主张的证明基础，证据不足不等于事实不存在。",
         "本快照未包含同一（I）关系候选：逐条比对 16 个要素未发现语义等同的重复命题，不强行凑 I。"
       ],
       "coverage": {
         "elements": 16,
-        "relations": 12,
+        "relations": 10,
         "elementTypes": {
           "IS": 1,
           "GM-L": 3,
@@ -600,8 +543,8 @@
         },
         "relationKinds": {
           "J": 2,
-          "M": 3,
-          "S": 6,
+          "M": 2,
+          "S": 5,
           "A": 1
         },
         "quoteHashVerified": 16
@@ -628,7 +571,7 @@
       "svgFile": "demo-02.svg",
       "title": "甲某诉某商贸服务部房屋租赁合同纠纷案",
       "question": "超期租约部分与期满后继续使用的效力如何认定？",
-      "revision": "候选快照 1（未定稿）",
+      "revision": "候选快照 2（未定稿）",
       "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
       "coordinateBasis": "REASONING_LOCAL",
       "reasoningRange": {
@@ -812,7 +755,7 @@
             "指南 §5.3.4"
           ],
           "rationale": "同一匹配结果支持 p5「未超过二十年的部分仍合法有效」（SM）；p2 仅明示超过部分无效，p5 系对未超过部分的反对解释/部分有效推论。",
-          "reviewNote": "p2 未明文写「未超过二十年部分有效」：是否保留 S(M(p3,p2),p5)，或改由人工补充其他依据/合并至 p4 论证，须人工审定。",
+          "reviewNote": "仅就租期超限这一理由作反对解释。不能由此推出合同其他部分在任何情形下都有效，也不构成反对关系 A。",
           "warnings": []
         },
         {
@@ -898,9 +841,9 @@
         }
       ],
       "reviewItems": [
-        "rc_demo02_03（S(M(p3,p2),p5)）：p2 仅明示超过二十年部分无效，p5「未超过部分仍合法有效」系反对解释/部分有效推论；保留或调整由人工审定。",
-        "rc_demo02_04/05：冻结命题集缺少继续使用转为不定期的一般规范命题（民法典第七百三十四条仅在关联索引出现）；当前仅以 p6 直接支持 p7/p8，需人工审定是否可接受，或待乙在后续版本补齐规范命题（本单不改乙样本）。",
-        "rc_demo02_06：p8 匹配 p9 仅刻画「不定期租赁」属性；p9/p10 无对应个案结论，p9 与 p10 不建关系；是否保留该 M 由人工审定。",
+        "仅就租期超限这一理由作反对解释。不能由此推出合同其他部分在任何情形下都有效，也不构成反对关系 A。",
+        "保留 p6 直接支持 p7、p8，原文省略一般规范，不以关联索引补建冻结端点。",
+        "M(p8,p9) 仅表达不定期属性，不增补解除或通知的个案结论。",
         "本快照未包含反对（A）、组合（J）或同一（I）关系候选：本段说理无真实转折反对、无缺一不可的共同支持组、无语义等同重复要素，不强行凑关系。"
       ],
       "gaps": [
@@ -946,7 +889,7 @@
       "svgFile": "demo-03.svg",
       "title": "林某诉某物流服务公司合同纠纷案",
       "question": "解除通知是否已到达，系统签收记录能否认定本人签收？",
-      "revision": "候选快照 1（未定稿）",
+      "revision": "候选快照 2（未定稿）",
       "status": "CANDIDATE_PENDING_HUMAN_REVIEW",
       "coordinateBasis": "REASONING_LOCAL",
       "reasoningRange": {
@@ -1077,42 +1020,14 @@
           "warnings": []
         },
         {
-          "id": "rc_demo03_02",
-          "kind": "J",
-          "kindNameZh": "组合",
-          "operands": [
-            {
-              "role": "MEMBER",
-              "kind": "PROPOSITION",
-              "id": "p_demo03_0002",
-              "ordinal": 1
-            },
-            {
-              "role": "MEMBER",
-              "kind": "PROPOSITION",
-              "id": "p_demo03_0004",
-              "ordinal": 2
-            }
-          ],
-          "expression": "J(p2, p4)",
-          "basis": "CANDIDATE",
-          "guideRefs": [
-            "指南 §5.1.2",
-            "指南 §5.3.1"
-          ],
-          "rationale": "电子合同约定 p2（SM-C，个别）与解除通知进入约定邮箱且日志可查 p4（SF，个别）作为个别侧的两个前提，拟共同匹配法律解释 p3。",
-          "reviewNote": "是否必须将 p2 与 p4 组合为 J 后匹配 p3（NT-01）：替代方案为仅以 p4 匹配 p3、p2 另行支持 p5，或分列两条匹配，须人工审定。",
-          "warnings": []
-        },
-        {
           "id": "rc_demo03_03",
           "kind": "M",
           "kindNameZh": "匹配",
           "operands": [
             {
               "role": "SOURCE",
-              "kind": "RELATION",
-              "id": "rc_demo03_02",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0004",
               "ordinal": 1
             },
             {
@@ -1122,14 +1037,13 @@
               "ordinal": 2
             }
           ],
-          "expression": "M(J(p2, p4), p3)",
+          "expression": "M(p4, p3)",
           "basis": "CANDIDATE",
           "guideRefs": [
-            "指南 §5.1.3",
-            "指南 §5.3.1"
+            "指南 §5.1.3"
           ],
-          "rationale": "J(p2,p4) 匹配一般规范 p3「相对人指定电子邮箱接收通知时，数据电文进入该邮箱系统即认定到达」（GM-I），保留个别→一般方向。",
-          "reviewNote": "同 rc_demo03_02：匹配侧结构与 p2 的角色须人工审定。",
+          "rationale": "p4 已明确通知进入双方约定的邮箱，符合 p3 所述进入系统的条件。p2 的发送不等同于进入。",
+          "reviewNote": null,
           "warnings": []
         },
         {
@@ -1150,42 +1064,13 @@
               "ordinal": 2
             }
           ],
-          "expression": "S(M(J(p2, p4), p3), p5)",
+          "expression": "S(M(p4, p3), p5)",
           "basis": "CANDIDATE",
           "guideRefs": [
-            "指南 §5.1.1",
             "指南 §5.3.4"
           ],
-          "rationale": "匹配结果经「因此」支持结论 p5「该解除通知依法已到达相对人」（SM）。",
-          "reviewNote": "依赖 rc_demo03_02/03 的裁定；若匹配侧结构调整，此 S 随之调整。",
-          "warnings": []
-        },
-        {
-          "id": "rc_demo03_05",
-          "kind": "J",
-          "kindNameZh": "组合",
-          "operands": [
-            {
-              "role": "MEMBER",
-              "kind": "PROPOSITION",
-              "id": "p_demo03_0008",
-              "ordinal": 1
-            },
-            {
-              "role": "MEMBER",
-              "kind": "PROPOSITION",
-              "id": "p_demo03_0009",
-              "ordinal": 2
-            }
-          ],
-          "expression": "J(p8, p9)",
-          "basis": "CANDIDATE",
-          "guideRefs": [
-            "指南 §5.1.2",
-            "指南 §5.3.3"
-          ],
-          "rationale": "监控录像相反事实 p8（SF）与举证责任规范 p9（GM-L）作为支持 p10「仅凭系统签收记录不能认定收件人已亲自签收」的两个前提；按缺一不可处理为组合。",
-          "reviewNote": "J(p8,p9) 与替代方案（分别 S(p8,p10)、S(p9,p10) 两条独立支持）须人工审定：p8 提供相反证据、p9 提供证明责任规范，二者是否缺一不可存在裁量。",
+          "rationale": "按 p4 与 p3 的匹配结果，文书认定通知已到达相对人。",
+          "reviewNote": null,
           "warnings": []
         },
         {
@@ -1195,8 +1080,8 @@
           "operands": [
             {
               "role": "SOURCE",
-              "kind": "RELATION",
-              "id": "rc_demo03_05",
+              "kind": "PROPOSITION",
+              "id": "p_demo03_0008",
               "ordinal": 1
             },
             {
@@ -1206,21 +1091,20 @@
               "ordinal": 2
             }
           ],
-          "expression": "S(J(p8, p9), p10)",
+          "expression": "S(p8, p10)",
           "basis": "CANDIDATE",
           "guideRefs": [
-            "指南 §5.1.1",
-            "指南 §5.3.3"
+            "指南 §5.1.1"
           ],
-          "rationale": "组合 J(p8,p9) 经「故」支持结论 p10（SM）。",
-          "reviewNote": "依赖 rc_demo03_05 的组合/独立支持裁定。",
+          "rationale": "录像表明实际投柜而未交给本人，足以支持仅凭签收记录不能认定本人收取。p9 保留为举证背景。",
+          "reviewNote": null,
           "warnings": []
         }
       ],
       "reviewItems": [
-        "第一段（解除通知到达）：rc_demo03_02/03/04 采用 NT-01 的 M(J(p2,p4), p3) + S(…,p5)；替代方案为 M(p4,p3)+S(…,p5) 且 p2 另支持 p5，或分列 M(p2,p3)/M(p4,p3)，请人工审定。",
-        "第二段（包裹签收）：未建反对（A）关系候选。p8「监控录像证实包裹被直接投入无人快递柜，未交付收件人本人」与 p7「配送系统显示‘本人签收’」可以同时为真，p8 并不否定系统记录这一命题；它否证的是由 p6（一般事实）与 p7 推出的「收件人亲自收取」隐含推论，而冻结命题集没有单列该隐含结论命题；p10「仅凭系统签收记录不能认定收件人已亲自签收」是 p8+p9 支持的否定性结论。按指南 §5.1.4 不将 p8→p7 标为 A，亦不跨类型强行 A(p8,p6)；如需表达攻击隐含支持结构，须待命题切分/补充命题后人工裁定。",
-        "rc_demo03_05/06：J(p8,p9)+S(…,p10) 与两条独立 S 的取舍，请人工审定。",
+        "p4 已明确通知进入双方约定的邮箱，符合 p3 所述进入系统的条件。p2 的发送不等同于进入。",
+        "第二段（包裹签收）：未建反对（A）关系候选。p8「监控录像证实包裹被直接投入无人快递柜，未交付收件人本人」与 p7「配送系统显示‘本人签收’」可以同时为真，p8 并不否定系统记录这一命题；它否证的是由 p6（一般事实）与 p7 推出的「收件人亲自收取」隐含推论，而冻结命题集没有单列该隐含结论命题；p10「仅凭系统签收记录不能认定收件人已亲自签收」是 p8 支持的否定性结论。按指南 §5.1.4 不将 p8→p7 标为 A，亦不跨类型强行 A(p8,p6)；如需表达攻击隐含支持结构，须待命题切分/补充命题后人工裁定。",
+        "录像表明实际投柜而未交给本人，足以支持仅凭签收记录不能认定本人收取。p9 保留为举证背景。",
         "本快照未包含同一（I）关系候选：p2/p3/p5/p6/p7/p10 等无默示语义等同的重复命题，不强行凑 I。"
       ],
       "gaps": [
@@ -1229,7 +1113,7 @@
       ],
       "coverage": {
         "elements": 10,
-        "relations": 6,
+        "relations": 4,
         "elementTypes": {
           "IS": 1,
           "SM-C": 1,
@@ -1241,7 +1125,6 @@
         },
         "relationKinds": {
           "M": 2,
-          "J": 2,
           "S": 2
         },
         "quoteHashVerified": 10
