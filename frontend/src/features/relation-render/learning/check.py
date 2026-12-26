@@ -29,7 +29,10 @@ window.mount = (sessionKey, grantRevision, gRev='G1') => {
       writes.push(JSON.parse(options.body))
       return new Response()
     }
-    if (route === 'progress') return Response.json([{entryKey:'关系类型',gRev}])
+    if (route === 'progress') return Response.json(grantRevision.startsWith('resume')
+      ? [{entryKey:'示例文书',gRev,itemId:'P-home',version:{exampleId:'0',standardSetId:'教学标准',
+        sRev:'s1',docId:'doc0',dRev:grantRevision==='resume-old'?'old':'d1',cRev:'c1',pRev:'p1',rRev:'r1',gRev}}]
+      : [{entryKey:'关系类型',gRev,version:null,itemId:null}])
     if (route === 'entries') return Response.json({ gRev, entries, guideVersion:gRev==='G1'?'v1.2':'vNext',
       dictionaryVersion:'v1.4', availableActions:['GET','PUT'] })
     if (grantRevision === 'revoked') return new Response('', {status:404})
@@ -132,5 +135,17 @@ with sync_playwright() as api:
     p.get_by_text('甲篇').click()
     see('当前内容不可访问')
     assert '合同成立' not in p.inner_text('body')
-    print('PASS four entries, search, graph, repeated positions, switch, revoke, progress')
+    count = p.evaluate('writes.length')
+    p.evaluate("mount('学员二','resume')")
+    see('要素类型知识库')
+    click('继续上次学习')
+    see('[7, 12)')
+    assert p.evaluate('writes.length') == count
+    p.evaluate("mount('学员二','resume-old')")
+    see('要素类型知识库')
+    click('继续上次学习')
+    see('当前内容不可访问')
+    assert '合同成立' not in p.inner_text('body')
+    assert p.evaluate('writes.length') == count
+    print('PASS four entries, search, graph, repeated positions, switch, revoke, progress, resume')
     browser.close()

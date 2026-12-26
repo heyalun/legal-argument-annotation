@@ -30,7 +30,7 @@ export function LearningPage(props: Props) {
 
 function Session({ gRev, request, renderGuide }: Props) {
   const [directory, setDirectory] = useState<Directory>()
-  const [last, setLast] = useState('')
+  const [last, setLast] = useState<Progress>()
   const [tab, setTab] = useState('')
   const [query, setQuery] = useState('')
   const [rows, setRows] = useState<Summary[]>([])
@@ -51,7 +51,7 @@ function Session({ gRev, request, renderGuide }: Props) {
   function reject(error: unknown) {
     active.current?.abort()
     life.current?.abort()
-    clear(); setDirectory(undefined); setQuery(''); setLast(''); setCode('')
+    clear(); setDirectory(undefined); setQuery(''); setLast(undefined); setCode('')
     fail(error === 404 || error === 403 || error === 401
       ? '当前内容不可访问，请重新进入学习中心。' : '学习材料加载失败，请重新进入。')
   }
@@ -89,7 +89,7 @@ function Session({ gRev, request, renderGuide }: Props) {
       if (d.gRev !== gRev || !d.availableActions.includes('GET')) throw 404
       const progress = await get<Progress[]>('progress', signal)
       signal.throwIfAborted()
-      setLast(progress.at(-1)?.entryKey ?? '')
+      setLast(progress.filter(p => p.gRev === gRev && d.entries.includes(p.entryKey)).at(-1))
       setDirectory(d)
       setTab(d.entries[0] ?? '')
       if (d.entries[0] === exampleTab) browse()
@@ -120,6 +120,27 @@ function Session({ gRev, request, renderGuide }: Props) {
   }
   function browse(q = '') {
     load(async signal => setRows(await get<Summary[]>(q ? 'search' : 'examples', signal, q ? { q } : {})))
+  }
+  function resume(saved: Progress) {
+    if (!directory?.entries.includes(saved.entryKey) || saved.gRev !== gRev) return
+    setTab(saved.entryKey); setQuery(''); setCode(''); setAnchor('')
+    const version = saved.version
+    if (!version) {
+      if (saved.entryKey === exampleTab) browse()
+      else { active.current?.abort(); loading(false); clear() }
+      return
+    }
+    if (!directory.entries.includes(exampleTab) || version.gRev !== gRev) return reject(404)
+    setTab(exampleTab)
+    load(async signal => {
+      const list = await get<Summary[]>('examples', signal)
+      const row = list.find(r=>same(version, r.version))
+      if (!row) throw 404
+      const current = await detail(row,signal)
+      signal.throwIfAborted()
+      if (saved.itemId !== null && !current.items.some(i=>i.id===saved.itemId)) throw 404
+      setRows(list); setDoc(current); select(saved.itemId ?? '')
+    })
   }
   function change(t: string) {
     setTab(t); setCode(''); setQuery(''); remember(t)
@@ -162,7 +183,7 @@ function Session({ gRev, request, renderGuide }: Props) {
   return <div className="study learning">
     <nav aria-label="学习中心">{directory.entries.map(t =>
       <button key={t} aria-pressed={tab === t} onClick={() => change(t)}>{t}</button>)}</nav>
-    <p>指南 {directory.guideVersion} · {gRev}{last && '　上次浏览 · ' + last}</p>
+    <p>指南 {directory.guideVersion} · {gRev}{last && <>　上次浏览 · {last.entryKey}　<button disabled={busy} onClick={()=>resume(last)}>继续上次学习</button></>}</p>
     {busy ? <p role="status">正在读取授权示例…</p> : doc ? <section className="study-results">
       <button onClick={() => { setDoc(undefined); select('') }}>← 返回{code ? '命中列表' : '示例目录'}</button>
       {code && <div className="study-step">
