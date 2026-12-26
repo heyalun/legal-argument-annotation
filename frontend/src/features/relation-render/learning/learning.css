@@ -1,0 +1,13 @@
+.learning .relations .rr-legend table, .learning .symbols .rr-legend :is(h3,.rr-notes) { display:none }
+.learning .compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:24px }
+.learning .compare > div { max-height:58vh; overflow:auto }
+.learning .compare button, .learning form > * {
+  padding:12px; border:1px solid #c4d9db; background:white; color:#174c50; font:inherit; border-radius:8px; margin-bottom:8px
+}
+.learning .compare button { display:block; width:100%; text-align:left }
+.learning .compare [aria-pressed=true] { background:#fff1c3; border-color:#cd9619 }
+.learning .compare svg { width:100%; max-height:58vh }
+.learning .compare rect { cursor:pointer }
+.learning form { display:flex; gap:8px }
+.learning input { min-width:0 }
+.learning .study-results { overflow-wrap:anywhere }

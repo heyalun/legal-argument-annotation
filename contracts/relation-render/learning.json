@@ -1,0 +1,18 @@
+{
+  "contract": "relation-render",
+  "subContract": "learning",
+  "status": "proposed",
+  "apiPrefix": "/api/v1/teaching/learning",
+  "routes": [
+    "GET entries", "GET examples", "GET search", "GET examples/{exampleId}",
+    "GET examples/{exampleId}/occurrences", "GET progress", "PUT progress"
+  ],
+  "versionFields": ["exampleId", "standardSetId", "sRev", "docId", "dRev", "gRev", "cRev", "pRev", "rRev"],
+  "versionRule": "全部为非空字符串。按全部字段精确匹配当前已发布快照和有效授予。练习标准公开不构成示例授予。",
+  "itemFields": ["id", "typeCode", "start16", "end16", "quoteHash"],
+  "coordinateBasis": "REASONING_LOCAL",
+  "reasoningRange": "原文 UTF-16 半开区间。要素起止相对 reasoningText，禁止拆分代理对。仅转回全文时加一次原文起点。",
+  "quoteHash": "局部区间原文按 UTF-8 编码计算 SHA-256，64 位小写十六进制。校验失败不得展示。",
+  "authorization": "教学库每次按当前主体、有效班级和有效对象授予过滤目录、计数、搜索、直达及进度。无登录 401，不可见 404。角色不自动扩权。",
+  "progress": "仅本人可读写。GET 按更新时间升序，PUT 只接受 gRev、entryKey、version 和 itemId，须有写权和 Idempotency-Key。加载页面不得覆盖进度。"
+}
