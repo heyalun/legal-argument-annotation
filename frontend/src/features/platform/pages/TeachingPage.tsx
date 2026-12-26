@@ -11,6 +11,10 @@ import {
   toKnowledgePoint,
   type KnowledgePointMap,
 } from './learningDirectory'
+import {
+  fetchLearningGrantFingerprint,
+  LEARNING_GRANT_POLL_MS,
+} from './learningGrantWatch'
 
 type ReleaseLite = { releaseId?: string; gRev?: string }
 type ClassLite = { groupId?: string; roleInClass?: string }
@@ -21,6 +25,10 @@ export function TeachingPage() {
   const [releases, setReleases] = useState<ReleaseLite[]>([])
   const [classesKey, setClassesKey] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
+  const [manualTick, setManualTick] = useState(0)
+  const [grantState, setGrantState] = useState<{ actorId: string; fingerprint: string } | null>(
+    null,
+  )
   const [directory, setDirectory] = useState<{ gRev: string; points: KnowledgePointMap } | null>(
     null,
   )
@@ -75,7 +83,56 @@ export function TeachingPage() {
     target?.gRev && knownRevs.includes(target.gRev)
       ? target.gRev
       : (knownRevs[0] ?? 'gRev-v1.2')
-  const grantRevision = `${classesKey}#${refreshTick}`
+  const grantFingerprint = grantState?.actorId === actorId ? grantState.fingerprint : ''
+  const grantRevision = `${classesKey}#${grantFingerprint}#${manualTick}`
+
+  useEffect(() => {
+    if (!actorId) {
+      setGrantState(null)
+      return
+    }
+    if (typeof window === 'undefined') return
+    let active = true
+    let controller: AbortController | null = null
+    const reqActor = actorId
+    const check = () => {
+      if (!active) return
+      controller?.abort()
+      const current = new AbortController()
+      controller = current
+      fetchLearningGrantFingerprint(gRev, reqActor, current.signal).then((fingerprint) => {
+        if (
+          !active ||
+          current.signal.aborted ||
+          getActorId() !== reqActor ||
+          fingerprint === null
+        ) {
+          return
+        }
+        setGrantState((prev) =>
+          prev && prev.actorId === reqActor && prev.fingerprint === fingerprint
+            ? prev
+            : { actorId: reqActor, fingerprint },
+        )
+      })
+    }
+    check()
+    const timer = window.setInterval(check, LEARNING_GRANT_POLL_MS)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
+    return () => {
+      active = false
+      controller?.abort()
+      window.clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }
+  }, [actorId, gRev, refreshTick])
 
   useEffect(() => {
     if (!actorId) {
@@ -146,7 +203,10 @@ export function TeachingPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => setRefreshTick((value) => value + 1)}
+            onClick={() => {
+              setRefreshTick((value) => value + 1)
+              setManualTick((value) => value + 1)
+            }}
           >
             刷新学习中心
           </button>
