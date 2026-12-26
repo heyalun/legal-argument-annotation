@@ -5,6 +5,7 @@ import cn.edu.nju.legalargument.platform.api.ApiException;
 import cn.edu.nju.legalargument.platform.api.ErrorResponse;
 import cn.edu.nju.legalargument.platform.contract.ContractCatalog;
 import cn.edu.nju.legalargument.platform.kernel.AuditEvent;
+import cn.edu.nju.legalargument.input.TeachingPracticeFacade;
 import cn.edu.nju.legalargument.platform.kernel.Actor;
 import cn.edu.nju.legalargument.platform.kernel.Draft;
 import cn.edu.nju.legalargument.platform.kernel.ExportBridge;
@@ -50,12 +51,17 @@ public class PlatformReadController {
   private final PlatformKernel kernel;
   private final PlatformStore store;
   private final ContractCatalog catalog;
+  private final TeachingPracticeFacade teachingPractice;
 
   public PlatformReadController(
-      PlatformKernel kernel, PlatformStore store, ContractCatalog catalog) {
+      PlatformKernel kernel,
+      PlatformStore store,
+      ContractCatalog catalog,
+      TeachingPracticeFacade teachingPractice) {
     this.kernel = kernel;
     this.store = store;
     this.catalog = catalog;
+    this.teachingPractice = teachingPractice;
   }
 
   @GetMapping("/api/v1/annotation/works/{workId}")
@@ -707,7 +713,7 @@ public class PlatformReadController {
     return m;
   }
 
-  /** 教学侧练习发布（V-01/V-02：学生仅限本班有效成员，教师仅限本人任课班级）。 */
+  /** 教学侧练习发布（V-01/V-02：学生仅限本班有效成员，教师仅限本人任课班级；F10 只追加标准集与公开标识）。 */
   @GetMapping("/api/v1/teaching/releases/{releaseId}")
   public ResponseEntity<?> getRelease(
       @PathVariable String releaseId,
@@ -718,6 +724,23 @@ public class PlatformReadController {
     body.put("releaseId", release.id());
     body.put("classId", release.classId());
     body.put("title", release.title());
+    TeachingPracticeFacade.PracticeReleaseRecord detail =
+        teachingPractice.findRelease(release.id()).orElse(null);
+    if (detail != null) {
+      TeachingPracticeFacade.StandardSetRecord stdSet =
+          detail.standardSetId() == null
+              ? null
+              : teachingPractice.findStandardSet(detail.standardSetId()).orElse(null);
+      body.put("standardSetId", detail.standardSetId());
+      body.put(
+          "sRevs",
+          stdSet == null
+              ? List.of()
+              : stdSet.standards().stream().map(TeachingPracticeFacade.StandardEntry::sRev).toList());
+      body.put("standardPublic", stdSet != null && stdSet.published());
+      body.put("assignedCount", detail.audienceStudentIds() == null ? 0 : detail.audienceStudentIds().size());
+      body.put("coordinateBasis", detail.coordinateBasis());
+    }
     return kernel.jsonOk(body);
   }
 
