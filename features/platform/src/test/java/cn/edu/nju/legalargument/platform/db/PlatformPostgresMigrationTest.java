@@ -178,7 +178,7 @@ class PlatformPostgresMigrationTest {
       assertFalse(rerun.changed());
 
       MigrationRunner.Result teachingResult = MigrationRunner.migrate("TEACHING", teaching);
-      assertEquals(List.of(1, 2, 3), teachingResult.appliedNow());
+      assertEquals(List.of(1, 2, 3, 4, 5), teachingResult.appliedNow());
 
       assertTrue(tableExists(formal, "work_item"));
       assertTrue(tableExists(formal, "frozen_version"));
@@ -546,7 +546,18 @@ class PlatformPostgresMigrationTest {
       failsWith(
           c,
           "INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params) VALUES ('RPT_DUP', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb)",
-          "comparison_a_id_set_rev_algorithm_algorithm_version_key");
+          "comparison_version_uq");
+      exec(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, q_id, s_rev, algorithm, algorithm_version, params, params_digest)
+          VALUES ('RPT_VERSIONED_1', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('a', 64)),
+                 ('RPT_VERSIONED_2', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('b', 64));
+          """);
+      failsWith(
+          c,
+          "INSERT INTO comparison(report_id, a_id, set_rev, q_id, s_rev, algorithm, algorithm_version, params, params_digest) VALUES ('RPT_VERSIONED_DUP', 'A1', 'SET1', 'Q1', 'S1', 'TEACHING_CONSISTENCY', 'consistency-v1.2', '{}'::jsonb, repeat('a', 64))",
+          "comparison_version_uq");
       failsWith(
           c,
           "INSERT INTO diff_locator(diff_id, locator_seq, side, locator_kind, start_u16) VALUES ('DF1', 3, 'ANSWER', 'INTERVAL', 0)",
@@ -609,6 +620,46 @@ class PlatformPostgresMigrationTest {
           c,
           "INSERT INTO class_member_grant(grant_id, group_id, user_id, scope, granted_by, granted_at) VALUES ('G4', 'missing', 'u_s', 'CLASS_MEMBER', 'u_t', now())",
           "foreign key");
+    }
+  }
+
+  @Test
+  void v4UpgradeKeepsLegacyComparisonRowsForDistinctStandardSets() throws Exception {
+    try (Connection c = connect("la_teaching")) {
+      exec(c, MigrationCatalog.scriptsFor("TEACHING").get(0).sql());
+      seedTeachingSpine(c);
+      exec(
+          c,
+          """
+          INSERT INTO standard_set(set_rev) VALUES ('SET2');
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD1', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb),
+                 ('OLD2', 'A1', 'SET2', 'DIFF', '1.0', '{}'::jsonb);
+          """);
+      String v4 =
+          MigrationCatalog.scriptsFor("TEACHING").stream()
+              .filter(script -> script.version() == 4)
+              .findFirst()
+              .orElseThrow()
+              .sql();
+      exec(c, v4);
+      assertEquals("2", queryString(c, "SELECT count(*) FROM comparison"));
+      assertEquals(
+          "0", queryString(c, "SELECT count(*) FROM comparison WHERE q_id IS NOT NULL"));
+      failsWith(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD3', 'A1', 'SET1', 'DIFF', '1.0', '{}'::jsonb)
+          """,
+          "comparison_version_uq");
+      exec(
+          c,
+          """
+          INSERT INTO comparison(report_id, a_id, set_rev, algorithm, algorithm_version, params)
+          VALUES ('OLD4', 'A1', 'SET2', 'DIFF', '2.0', '{}'::jsonb)
+          """);
+      assertEquals("3", queryString(c, "SELECT count(*) FROM comparison"));
     }
   }
 

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** FR-F13-10/11/15 aggregates authorized F12 reports without producing teacher evaluations. */
 public final class TeachingLearningSummary {
@@ -35,8 +36,13 @@ public final class TeachingLearningSummary {
     }
   }
 
-  /** A locked submission, including when its comparison reports are still pending. */
-  public record Attempt(String attemptId, int ordinal, List<TeachingComparison.Report> reports) {
+  /** A locked submission and whether its report for the requested cohort is queued or running. */
+  public record Attempt(String attemptId, int ordinal, List<TeachingComparison.Report> reports,
+      boolean reportInProgress) {
+    public Attempt(String attemptId, int ordinal, List<TeachingComparison.Report> reports) {
+      this(attemptId, ordinal, reports, false);
+    }
+
     public Attempt {
       if (blank(attemptId) || ordinal < 1) {
         throw PropositionViolation.invalidOperand("attempt", "已提交作答须有真实尝试标识和次序");
@@ -70,10 +76,11 @@ public final class TeachingLearningSummary {
 
   public record RelationDistribution(TeachingComparison.RelationDifference difference, int count) {}
 
+  /** The pending count can overlap the two counts for submissions without an effective report. */
   public record Summary(Cohort cohort, AttemptPolicy attemptPolicy, int assigned, int submitted, int reported, int comparable,
       int submittedWithoutReport, int reportedWithoutComparableResult, BigDecimal submissionRate,
       BigDecimal averageConsistency, boolean smallSample, List<ElementDistribution> elementDifferences,
-      List<RelationDistribution> relationDifferences) {
+      List<RelationDistribution> relationDifferences, int pendingComparison) {
     public Summary {
       elementDifferences = List.copyOf(elementDifferences);
       relationDifferences = List.copyOf(relationDifferences);
@@ -82,12 +89,17 @@ public final class TeachingLearningSummary {
 
   private record ElementKey(TeachingComparison.ElementDifference code, String standard, String answer) {}
 
+  private record AttemptReport(int ordinal, TeachingComparison.Report report) {}
+
   private static final Comparator<TeachingComparison.Report> LAST_REPORT = Comparator
       .comparing((TeachingComparison.Report report) -> Instant.parse(report.overview().generatedAt()))
       .thenComparing(report -> report.overview().reportId());
-  private static final Comparator<TeachingComparison.Report> BEST_REPORT = Comparator
-      .comparing((TeachingComparison.Report report) -> report.overview().overallRate())
-      .thenComparing(LAST_REPORT);
+  private static final Comparator<AttemptReport> LATEST_SUBMISSION = Comparator
+      .comparingInt(AttemptReport::ordinal)
+      .thenComparing(AttemptReport::report, LAST_REPORT);
+  private static final Comparator<AttemptReport> BEST_REPORT = Comparator
+      .comparing((AttemptReport candidate) -> candidate.report().overview().overallRate())
+      .thenComparing(LATEST_SUBMISSION);
 
   public Summary summarize(Cohort cohort, AttemptPolicy policy, List<Assignment> assignments) {
     Objects.requireNonNull(policy);
@@ -95,6 +107,7 @@ public final class TeachingLearningSummary {
     List<TeachingComparison.Report> selected = new ArrayList<>();
     int submitted = 0;
     int reported = 0;
+    int pendingComparison = 0;
     for (Assignment assignment : assignments) {
       if (!learners.add(assignment.learnerId())) {
         throw PropositionViolation.invalidOperand("assignments", "同一次布置中学习者不得重复");
@@ -104,23 +117,53 @@ public final class TeachingLearningSummary {
       }
       submitted++;
       List<Attempt> attempts = eligibleAttempts(assignment.submissions(), policy);
-      var reports = attempts.stream().flatMap(attempt -> attempt.reports().stream())
-          .filter(report -> sameConfiguration(cohort, report)).toList();
-      if (!reports.isEmpty()) {
+      var candidates = attempts.stream().flatMap(attempt -> attempt.reports().stream()
+          .filter(report -> sameConfiguration(cohort, report))
+          .map(report -> new AttemptReport(attempt.ordinal(), report))).toList();
+      if (!candidates.isEmpty()) {
         reported++;
       }
+      if (attempts.stream().anyMatch(Attempt::reportInProgress)) {
+        pendingComparison++;
+        continue;
+      }
       // Compare repeated attempts only within the same applicable dimensions and calculation cohort.
-      reports.stream().filter(report -> report.overview().overallRate() != null
-              && comparableDimensions(report.overview()).equals(cohort.comparableDimensions()))
-          .max(policy == AttemptPolicy.MULTI_BEST ? BEST_REPORT : LAST_REPORT)
-          .ifPresent(selected::add);
+      // A dimension with zero comparable units is N/A (e.g. both sides have no relations); the
+      // report is still effective via Q-05 weight renormalisation as long as some dimension is
+      // comparable and none exceeds the cohort's enabled dimensions.
+      var effective = candidates.stream()
+          .filter(candidate -> isEffectiveReport(cohort, candidate.report()))
+          .toList();
+      if (!effective.isEmpty()) {
+        if (policy == AttemptPolicy.MULTI_BEST) {
+          Comparator<Set<String>> dimensionsOrder =
+              Comparator.comparing((Set<String> dims) -> dims.equals(cohort.comparableDimensions()))
+                  .thenComparingInt(Set::size)
+                  .thenComparing(TeachingLearningSummary::dimensionKey);
+          Set<String> selectedDimensions = effective.stream()
+              .map(candidate -> comparableDimensions(candidate.report().overview()))
+              .max(dimensionsOrder)
+              .orElseThrow();
+          effective.stream()
+              .filter(candidate -> comparableDimensions(candidate.report().overview())
+                  .equals(selectedDimensions))
+              .max(BEST_REPORT)
+              .map(AttemptReport::report)
+              .ifPresent(selected::add);
+        } else {
+          effective.stream()
+              .max(LATEST_SUBMISSION)
+              .map(AttemptReport::report)
+              .ifPresent(selected::add);
+        }
+      }
     }
     var rates = selected.stream().map(report -> report.overview().overallRate())
         .reduce(BigDecimal.ZERO, BigDecimal::add);
     return new Summary(cohort, policy, learners.size(), submitted, reported, selected.size(),
         submitted - reported, reported - selected.size(), divide(BigDecimal.valueOf(submitted), learners.size()),
         divide(rates, selected.size()), learners.size() < 5, elementDistribution(selected),
-        relationDistribution(selected));
+        relationDistribution(selected), pendingComparison);
   }
 
   private static List<Attempt> eligibleAttempts(List<Attempt> submissions, AttemptPolicy policy) {
@@ -157,6 +200,18 @@ public final class TeachingLearningSummary {
       }
     }
     return dimensions;
+  }
+
+  private static boolean isEffectiveReport(Cohort cohort, TeachingComparison.Report report) {
+    if (report.overview().overallRate() == null) {
+      return false;
+    }
+    Set<String> actual = comparableDimensions(report.overview());
+    return !actual.isEmpty() && cohort.comparableDimensions().containsAll(actual);
+  }
+
+  private static String dimensionKey(Set<String> dimensions) {
+    return String.join(",", new TreeSet<>(dimensions));
   }
 
   private static List<ElementDistribution> elementDistribution(List<TeachingComparison.Report> selected) {

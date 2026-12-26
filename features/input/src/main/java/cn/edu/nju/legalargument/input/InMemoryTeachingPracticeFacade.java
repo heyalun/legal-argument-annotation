@@ -236,6 +236,19 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
             "UTC ISO-8601 Z");
       }
     }
+    ComparisonParameters comparisonParameters =
+        request.comparisonParameters() == null
+            ? ComparisonParameters.defaults()
+            : request.comparisonParameters();
+    FacadeResult<Void> parameterCheck = validateComparisonParameters(comparisonParameters);
+    if (!parameterCheck.ok()) {
+      return FacadeResult.failure(
+          parameterCheck.httpStatus(),
+          parameterCheck.errorCode(),
+          parameterCheck.message(),
+          parameterCheck.details(),
+          Map.of());
+    }
 
     String standardSetId = isBlank(request.standardSetId()) ? null : request.standardSetId().trim();
     StandardSetRecord boundSet = null;
@@ -373,7 +386,8 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
             List.copyOf(builtQuestions),
             isBlank(request.createdBy()) ? "system" : request.createdBy().trim(),
             now,
-            1);
+            1,
+            comparisonParameters);
     releases.put(releaseId, release);
     return FacadeResult.success(release);
   }
@@ -655,6 +669,53 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
   }
 
   @Override
+  public synchronized PracticeState exportState() {
+    return new PracticeState(
+        standardSets.values().stream()
+            .sorted(Comparator.comparing(StandardSetRecord::standardSetId))
+            .toList(),
+        releases.values().stream()
+            .sorted(Comparator.comparing(PracticeReleaseRecord::releaseId))
+            .toList(),
+        assignments.values().stream()
+            .sorted(Comparator.comparing(AssignmentRecord::assignmentId))
+            .toList(),
+        attempts.values().stream()
+            .sorted(Comparator.comparing(AttemptRecord::attemptId))
+            .toList(),
+        seq.get());
+  }
+
+  @Override
+  public synchronized void restoreState(PracticeState state) {
+    Objects.requireNonNull(state, "state");
+    Objects.requireNonNull(state.standardSets(), "state.standardSets");
+    Objects.requireNonNull(state.releases(), "state.releases");
+    Objects.requireNonNull(state.assignments(), "state.assignments");
+    Objects.requireNonNull(state.attempts(), "state.attempts");
+    standardSets.clear();
+    releases.clear();
+    assignments.clear();
+    assignmentByReleaseStudent.clear();
+    attempts.clear();
+    for (StandardSetRecord record : state.standardSets()) {
+      standardSets.put(record.standardSetId(), record);
+    }
+    for (PracticeReleaseRecord record : state.releases()) {
+      releases.put(record.releaseId(), record);
+    }
+    for (AssignmentRecord record : state.assignments()) {
+      assignments.put(record.assignmentId(), record);
+      assignmentByReleaseStudent.put(
+          record.releaseId() + "|" + record.studentId(), record.assignmentId());
+    }
+    for (AttemptRecord record : state.attempts()) {
+      attempts.put(record.attemptId(), record);
+    }
+    seq.set(Math.max(0, state.sequence()));
+  }
+
+  @Override
   public synchronized void reset() {
     standardSets.clear();
     releases.clear();
@@ -665,6 +726,63 @@ public final class InMemoryTeachingPracticeFacade implements TeachingPracticeFac
   }
 
   // ==================== 内部校验 ====================
+
+  private static FacadeResult<Void> validateComparisonParameters(ComparisonParameters params) {
+    if (params == null) {
+      return fail(422, "INVALID_OPERAND", "comparisonParameters 不能为空", "comparisonParameters", "object");
+    }
+    var element = params.elementWeight();
+    var relation = params.relationWeight();
+    if (!inUnitRange(element) || !inUnitRange(relation)) {
+      return fail(
+          422,
+          "INVALID_OPERAND",
+          "comparisonParameters.weights 两项均须在 [0,1] 内",
+          "comparisonParameters.weights",
+          "[0,1]");
+    }
+    if (element.add(relation).compareTo(java.math.BigDecimal.ONE) != 0) {
+      return fail(
+          422,
+          "INVALID_OPERAND",
+          "comparisonParameters.weights 两项之和须为 1",
+          "comparisonParameters.weights",
+          "element + relation = 1");
+    }
+    if (!Double.isFinite(params.alignmentScoreThreshold())
+        || params.alignmentScoreThreshold() <= 0
+        || params.alignmentScoreThreshold() > 1) {
+      return fail(
+          422,
+          "INVALID_OPERAND",
+          "comparisonParameters.alignmentScoreThreshold 须在 (0,1] 内",
+          "comparisonParameters.alignmentScoreThreshold",
+          "(0,1]");
+    }
+    if (params.boundaryToleranceChars() < 0) {
+      return fail(
+          422,
+          "INVALID_OPERAND",
+          "comparisonParameters.boundaryToleranceChars 须为非负整数",
+          "comparisonParameters.boundaryToleranceChars",
+          ">= 0");
+    }
+    if (!ComparisonParameters.DEFAULT_COUNTING_GRANULARITY.equals(params.countingGranularity())) {
+      return fail(
+          422,
+          "INVALID_OPERAND",
+          "comparisonParameters.countingGranularity 仅沿用现行一致率规则 [element, relation]",
+          "comparisonParameters.countingGranularity",
+          "[\"element\",\"relation\"]");
+    }
+    return FacadeResult.success(null);
+  }
+
+  private static boolean inUnitRange(java.math.BigDecimal value) {
+    return value != null
+        && value.signum() >= 0
+        && value.compareTo(java.math.BigDecimal.ONE) <= 0;
+  }
 
   private record ValidatedAnnotation(
       List<PracticeElement> elements, List<PracticeRelation> relations) {}

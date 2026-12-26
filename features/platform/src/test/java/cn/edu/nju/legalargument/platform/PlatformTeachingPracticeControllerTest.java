@@ -44,12 +44,14 @@ class PlatformTeachingPracticeControllerTest {
   @Autowired private MockMvc mvc;
   @Autowired private PlatformStore store;
   @Autowired private TeachingPracticeFacade practice;
+  @Autowired private cn.edu.nju.legalargument.platform.teaching.PlatformTeachingComparisonService comparisons;
   @Autowired private ObjectMapper mapper;
 
   @BeforeEach
   void seed() {
     store.reset();
     practice.reset();
+    comparisons.reset();
 
     putActor("u_teacher_a", null, "TEACHER");
     putActor("u_teacher_b", null, "TEACHER");

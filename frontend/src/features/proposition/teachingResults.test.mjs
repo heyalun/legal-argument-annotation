@@ -51,7 +51,7 @@ test('班级学情展示真实分母，把无可比数据与零区分开', async
   const server = await createServer({ server: { middlewareMode: true, hmr: false } })
   try {
     const { TeachingLearningPanel } = await server.ssrLoadModule('/src/features/proposition/TeachingResults.tsx')
-    const markup = renderToStaticMarkup(createElement(TeachingLearningPanel, { summary: {
+    const summary = {
       cohort: { questionId: 'q1', standardSetId: 'set1', sRev: 's1', algorithmVersion: 'consistency-v1.2',
         weights: { element: 0.6, relation: 0.4 } },
       attemptPolicy: 'MULTI_LATEST',
@@ -59,12 +59,20 @@ test('班级学情展示真实分母，把无可比数据与零区分开', async
       submittedWithoutReport: 1, reportedWithoutComparableResult: 1,
       submissionRate: 0.5, averageConsistency: null, smallSample: true,
       elementDifferences: [], relationDifferences: [],
-    } }))
+    }
+    const markup = renderToStaticMarkup(createElement(TeachingLearningPanel, { summary }))
     assert.ok(markup.includes('提交人数及提交率</dt><dd>2 · 50.00%'))
     assert.ok(markup.includes('已取得报告 / 纳入当前一致率</dt><dd>1 / 0</dd>'))
     assert.ok(markup.includes('平均一致率</dt><dd>无可比数据'))
     assert.ok(markup.includes('题目 q1 · 多次取最后一次'))
     assert.ok(markup.includes('样本过小'))
+    assert.doesNotMatch(markup, /待比对人数/)
+
+    const pending = renderToStaticMarkup(createElement(TeachingLearningPanel, {
+      summary: { ...summary, attemptPolicy: 'MULTI_BEST', pendingComparison: 1 },
+    }))
+    assert.match(pending, /已提交但无报告 \/ 有报告但未纳入<\/dt><dd>1 \/ 1/)
+    assert.match(pending, /待比对人数<\/dt><dd>1/)
   } finally {
     await server.close()
   }
