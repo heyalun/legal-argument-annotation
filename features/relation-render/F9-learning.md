@@ -19,3 +19,14 @@
 甲在现有教学路由内挂载 `<LearningPage sessionKey={sessionKey} grantRevision={grantRevision} gRev={gRev} request={authenticatedFetch} />`。request 保留 AbortSignal、HTTP 状态及幂等键，返回解包 JSON 的 Response。登出立即卸载，切换账号、班级、授予或发布版本必须同步换 key 或卸载。撤权推送由平台提供，未推送前静止页面不能自行感知。乙提供教学绑定版本及字典，内置内容仅适配 v1.2 与当前字典版本，其他版本用 renderGuide 注入同版组件。不得回退到候选数据。
 
 验证时在主线应用补丁，运行 `./mvnw -o -B -pl features/relation-render -am -Dtest=LearningServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`。在 frontend 运行 npm run build 与 npm run dev -- --host 127.0.0.1 --port 5189，再执行 python src/features/relation-render/learning/check.py。浏览器仅使用隔离响应和合成图，截图写入当前目录。
+
+## F13 讲解直达 F9（#122，待平台接入）
+
+在报告页把同一主体、同一 gRev 的服务端授权知识点集合传给 learning/knowledge.ts 的工厂。目录未就绪时不传回调。平台在拟定路由 #/teaching/learning 挂载学习页。
+
+```tsx
+<TeachingReportPanel {...reportProps} knowledgePointHref={knowledgePointHref(report.gRev, allowedIds)} />
+<LearningPage {...sessionProps} target={learningJump(location.query)} resolvePoint={resolvePoint} />
+```
+
+sessionProps.gRev 从当前授权上下文取得，不能直接信任链接。resolvePoint(target, signal) 根据当前身份查同版授权目录，返回 { knowledgePointId, gRev, entryKey, code } 或 null。禁止用编号推断类型。要素类型、关系类型、图示符号分别精确匹配 data-element、data-relation-code 和 data-symbol。自定义 renderGuide 同步提供唯一锚点。撤权、主体或目录变化时由平台更新 grantRevision 或 sessionKey 并清空旧目录。页面仅在目录允许 GET 和对应入口时定位，直达不写进度。check.py 使用模拟目录，不证明正式报告或真实撤权已接通。

@@ -4,6 +4,7 @@ import { ElementGuide } from '../element-guide/ElementGuide'
 import { TeachingLegend } from '../TeachingLegend'
 import '../study/study.css'
 import './learning.css'
+import { anchors, type Jump, type KnowledgePoint } from './knowledge'
 
 type Version = Record<'exampleId'|'standardSetId'|'sRev'|'docId'|'dRev'|'gRev'|'cRev'|'pRev'|'rRev', string>
 type Item = { id: string, typeCode: string, quoteHash: string, start16: number, end16: number }
@@ -19,16 +20,20 @@ type Directory = {
 type Progress = { entryKey: string, version: Version|null, itemId: string|null, gRev: string }
 type Props = {
   sessionKey: string, grantRevision: string, gRev: string, request: typeof fetch,
+  target?: Jump
+  resolvePoint?: (target: Jump, signal: AbortSignal) => Promise<KnowledgePoint | null>
   renderGuide?: (directory: Directory, tab: string, explore?: (code: string) => void) => ReactNode
 }
 const base = '/api/v1/teaching/learning/'
 const exampleTab = '示例文书'
 
 export function LearningPage(props: Props) {
-  return <Session key={JSON.stringify([props.sessionKey, props.grantRevision, props.gRev])} {...props}/>
+  return <Session key={JSON.stringify([props.sessionKey, props.grantRevision, props.gRev, props.target])} {...props}/>
 }
 
-function Session({ gRev, request, renderGuide }: Props) {
+function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
+  const guideRoot = useRef<HTMLDivElement>(null)
+  const [point, setPoint] = useState<KnowledgePoint>()
   const [directory, setDirectory] = useState<Directory>()
   const [last, setLast] = useState<Progress>()
   const [tab, setTab] = useState('')
@@ -87,15 +92,38 @@ function Session({ gRev, request, renderGuide }: Props) {
     load(async signal => {
       const d = await get<Directory>('entries', signal)
       if (d.gRev !== gRev || !d.availableActions.includes('GET')) throw 404
+      let first = d.entries[0] ?? ''
+      if (target) {
+        if (!target.knowledgePointId.trim() || !gRev.trim() || target.gRev !== gRev || !resolvePoint) throw 404
+        const result = await resolvePoint(target, signal)
+        signal.throwIfAborted()
+        if (!result || result.gRev !== gRev || result.knowledgePointId !== target.knowledgePointId ||
+            !Object.hasOwn(anchors, result.entryKey) || !d.entries.includes(result.entryKey) || !result.code) throw 404
+        first = result.entryKey
+        setPoint(result)
+      }
       const progress = await get<Progress[]>('progress', signal)
       signal.throwIfAborted()
       setLast(progress.filter(p => p.gRev === gRev && d.entries.includes(p.entryKey)).at(-1))
       setDirectory(d)
-      setTab(d.entries[0] ?? '')
-      if (d.entries[0] === exampleTab) browse()
+      setTab(first)
+      if (first === exampleTab) browse()
     })
     return () => { active.current?.abort(); life.current?.abort() }
   }, [gRev])
+
+  useEffect(() => {
+    if (!point || !directory || busy) return
+    const attr = anchors[point.entryKey]
+    const matches = Array.from(guideRoot.current?.querySelectorAll<HTMLElement>('[' + attr + ']') ?? [])
+      .filter(el => el.getAttribute(attr) === point.code)
+    if (matches.length !== 1) return reject(404)
+    const el = matches[0]
+    el.tabIndex = -1
+    el.focus()
+    el.scrollIntoView({ block: 'center' })
+    setPoint(undefined)
+  }, [point, directory, busy])
 
   async function detail(row: Summary, signal: AbortSignal) {
     const id = encodeURIComponent(row.version.exampleId)
@@ -208,7 +236,7 @@ function Session({ gRev, request, renderGuide }: Props) {
           signal.throwIfAborted(); setRows(rows); open(d)
         })}>{row.title} · {row.count} 个要素</button>)}</div>
       {!rows.length && <p>没有符合条件的授权示例。</p>}
-    </section> : tab && <div className={tab === '关系类型' ? 'relations' : 'symbols'}>{guide}</div>}
+    </section> : tab && <div ref={guideRoot} className={tab === '关系类型' ? 'relations' : 'symbols'}>{guide}</div>}
   </div>
 }
 

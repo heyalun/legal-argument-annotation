@@ -14,12 +14,13 @@ assert contract['apiPrefix'] == '/api/v1/teaching/learning'
 fixture = """
 import React from '/node_modules/.vite/deps/react.js'
 import Client from '/node_modules/.vite/deps/react-dom_client.js'
+import {knowledgePointHref,learningJump} from '/src/features/relation-render/learning/knowledge.ts'
 import {LearningPage} from '/src/features/relation-render/learning/LearningPage.tsx'
 import svg from '/src/features/relation-render/f9-examples/venue.svg?raw'
 const root = Client.createRoot(document.body)
 const entries = ['要素类型','关系类型','图示符号','示例文书']
 window.writes = []
-window.mount = (sessionKey, grantRevision, gRev='G1') => {
+window.mount = (sessionKey, grantRevision, gRev='G1',target) => {
   const request = async (path, options) => {
     const { pathname, searchParams } = new URL(path,location.origin)
     const route = pathname.split('/learning/')[1]
@@ -60,7 +61,14 @@ window.mount = (sessionKey, grantRevision, gRev='G1') => {
     return Response.json(route.endsWith('occurrences') ?
       {version:d.version,items:d.items.filter(i=>i.typeCode===searchParams.get('typeCode'))}:d)
   }
-  root.render(React.createElement(LearningPage, {sessionKey,grantRevision,gRev,request}))
+  const resolvePoint = async t => grantRevision==='deny' ? null : {...t, entryKey:'关系类型',
+    code:grantRevision==='unknown'?'?':'M', gRev:grantRevision==='stale'?'G0':gRev}
+  root.render(React.createElement(LearningPage, {sessionKey,grantRevision,gRev,request,target,resolvePoint}))
+}
+window.link = knowledgePointHref('G1',new Set(['kp_1']))
+window.follow = (grant,href) => {
+  const target=learningJump(new URLSearchParams(href.split('?')[1]))
+  mount('学员一',grant,'G1',target)
 }
 mount('学员一','active')
 """
@@ -85,6 +93,19 @@ with sync_playwright() as api:
     see('要素类型知识库')
     see('上次浏览 · 关系类型')
     assert p.evaluate("writes.length === 0")
+    assert p.evaluate("link('other') === undefined")
+    p.evaluate("const a=document.createElement('a');a.href=link('kp_1');a.textContent='查看知识点';document.body.append(a)")
+    p.get_by_text('查看知识点').click()
+    p.evaluate("follow('valid',location.hash)")
+    p.wait_for_function("document.activeElement.dataset.relationCode==='M'")
+    for grant, url in [('deny','location.hash'),('stale','location.hash'),('unknown','location.hash'),
+                       ('duplicate',"location.hash+'&gRev=G1'"),('wrong',"location.hash.replace('G1','G2')")]:
+        p.evaluate(f"follow('{grant}',{url})")
+        see('当前内容不可访问')
+        assert not p.locator('[data-relation-code]').count()
+        p.evaluate("mount('学员一','active')")
+        see('要素类型知识库')
+    assert p.evaluate('writes.length === 0')
     click('关系类型')
     see('按编号读图')
     click('图示符号')
