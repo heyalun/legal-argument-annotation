@@ -1,5 +1,20 @@
 .wg-page {
   min-width: 0;
+  gap: 12px;
+}
+
+.wg-meta {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.wg-meta .meta-grid {
+  gap: 8px 12px;
+}
+
+.wg-meta .notice {
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 .wg-guidance {
@@ -267,5 +282,390 @@
 
   .wg-canvas {
     height: clamp(280px, 46vh, 420px);
+  }
+}
+
+/* ---------- F8 视图切换、命题轮视图、节点引文与标注对照视图 ---------- */
+
+.wg-view-tabs {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.wg-view-tablist {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wg-view-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  min-width: 0;
+}
+
+.wg-view-tab strong {
+  font-size: 12.5px;
+}
+
+.wg-view-tab small {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.wg-view-tab:hover {
+  border-color: var(--accent);
+}
+
+.wg-view-tab:focus-visible {
+  outline: 2px solid rgba(31, 78, 121, 0.35);
+  outline-offset: 1px;
+}
+
+.wg-view-tab-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(31, 78, 121, 0.16);
+}
+
+.wg-view-tab-active strong {
+  color: var(--accent-strong);
+}
+
+.wg-view-tab-note {
+  margin: 0;
+  font-size: 11px;
+}
+
+.wg-canvas.wg-canvas-round {
+  height: clamp(240px, 32vh, 320px);
+}
+
+.wg-dist-total {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.wg-dist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-dist-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.wg-dist-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.wg-dist-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wg-dist-bar {
+  margin-top: 4px;
+  height: 8px;
+  border-radius: 4px;
+  background: #e6edf4;
+  overflow: hidden;
+}
+
+.wg-dist-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #2d6c9f, #1f4e79);
+}
+
+.wg-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--ok);
+  border-radius: 0 8px 8px 0;
+  background: var(--ok-soft);
+}
+
+.wg-quote h4 {
+  margin: 0;
+  font-size: 12px;
+  color: #145c3a;
+}
+
+.wg-quote-text {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wg-quote .notice {
+  margin: 0;
+  padding: 6px 8px;
+}
+
+.wg-quote .hint {
+  margin: 0;
+  font-size: 11px;
+}
+
+.wg-missing {
+  margin-top: 2px;
+}
+
+.wg-cmp-unavailable {
+  gap: 12px;
+}
+
+.wg-cmp-unavailable h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.wg-cmp-unavailable > .hint {
+  margin: 0;
+}
+
+.wg-cmp-unavailable-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.wg-cmp-unavailable-grid article {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.wg-cmp-unavailable-grid h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--accent-strong);
+}
+
+.wg-cmp-unavailable-grid ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.wg-cmp-unavailable-grid code {
+  word-break: break-all;
+}
+
+.wg-cmp {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wg-cmp-banner {
+  background: #e0ebef;
+  border-color: #c5d8e2;
+  color: #1f4e79;
+  font-size: 13px;
+}
+
+.wg-cmp-note {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wg-cmp-note > div {
+  min-width: 240px;
+  flex: 1 1 320px;
+}
+
+.wg-cmp-note p {
+  margin: 4px 0 0;
+}
+
+.wg-cmp-legend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  flex: 1 1 420px;
+}
+
+.wg-cmp-legend-grid dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.wg-cmp-legend-grid dd {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.wg-cmp-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.wg-cmp-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.wg-cmp-lane-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wg-cmp-lane-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wg-cmp-lane-title h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.wg-cmp-swatch {
+  flex: 0 0 auto;
+}
+
+.wg-cmp-cycle {
+  margin: 0;
+}
+
+.wg-cmp-canvas {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.wg-cmp-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 560px;
+}
+
+.wg-cmp-diffs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-cmp-diffs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px dashed #e3b7b7;
+  border-radius: 7px;
+  background: #fdf1f1;
+  font-size: 12px;
+}
+
+.wg-cmp-diff-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 0;
+  border-top: 3px dashed #b33435;
+}
+
+.wg-cmp-expr {
+  color: var(--ink-soft);
+  word-break: break-all;
+}
+
+.badge-diff {
+  background: #fdeceb;
+  color: #8f2424;
+  border: 1px solid #efc4c4;
+}
+
+.wg-cmp-no-diff {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .wg-view-tablist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wg-cmp-unavailable-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wg-cmp-lanes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .wg-cmp-legend-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

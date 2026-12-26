@@ -30,6 +30,21 @@ public final class ArgumentGraphLayout {
   public record LayoutResult(String algorithmVersion, double canvasWidth, double canvasHeight,
       String rootId, List<LayoutNode> nodes, List<LayoutEdge> edges, Cycle cycle, Fold fold,
       List<RenderInput.Warning> warnings, boolean preview, boolean exportReady) {}
+  public record DiffOverlay(String relationId, List<String> codes) {
+    public DiffOverlay { codes = List.copyOf(codes); }
+  }
+  public record ComparisonLane(String versionId, RenderInput renderInput, LayoutResult layout,
+      List<DiffOverlay> differences, List<String> diffRelationIds, List<String> diffEdgeIds) {
+    public ComparisonLane {
+      differences = List.copyOf(differences);
+      diffRelationIds = List.copyOf(diffRelationIds);
+      diffEdgeIds = List.copyOf(diffEdgeIds);
+    }
+  }
+  public record ComparisonLayout(String algorithmVersion, List<ComparisonLane> lanes,
+      boolean preview, boolean exportReady) {
+    public ComparisonLayout { lanes = List.copyOf(lanes); }
+  }
 
   private final RenderInput input;
   private final RenderTopology g;
@@ -50,9 +65,70 @@ public final class ArgumentGraphLayout {
   }
 
   public static LayoutResult layout(RenderInput input, LayoutConfig config) {
-    if (input.view() != View.FULL || !"1.0".equals(input.schemaVersion()))
-      throw new IllegalArgumentException("仅支持 FULL 1.0");
+    if (input == null || !"1.0".equals(input.schemaVersion()) || input.view() == null)
+      throw new IllegalArgumentException("仅支持 schemaVersion 1.0 的渲染输入");
+    if (input.view() == View.PROPOSITION_ROUND) return propositionRoundLayout(input, config);
+    if (input.view() != View.FULL && input.view() != View.COMPARISON)
+      throw new IllegalArgumentException("不支持的图示视图");
     return new ArgumentGraphLayout(input).place(config);
+  }
+
+  /** 命题轮视图：仅命题节点、无关系连线，按原文顺序确定性网格排列（非正式、不可导出）。 */
+  private static LayoutResult propositionRoundLayout(RenderInput input, LayoutConfig config) {
+    if (!input.edges().isEmpty()
+        || input.nodes().stream().anyMatch(n -> n.kind() != NodeKind.PROPOSITION))
+      throw new IllegalArgumentException("命题轮视图仅包含命题节点且无关系连线");
+    int columns = Math.max(1, Math.min(8, input.nodes().size()));
+    double cellWidth = 0;
+    for (var n : input.nodes())
+      cellWidth = Math.max(cellWidth, Math.max(72, 28 + GraphDrawing.measure(n.label())));
+    boolean preview = input.meta().preview();
+    var placed = new ArrayList<LayoutNode>();
+    double right = 24;
+    double bottom = 24;
+    int index = 0;
+    for (var n : input.nodes()) {
+      int row = index / columns;
+      int col = index % columns;
+      double x = 24 + col * (cellWidth + 24);
+      double y = 24 + row * 64;
+      var style = new NodeStyle(StyleCategory.PROPOSITION, NodeShape.RECTANGLE, false, preview);
+      placed.add(new LayoutNode(n.id(), n.kind(), n.label(), n.typeCode(), null, null, row, x, y,
+          cellWidth, 40, true, style, List.of(n.id())));
+      right = Math.max(right, x + cellWidth);
+      bottom = Math.max(bottom, y + 40);
+      index++;
+    }
+    double width = Math.max(config.viewportWidth(), right + 24);
+    double height = Math.max(config.viewportHeight(), bottom + 24);
+    return new LayoutResult(ALGORITHM_VERSION, width, height, null, List.copyOf(placed), List.of(),
+        null, new Fold(false, List.of(), List.of()), input.warnings(), preview,
+        input.meta().exportReady());
+  }
+
+  /** 对照视图布局：各授权版本独立布局并排展示，差异只按调用方给出的差异标记叠加（红色虚线由前端读取）。 */
+  public static ComparisonLayout layoutComparison(
+      RenderInputProjection.ComparisonProjected projected, LayoutConfig config) {
+    if (projected == null) throw new IllegalArgumentException("缺少对照投影");
+    var lanes = new ArrayList<ComparisonLane>();
+    boolean preview = false;
+    for (var source : projected.lanes()) {
+      var laneLayout = layout(source.input(), config);
+      preview |= laneLayout.preview();
+      var diffs = new ArrayList<DiffOverlay>();
+      for (var mark : projected.marks()) {
+        if (mark.versionId().equals(source.versionId()))
+          diffs.add(new DiffOverlay(mark.relationId(), mark.codes()));
+      }
+      var diffRelationIds = diffs.stream().map(DiffOverlay::relationId).toList();
+      var diffSet = new HashSet<>(diffRelationIds);
+      var diffEdgeIds = laneLayout.edges().stream()
+          .filter(e -> e.relationIds().stream().anyMatch(diffSet::contains))
+          .map(LayoutEdge::id).toList();
+      lanes.add(new ComparisonLane(source.versionId(), source.input(), laneLayout,
+          List.copyOf(diffs), List.copyOf(diffRelationIds), diffEdgeIds));
+    }
+    return new ComparisonLayout(ALGORITHM_VERSION, List.copyOf(lanes), preview, false);
   }
 
   private static StyleCategory category(Node n) {

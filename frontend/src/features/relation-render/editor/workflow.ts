@@ -11,6 +11,7 @@ type List = { actorId: string; workId: string; drafts: Draft[] }
 type Style = { category: string; shape: string; dashed: boolean }
 export type Layout = {
   preview: boolean
+  cycle?: { nodeIds: string[]; linkIds: string[] } | null
   nodes: { id: string; label: string; visible: boolean; style: Style
     x: number; y: number; width: number; height: number }[]
   edges: { id: string; from: string; to: string; relationNodeId?: string; arrow: boolean; style: Style }[]

@@ -433,3 +433,331 @@ test('PORT-40 页面命名导出、未设置主体态与只读零写入约束', 
     restoreWindow(previous)
   }
 })
+
+const frozenUrl = new URL('./__fixtures__/frozen-propositions.sample.json', import.meta.url)
+const contextUrl = new URL('./__fixtures__/reasoning-context.sample.json', import.meta.url)
+const comparisonUrl = new URL('./__fixtures__/comparison.sample.json', import.meta.url)
+
+async function loadFixtures() {
+  const [formal, frozen, context, comparison] = await Promise.all([
+    readFile(sampleUrl, 'utf8').then((raw) => JSON.parse(raw)),
+    readFile(frozenUrl, 'utf8').then((raw) => JSON.parse(raw)),
+    readFile(contextUrl, 'utf8').then((raw) => JSON.parse(raw)),
+    readFile(comparisonUrl, 'utf8').then((raw) => JSON.parse(raw)),
+  ])
+  return { formal, frozen, context, comparison }
+}
+
+test('F8 命题轮视图：仅冻结命题与类型分布、无关系无正式版本、FULL 投影保持默认', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } })
+  try {
+    const model = await server.ssrLoadModule('/src/features/relation-render/graph/graphModel.ts')
+    const { formal, frozen, context } = await loadFixtures()
+    const full = model.readGraphResponse(formal, 'w_t_1_doc_001')
+    assert.equal(full.renderInput.view, 'FULL')
+    assert.equal(full.layout.exportReady, true)
+
+    const expected = { workId: 'w_t_1_doc_001', pRev: 'pRev-PORT40-01', gRev: 'G-01', dRev: 'D-01' }
+    assert.equal(model.frozenPropositionsQueryPath('w/a b', 'p/1'), 'annotation/works/w%2Fa%20b/frozen-propositions?rev=p%2F1')
+    assert.equal(model.reasoningContextQueryPath('w/a b'), 'annotation/works/w%2Fa%20b/reasoning-context')
+    const parsedFrozen = model.readFrozenPropositions(frozen, expected)
+    assert.equal(parsedFrozen.status, 'ACTIVE')
+    assert.equal(parsedFrozen.elements.length, 9)
+
+    const round = model.buildPropositionRoundResponse(full, parsedFrozen)
+    assert.equal(round.renderInput.view, 'PROPOSITION_ROUND')
+    assert.equal(round.renderInput.schemaVersion, '1.0')
+    assert.deepEqual(round.renderInput.nodes.map((n) => n.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+    assert.deepEqual(round.renderInput.nodes.map((n) => n.label), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+    assert.deepEqual(round.renderInput.nodes.map((n) => n.kind), Array(7).fill('PROPOSITION'))
+    assert.equal(round.renderInput.nodes.some((n) => n.id === 'p8' || n.id === 'p9'), false, '六类非命题不进入命题轮视图')
+    assert.deepEqual(round.renderInput.edges, [], '命题轮视图不得输出关系连线')
+    assert.equal(round.renderInput.cycle, null)
+    assert.equal(round.renderInput.meta.pRev, 'pRev-PORT40-01')
+    assert.equal(round.renderInput.meta.rRev, null, '命题轮视图不带正式关系版本')
+    assert.equal(round.renderInput.meta.finalId, null, '命题轮视图不带定稿快照标识')
+    assert.equal(round.renderInput.meta.exportReady, false)
+    assert.equal(round.renderInput.meta.preview, false)
+    assert.equal(round.layout.exportReady, false)
+    assert.equal(round.layout.edges.length, 0)
+    assert.equal(round.layout.fold.folded, false)
+
+    // 与后端 ArgumentGraphLayout.propositionRoundLayout 一致的确定性网格
+    assert.equal(round.layout.nodes.length, 7)
+    for (const [index, node] of round.layout.nodes.entries()) {
+      assert.equal(node.x, 24 + index * (72 + 24))
+      assert.equal(node.y, 24)
+      assert.equal(node.width, 72)
+      assert.equal(node.height, 40)
+      assert.equal(node.layer, 0)
+      assert.deepEqual(node.style, { category: 'PROPOSITION', shape: 'RECTANGLE', dashed: false, translucent: false })
+    }
+    assert.equal(round.layout.canvasWidth, 1280)
+    assert.equal(round.layout.canvasHeight, 720)
+
+    const distribution = model.propositionTypeDistribution(round.renderInput.nodes)
+    assert.deepEqual(
+      distribution.map((row) => [row.typeCode, row.name, row.count, Math.round(row.ratio * 1000) / 1000]),
+      [['SF', '个别事实判断', 5, 0.714], ['GF', '一般事实判断', 1, 0.143], ['SM-C', '合同及合同解释', 1, 0.143]],
+    )
+    assert.equal(distribution.reduce((sum, row) => sum + row.count, 0), 7)
+    assert.equal(distribution.some((row) => ['IS', 'AS'].includes(row.typeCode)), false)
+
+    // 直接受影响下游：buildDrawing / 定位 / 节点详情复用 FULL 模型
+    const drawing = model.buildDrawing(round.renderInput, round.layout, { respectFold: true })
+    assert.deepEqual(drawing.nodes.map((node) => node.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+    assert.equal(drawing.routes.length, 0)
+    assert.equal(drawing.captions.length, 0)
+    const locator = model.locatorOptions(round.renderInput, round.layout)
+    assert.equal(locator.find((option) => option.id === 'p5').detail, 'SM-C · 合同及合同解释')
+    const detail = model.nodeDetail(round.renderInput, round.layout, 'p5')
+    assert.equal(detail.typeText, 'SM-C · 合同及合同解释')
+    assert.equal(model.findVisualNodeId(round.renderInput, round.layout, 'p5'), 'p5')
+
+    // 引文校验：REASONING_LOCAL UTF-16 半开区间 + SHA-256 小写十六进制
+    const parsedContext = model.readReasoningContext(context, parsedFrozen)
+    for (const field of ['docId', 'cRev']) {
+      const mismatch = { ...context, [field]: 'different' }
+      assert.throws(() => model.readReasoningContext(mismatch, parsedFrozen), /不一致/)
+      await assert.rejects(model.verifyPropositionQuotes(parsedFrozen, mismatch), /不一致/)
+    }
+    const checks = await model.verifyPropositionQuotes(parsedFrozen, parsedContext)
+    assert.equal(checks.length, 9)
+    assert.ok(checks.every((check) => check.verified && check.quote && check.reason === null))
+    assert.equal(checks.find((check) => check.elementId === 'p5').quote,
+      '合同第五条约定，卖方逾期交付的，每逾期一日按合同总价款的千分之一支付违约金。')
+    assert.deepEqual(
+      { start16: checks[0].start16, end16: checks[0].end16 },
+      { start16: frozen.elements[0].start16, end16: frozen.elements[0].end16 },
+    )
+
+    // 篡改原文或哈希：逐项校验失败时不返回引文内容（不补造、不显示未通过校验引文）
+    const tampered = { ...parsedContext, reasoningText: parsedContext.reasoningText.replace('千分之一', '百分之一') }
+    const tamperedChecks = await model.verifyPropositionQuotes(parsedFrozen, tampered)
+    const failed = tamperedChecks.find((check) => check.elementId === 'p5')
+    assert.equal(failed.verified, false)
+    assert.equal(failed.quote, null)
+    assert.match(failed.reason, /不一致/)
+    const badHash = structuredClone(parsedFrozen)
+    badHash.elements[0].quoteHash = 'sha256:bad'
+    const badHashChecks = await model.verifyPropositionQuotes(badHash, parsedContext)
+    assert.equal(badHashChecks[0].verified, false)
+    assert.equal(badHashChecks[0].quote, null)
+    assert.match(badHashChecks[0].reason, /quoteHash/)
+
+    // 缺少授权数据 / 版本不一致 / 越权旧版本：安全拒绝或明确不可用
+    assert.throws(() => model.readFrozenPropositions(frozen, { ...expected, pRev: 'pRev-OLD' }), /版本/)
+    assert.throws(() => model.readFrozenPropositions({ ...frozen, status: 'ARCHIVED' }, expected), /ACTIVE/)
+    assert.throws(() => model.readFrozenPropositions({ ...frozen, coordinateBasis: 'DOCUMENT' }, expected), /REASONING_LOCAL/)
+    assert.throws(() => model.readFrozenPropositions({ ...frozen, elements: [{ ...frozen.elements[0], typeCode: 'GM-C' }] }, expected), /不合法/)
+    assert.throws(() => model.readFrozenPropositions({ ...frozen, elements: [{ ...frozen.elements[0], displayNo: 1 }, { ...frozen.elements[0], displayNo: 2 }] }, expected), /重复/)
+    assert.throws(() => model.readFrozenPropositions({ ...frozen, elements: undefined }, expected), /缺少字段/)
+    assert.throws(() => model.readReasoningContext({ ...context, gRev: 'G-OLD' }, parsedFrozen), /不一致/)
+    assert.throws(() => model.readReasoningContext({ ...context, workId: 'w_other' }, parsedFrozen), /workId/)
+    assert.throws(() => model.readReasoningContext({ ...context, coordinateBasis: 'DOCUMENT' }, parsedFrozen), /REASONING_LOCAL/)
+    await assert.rejects(
+      () => model.verifyPropositionQuotes(parsedFrozen, { ...parsedContext, gRev: 'G-OLD' }),
+      /不一致/,
+    )
+    assert.throws(() => model.buildPropositionRoundResponse(full, { ...parsedFrozen, pRev: 'pRev-OLD' }), /不一致/)
+    const comparisonAsFull = structuredClone(full)
+    comparisonAsFull.renderInput.view = 'COMPARISON'
+    assert.throws(() => model.buildPropositionRoundResponse(comparisonAsFull, parsedFrozen), /FULL/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('F8 标注对照视图：授权多版本与差异叠加校验、拒绝伪造差异与跨版本混拼', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } })
+  try {
+    const model = await server.ssrLoadModule('/src/features/relation-render/graph/graphModel.ts')
+    const { comparison: raw } = await loadFixtures()
+    const comparison = model.readComparisonResponse(raw, 'w_t_1_doc_001')
+    assert.equal(comparison.exportReady, false)
+    assert.equal(comparison.preview, false)
+    assert.deepEqual(comparison.lanes.map((lane) => lane.versionId), ['u_a', 'u_b'])
+    for (const lane of comparison.lanes) {
+      assert.equal(lane.renderInput.view, 'COMPARISON')
+      assert.equal(lane.renderInput.meta.rRev, null)
+      assert.equal(lane.renderInput.meta.finalId, null)
+      assert.equal(lane.renderInput.meta.exportReady, false)
+      assert.equal(lane.layout.exportReady, false)
+      const diffRelations = new Set(lane.diffRelationIds)
+      assert.deepEqual(
+        lane.diffEdgeIds,
+        lane.layout.edges.filter((edge) => edge.relationIds.some((id) => diffRelations.has(id))).map((edge) => edge.id),
+      )
+    }
+    assert.deepEqual(comparison.lanes[0].differences, [
+      { relationId: 'R-02', codes: ['DIRECTION_OR_TARGET_MISMATCH'] },
+      { relationId: 'R-04', codes: ['RELATION_TYPE_MISMATCH'] },
+    ])
+    assert.deepEqual(comparison.lanes[1].differences, [
+      { relationId: 'R-02', codes: ['DIRECTION_OR_TARGET_MISMATCH'] },
+      { relationId: 'R-04', codes: ['RELATION_TYPE_MISMATCH'] },
+      { relationId: 'R-05', codes: ['RELATION_MISSING_OR_EXTRA'] },
+    ])
+    assert.equal(model.relationDiffLabel('RELATION_TYPE_MISMATCH'), '关系类型不一致')
+    assert.equal(model.relationDiffLabel('DIRECTION_OR_TARGET_MISMATCH'), '关系指向或方向不一致')
+    assert.equal(model.relationDiffLabel('RELATION_MISSING_OR_EXTRA'), '关系缺失或多余')
+
+    const oneLane = structuredClone(raw)
+    oneLane.lanes = [oneLane.lanes[0]]
+    assert.throws(() => model.readComparisonResponse(oneLane, 'w_t_1_doc_001'), /2~5/)
+    const sixLanes = structuredClone(raw)
+    sixLanes.lanes = Array.from({ length: 6 }, (_, i) => ({ ...structuredClone(raw.lanes[0]), versionId: `u_${i}` }))
+    assert.throws(() => model.readComparisonResponse(sixLanes, 'w_t_1_doc_001'), /2~5/)
+    const dupLane = structuredClone(raw)
+    dupLane.lanes[1].versionId = dupLane.lanes[0].versionId
+    assert.throws(() => model.readComparisonResponse(dupLane, 'w_t_1_doc_001'), /重复/)
+    const formalLane = structuredClone(raw)
+    formalLane.lanes[0].renderInput.view = 'FULL'
+    assert.throws(() => model.readComparisonResponse(formalLane, 'w_t_1_doc_001'), /COMPARISON/)
+    const withFormalVersion = structuredClone(raw)
+    withFormalVersion.lanes[0].renderInput.meta.rRev = 'R-01'
+    assert.throws(() => model.readComparisonResponse(withFormalVersion, 'w_t_1_doc_001'), /rRev|finalId/)
+    const exportable = structuredClone(raw)
+    exportable.exportReady = true
+    assert.throws(() => model.readComparisonResponse(exportable, 'w_t_1_doc_001'), /exportReady/)
+    const missingDiffs = structuredClone(raw)
+    delete missingDiffs.lanes[0].differences
+    assert.throws(() => model.readComparisonResponse(missingDiffs, 'w_t_1_doc_001'), /differences/)
+    const forgedCode = structuredClone(raw)
+    forgedCode.lanes[0].differences[0].codes = ['GM-O_DIFF']
+    assert.throws(() => model.readComparisonResponse(forgedCode, 'w_t_1_doc_001'), /差异码/)
+    const forgedRelation = structuredClone(raw)
+    forgedRelation.lanes[0].differences[0].relationId = 'R-99'
+    forgedRelation.lanes[0].diffRelationIds[0] = 'R-99'
+    assert.throws(() => model.readComparisonResponse(forgedRelation, 'w_t_1_doc_001'), /未知关系/)
+    const forgedEdges = structuredClone(raw)
+    forgedEdges.lanes[0].diffEdgeIds = ['e_1']
+    assert.throws(() => model.readComparisonResponse(forgedEdges, 'w_t_1_doc_001'), /差异边/)
+    const crossVersion = structuredClone(raw)
+    crossVersion.lanes[1].renderInput.meta.pRev = 'pRev-OLD'
+    assert.throws(() => model.readComparisonResponse(crossVersion, 'w_t_1_doc_001'), /不一致/)
+    const crossWork = structuredClone(raw)
+    crossWork.lanes[1].renderInput.meta.workId = 'w_other'
+    assert.throws(() => model.readComparisonResponse(crossWork, 'w_t_1_doc_001'), /workId/)
+    const missingBase = structuredClone(raw)
+    missingBase.lanes[1].renderInput.nodes = missingBase.lanes[1].renderInput.nodes.filter((node) => node.id !== 'p8')
+    delete missingBase.lanes[1].layout.nodes.find((node) => node.id === 'p8')
+    assert.throws(() => model.readComparisonResponse(missingBase, 'w_t_1_doc_001'), /不一致/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('F8 对照视图组件：并排通道、红色虚线差异边、环高亮与明确不可用面板', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } })
+  try {
+    const model = await server.ssrLoadModule('/src/features/relation-render/graph/graphModel.ts')
+    const viewModule = await server.ssrLoadModule('/src/features/relation-render/graph/ComparisonView.tsx')
+    const { comparison: raw } = await loadFixtures()
+    const comparison = model.readComparisonResponse(raw, 'w_t_1_doc_001')
+    const html = renderToStaticMarkup(
+      createElement(viewModule.ComparisonView, {
+        comparison,
+        banner: '去敏夹具预览 · 未连接业务服务',
+      }),
+    )
+    assert.ok(html.includes('data-comparison-view="true"'))
+    assert.ok(html.includes('data-comparison-banner="true"'))
+    assert.ok(html.includes('去敏夹具预览'))
+    assert.ok(html.includes('data-comparison-lane="u_a"'))
+    assert.ok(html.includes('data-comparison-lane="u_b"'))
+    assert.ok(html.includes('data-diff-edge="true"'), '授权差异边须标出红色虚线')
+    assert.ok(html.includes('stroke-dasharray="7 4"'))
+    assert.ok(html.includes('#b33435'))
+    assert.ok(html.includes('data-diff-node="true"'))
+    assert.ok(html.includes('关系类型不一致'))
+    assert.ok(html.includes('关系指向或方向不一致'))
+    assert.ok(html.includes('关系缺失或多余'))
+    assert.ok(html.includes('data-diff-item="u_b:R-05"'))
+    assert.equal(html.includes('GM-C'), false)
+    assert.equal(html.includes('data-cycle-warning="true"'), false)
+
+    const cycleComparison = structuredClone(comparison)
+    cycleComparison.lanes[1].renderInput.cycle = ['R-01', 'R-02']
+    cycleComparison.lanes[1].layout.cycle = { nodeIds: ['R-01', 'R-02'], linkIds: ['e_1'] }
+    const cycleHtml = renderToStaticMarkup(createElement(viewModule.ComparisonView, { comparison: cycleComparison }))
+    assert.ok(cycleHtml.includes('data-cycle-warning="true"'))
+    assert.ok(cycleHtml.includes('结构存在循环，请检查关系方向'))
+    assert.ok(cycleHtml.includes('data-cycle="true"'))
+
+    const unavailable = renderToStaticMarkup(createElement(viewModule.ComparisonUnavailable, { workId: 'w_t_1_doc_001' }))
+    assert.ok(unavailable.includes('data-comparison-unavailable="true"'))
+    assert.ok(unavailable.includes('缺少甲侧授权对照接口'))
+    assert.ok(unavailable.includes('RELATION_TYPE_MISMATCH'))
+    assert.ok(unavailable.includes('lanes[].differences'))
+    assert.ok(unavailable.includes('不补造差异'))
+  } finally {
+    await server.close()
+  }
+})
+
+test('F8 页面视图切换与不可用状态：默认 FULL、对照视图明确不可用且不渲染替代画布', async () => {
+  const previous = installWindow('#/platform/works/w_t_1_doc_001/graph', '')
+  const { server, page, router } = await loadModules()
+  try {
+    const fullHtml = renderToStaticMarkup(
+      createElement(router.RouterProvider, null, createElement(page.WorkGraphPage, { workId: 'w_t_1_doc_001' })),
+    )
+    assert.ok(fullHtml.includes('data-active-view="FULL"'), '默认视图必须为 FULL')
+    assert.ok(fullHtml.includes('data-view-tabs="true"'))
+    assert.ok(fullHtml.includes('data-view-tab="FULL"'))
+    assert.ok(fullHtml.includes('aria-selected="true"'))
+    assert.ok(fullHtml.includes('data-view-tab="COMPARISON"'))
+    assert.ok(fullHtml.includes('data-view-tab="PROPOSITION_ROUND"'))
+    assert.ok(fullHtml.includes('完整视图'))
+    assert.ok(fullHtml.includes('标注对照'))
+    assert.ok(fullHtml.includes('命题轮视图'))
+    assert.equal(fullHtml.includes('data-comparison-unavailable="true"'), false)
+    assert.equal(fullHtml.includes('data-graph-svg="true"'), false)
+
+    installWindow('#/platform/works/w_t_1_doc_001/graph?view=COMPARISON', '')
+    const compareHtml = renderToStaticMarkup(
+      createElement(router.RouterProvider, null, createElement(page.WorkGraphPage, { workId: 'w_t_1_doc_001' })),
+    )
+    assert.ok(compareHtml.includes('data-active-view="COMPARISON"'))
+    assert.ok(compareHtml.includes('data-comparison-unavailable="true"'))
+    assert.ok(compareHtml.includes('不补造差异'))
+    assert.equal(compareHtml.includes('data-graph-svg="true"'), false, '无授权对照数据时不渲染画布')
+
+    installWindow('#/platform/works/w_t_1_doc_001/graph?view=PROPOSITION_ROUND', '')
+    const roundHtml = renderToStaticMarkup(
+      createElement(router.RouterProvider, null, createElement(page.WorkGraphPage, { workId: 'w_t_1_doc_001' })),
+    )
+    assert.ok(roundHtml.includes('data-active-view="PROPOSITION_ROUND"'))
+    assert.equal(roundHtml.includes('data-graph-svg="true"'), false, '未读取授权冻结命题前不渲染命题轮画布')
+  } finally {
+    await server.close()
+    restoreWindow(previous)
+  }
+})
+
+test('F8 直接受影响下游：草稿预览 GraphPreview 在 layout.cycle 时高亮环节点/边', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true } })
+  try {
+    const previewModule = await server.ssrLoadModule('/src/features/relation-render/editor/GraphPreview.tsx')
+    const layout = {
+      preview: true,
+      cycle: { nodeIds: ['P1', 'R1'], linkIds: ['e1'] },
+      nodes: [
+        { id: 'P1', label: 'p1', visible: true, style: { category: 'PROPOSITION', shape: 'RECTANGLE', dashed: false }, x: 24, y: 100, width: 72, height: 40 },
+        { id: 'P2', label: 'p2', visible: true, style: { category: 'PROPOSITION', shape: 'RECTANGLE', dashed: false }, x: 24, y: 24, width: 72, height: 40 },
+        { id: 'R1', label: 'S(p1,p2)', visible: true, style: { category: 'SUPPORT', shape: 'CIRCLE', dashed: false }, x: 40, y: 62, width: 40, height: 40 },
+      ],
+      edges: [{ id: 'e1', from: 'P1', to: 'P2', relationNodeId: 'R1', arrow: true, style: { category: 'SUPPORT', dashed: false } }],
+      fold: { folded: false },
+    }
+    const html = renderToStaticMarkup(createElement(previewModule.GraphPreview, { layout }))
+    assert.ok(html.includes('data-cycle-warning="true"'))
+    assert.ok(html.includes('结构存在循环，请检查关系方向'))
+    assert.ok(html.includes('data-node="P1" data-cycle="true"'))
+    assert.ok(html.includes('data-edge="e1" data-cycle="true"'))
+    assert.ok(html.includes('#b45309'))
+  } finally {
+    await server.close()
+  }
+})

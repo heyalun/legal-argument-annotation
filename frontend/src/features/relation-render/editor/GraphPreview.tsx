@@ -23,7 +23,13 @@ export function GraphPreview({ layout }: { layout: Layout }) {
   const byId = new Map(nodes.map(n => [n.id,n]))
   const width = Math.max(0,...nodes.map(n => n.x+n.width))+24
   const height = Math.max(0,...nodes.map(n => n.y+n.height))+24
+  const cycleNodes = new Set(layout.cycle?.nodeIds ?? [])
+  const cycleLinks = new Set(layout.cycle?.linkIds ?? [])
+  const hasCycle = Boolean(layout.cycle)
   return <div style={{overflow:'auto', maxHeight:480}}>
+    {hasCycle && <p role="status" data-cycle-warning="true" style={{margin:'0 0 6px', color:'#9a5b08'}}>
+      结构存在循环，请检查关系方向；当前预览已高亮环节点与边，不满足导出条件（FR-F8-07）。
+    </p>}
     <svg role="img" aria-label="本人草稿预览" width={width} height={height}
       style={{display:'block', margin:'auto', opacity:.85}}>
       {layout.edges.map((e,i) => {
@@ -33,19 +39,28 @@ export function GraphPreview({ layout }: { layout: Layout }) {
         const via = mid && mid !== a && mid !== b ? mid : a
         const ink = colors[e.style.category] ?? '#344963'
         const marker = id + '-' + i
-        return <g key={e.id}>
+        const cycleEdge = cycleLinks.has(e.id) || cycleNodes.has(e.from) || cycleNodes.has(e.to)
+        const points = [cx(a),cy(a),cx(via),cy(via),...tip(via,b)].join(' ')
+        return <g key={e.id} data-edge={e.id} data-cycle={cycleEdge ? 'true' : undefined}>
           <defs><marker id={marker} markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
             <path d="M0 0L6 3L0 6Z" fill={ink}/>
           </marker></defs>
-          <polyline fill="none" stroke={ink} strokeWidth="2" strokeDasharray={e.style.dashed ? '5 4' : undefined}
-            points={[cx(a),cy(a),cx(via),cy(via),...tip(via,b)].join(' ')}
+          {cycleEdge && <polyline fill="none" stroke="#b45309" strokeWidth="7" opacity=".45" points={points}/>}
+          <polyline fill="none" stroke={ink} strokeWidth={cycleEdge ? 3 : 2} strokeDasharray={e.style.dashed ? '5 4' : undefined}
+            points={points}
             markerEnd={e.arrow ? 'url(#'+marker+')' : undefined}/>
         </g>
       })}
       {nodes.map(n => {
         const c = n.style.category, ink = colors[c] ?? '#19314b'
-        return <g key={n.id} transform={'translate('+cx(n)+' '+cy(n)+')'} fill={ink} textAnchor="middle">
+        const cycleNode = cycleNodes.has(n.id)
+        return <g key={n.id} transform={'translate('+cx(n)+' '+cy(n)+')'} fill={ink} textAnchor="middle"
+          data-node={n.id} data-cycle={cycleNode ? 'true' : undefined}>
           <title>{n.label}</title>
+          {cycleNode && (n.style.shape === 'CIRCLE'
+            ? <circle r={n.width/2 + 6} fill="none" stroke="#b45309" strokeWidth="3"/>
+            : <rect x={-n.width/2 - 5} y={-n.height/2 - 5} width={n.width + 10} height={n.height + 10}
+                fill="none" stroke="#b45309" strokeWidth="3"/>)}
           {n.style.shape === 'CIRCLE' ? <>
             <circle r={n.width/2} fill={c === 'SUPPORT' ? ink : 'white'} stroke={ink} strokeWidth="2"/>
             {(c === 'MATCH' || c === 'COMBINATION') && <path d="M-10 0H10 M0 -10V10" stroke={ink} strokeWidth="3"/>}

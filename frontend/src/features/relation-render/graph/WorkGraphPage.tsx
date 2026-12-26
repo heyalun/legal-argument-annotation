@@ -9,39 +9,53 @@ import {
 } from 'react'
 import { ApiError, apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
-import { Link } from '../../../router'
+import { Link, useRouter } from '../../../router'
 import { ErrorNotice, LoadingLine, PageHeader } from '../../platform/ui'
+import { ComparisonUnavailable } from './ComparisonView'
 import {
   CATEGORY_COLORS,
+  GRAPH_VIEW_OPTIONS,
   GraphResponseError,
   MAX_SCALE,
   MISSING_DETAIL_FIELDS,
+  PROPOSITION_TYPES,
   buildDrawing,
+  buildPropositionRoundResponse,
   centerOnPoint,
   clampScale,
   collapseableNodeCount,
   findVisualNodeId,
   fitTransform,
+  frozenPropositionsQueryPath,
   graphQueryPath,
   locatorOptions,
   nodeCenter,
   nodeDetail,
   nodeKindLabel,
   operandLabel,
+  parseGraphView,
+  propositionTypeDistribution,
+  readFrozenPropositions,
   readGraphResponse,
+  readReasoningContext,
   readStoredWorkGraphView,
+  reasoningContextQueryPath,
   relationTypeLabel,
   typeLabel,
+  verifyPropositionQuotes,
   workGraphViewVersion,
   writeStoredWorkGraphView,
   zoomAt,
   type DrawCaption,
   type Drawing,
+  type FrozenPropositions,
   type GraphResponse,
+  type GraphView,
   type LayoutNode,
   type LocatorOption,
   type NodeOffset,
   type Point,
+  type QuoteCheck,
   type ViewStorage,
   type ViewTransform,
 } from './graphModel'
@@ -51,6 +65,9 @@ const SVG_FONT =
   "'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif"
 const DRAG_THRESHOLD = 3
 const DEFAULT_VIEWPORT = { width: 960, height: 560 }
+const EMPTY_COLLAPSED_ROOTS: ReadonlySet<string> = new Set()
+const PROPOSITION_TYPE_SET: ReadonlySet<string> = new Set(PROPOSITION_TYPES)
+const CYCLE_COLOR = '#b45309'
 
 function getViewStorage(): ViewStorage | null {
   try {
@@ -88,6 +105,144 @@ type DragState =
       scale: number
       moved: boolean
     }
+
+type RoundLoadState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | {
+      status: 'ready'
+      response: GraphResponse
+      frozen: FrozenPropositions
+      quotes: Map<string, QuoteCheck>
+      quoteIssue: string | null
+      unverifiedQuotes: number
+    }
+  | { status: 'error'; error: unknown }
+
+function roundErrorDetail(error: unknown): string {
+  if (error instanceof GraphResponseError) return error.message
+  if (error instanceof ApiError) {
+    return error.code ? `${error.status} ${error.code}` : String(error.status)
+  }
+  if (error instanceof Error) return error.message
+  return '未知错误'
+}
+
+function roundErrorGuidance(error: unknown): string {
+  if (error instanceof GraphResponseError) {
+    return error.missing.length > 0
+      ? `冻结命题/理由上下文响应缺少字段：${error.missing.join('、')}；不展示命题轮视图，也不补造命题或类型分布。`
+      : `${error.message}；页面不展示命题轮视图。`
+  }
+  if (error instanceof ApiError) {
+    if (error.status === 409 && error.code === 'BASE_CHANGED') {
+      return '冻结命题版本与当前活跃 pRev 不一致（可能已解冻或换版），命题轮视图拒绝回退其他版本。'
+    }
+    if (error.status === 409 && error.code === 'STAGE_CLOSED') {
+      return '命题工作区绑定或 ACTIVE 冻结命题快照尚未就绪，暂无法生成命题轮视图。'
+    }
+    if (error.status === 403 || error.code === 'SCOPE_DENIED') {
+      return '当前主体不具备 VIEW_GRAPH 权限或未被分配，无法读取冻结命题。'
+    }
+    if (error.status === 404 || error.code === 'NOT_VISIBLE') {
+      return '当前主体不可见该工作项或冻结命题不存在（不存在与无权统一返回 404 NOT_VISIBLE）。'
+    }
+    if (error.status === 401 || error.code === 'UNAUTHENTICATED') {
+      return '请先在页面顶部设置有效操作人（X-Actor-Id）后重试。'
+    }
+    return `读取冻结命题失败（${error.status}${error.code ? ` ${error.code}` : ''}），页面不展示替代数据。`
+  }
+  if (error instanceof Error && /网络|fetch/i.test(error.message)) {
+    return '读取冻结命题失败（网络或服务不可用）；页面不保留旧命题轮视图。'
+  }
+  return '读取冻结命题失败；页面不展示替代数据。'
+}
+
+function ViewTabs({
+  activeView,
+  onChange,
+}: {
+  activeView: GraphView
+  onChange: (view: GraphView) => void
+}) {
+  return (
+    <section className="panel wg-view-tabs" aria-label="图示视图切换" data-view-tabs="true">
+      <div role="tablist" aria-label="论证图示视图" className="wg-view-tablist">
+        {GRAPH_VIEW_OPTIONS.map((option) => {
+          const selected = option.key === activeView
+          return (
+            <button
+              key={option.key}
+              type="button"
+              role="tab"
+              id={`wg-tab-${option.key}`}
+              aria-selected={selected}
+              aria-controls={`wg-view-panel-${option.key}`}
+              className={selected ? 'wg-view-tab wg-view-tab-active' : 'wg-view-tab'}
+              data-view-tab={option.key}
+              onClick={() => onChange(option.key)}
+            >
+              <strong>{option.label}</strong>
+              <small>{option.hint}</small>
+            </button>
+          )
+        })}
+      </div>
+      <p className="hint wg-view-tab-note">
+        视图切换只改变只读展示与本地视图状态，不写入业务数据；命题轮/对照视图为非正式，不可导出。默认视图为完整视图（FULL）。
+      </p>
+    </section>
+  )
+}
+
+function PropositionDistributionPanel({ data }: { data: GraphResponse }) {
+  const rows = propositionTypeDistribution(data.renderInput.nodes)
+  const total = rows.reduce((sum, row) => sum + row.count, 0)
+  return (
+    <section
+      className="panel wg-types-panel wg-dist-panel"
+      data-type-distribution="true"
+      aria-label="命题类型分布"
+    >
+      <h2>命题类型分布</h2>
+      <p className="hint">
+        命题轮视图只显示冻结命题与类型分布，不显示关系（FR-F8-06）；命题框只显示序号（p1…），类型不进入框内（LAY-01）。
+      </p>
+      {total === 0 ? (
+        <p className="muted">冻结命题为空（0 项）。</p>
+      ) : (
+        <>
+          <p className="wg-dist-total" data-dist-total="true">
+            冻结命题 <strong>{total}</strong> 项 · {rows.length} 种类型
+          </p>
+          <ul className="wg-dist-list">
+            {rows.map((row) => {
+              const percent = Math.round(row.ratio * 100)
+              return (
+                <li key={row.typeCode} data-dist-type={row.typeCode}>
+                  <div className="wg-dist-row-head">
+                    <span className="badge badge-ok">{row.typeCode}</span>
+                    <span className="wg-dist-name">{row.name}</span>
+                    <span className="wg-dist-count">
+                      {row.count} 项 · {percent}%
+                    </span>
+                  </div>
+                  <div
+                    className="wg-dist-bar"
+                    role="img"
+                    aria-label={`${row.typeCode} ${row.name} ${row.count} 项，占 ${percent}%`}
+                  >
+                    <span style={{ width: `${(row.ratio * 100).toFixed(1)}%` }} />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
 
 export function WorkGraphPage({ workId }: { workId: string }) {
   const actorId = useActorId()
@@ -164,10 +319,16 @@ function graphNodeAriaLabel(
 }
 
 function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: string }) {
+  const { location } = useRouter()
+  const [activeView, setActiveView] = useState<GraphView>(() =>
+    parseGraphView(location.query.get('view')),
+  )
   const [load, setLoad] = useState<LoadState>(() =>
     actorId ? { status: 'loading' } : { status: 'idle' },
   )
   const [generation, setGeneration] = useState(0)
+  const [roundState, setRoundState] = useState<RoundLoadState>({ status: 'idle' })
+  const [roundGeneration, setRoundGeneration] = useState(0)
 
   const [transform, setTransform] = useState<ViewTransform | null>(null)
   const [foldExpanded, setFoldExpanded] = useState(false)
@@ -186,6 +347,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
     let active = true
     const requestActor = actorId
     setLoad(actorId ? { status: 'loading' } : { status: 'idle' })
+    setRoundState({ status: 'idle' })
     setSelectedId(null)
     setFoldExpanded(false)
     setCollapsedRoots(new Set())
@@ -253,19 +415,83 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
   }, [workId, actorId, generation])
 
   const data = load.status === 'ready' || load.status === 'empty' ? load.data : null
+
+  useEffect(() => {
+    if (!actorId || !data || load.status !== 'ready') return
+    let active = true
+    const requestActor = actorId
+    const meta = data.renderInput.meta
+    setRoundState({ status: 'loading' })
+    ;(async () => {
+      try {
+        const frozenRaw = await apiRequest<unknown>(
+          frozenPropositionsQueryPath(workId, meta.pRev),
+        )
+        if (!active || getActorId() !== requestActor) return
+        const frozen = readFrozenPropositions(frozenRaw, {
+          workId,
+          pRev: meta.pRev,
+          gRev: meta.gRev,
+          dRev: meta.dRev,
+        })
+        const response = buildPropositionRoundResponse(data, frozen)
+        let quotes = new Map<string, QuoteCheck>()
+        let quoteIssue: string | null = null
+        try {
+          const contextRaw = await apiRequest<unknown>(reasoningContextQueryPath(workId))
+          if (!active || getActorId() !== requestActor) return
+          const context = readReasoningContext(contextRaw, frozen)
+          const checks = await verifyPropositionQuotes(frozen, context)
+          if (!active || getActorId() !== requestActor) return
+          quotes = new Map(checks.map((check) => [check.elementId, check]))
+        } catch (contextError) {
+          quoteIssue = `原文引文不可用：${roundErrorDetail(contextError)}`
+        }
+        if (!active || getActorId() !== requestActor) return
+        const unverifiedQuotes = Array.from(quotes.values()).filter(
+          (check) => !check.verified,
+        ).length
+        setRoundState({
+          status: 'ready',
+          response,
+          frozen,
+          quotes,
+          quoteIssue,
+          unverifiedQuotes,
+        })
+      } catch (error) {
+        if (active && getActorId() === requestActor) {
+          setRoundState({ status: 'error', error })
+        }
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [data, load.status, actorId, workId, roundGeneration])
+
+  const activeGraph: GraphResponse | null =
+    activeView === 'FULL'
+      ? load.status === 'ready'
+        ? data
+        : null
+      : activeView === 'PROPOSITION_ROUND' && roundState.status === 'ready'
+        ? roundState.response
+        : null
+
   const inputNodeMap = useMemo(
-    () => new Map((data?.renderInput.nodes ?? []).map((node) => [node.id, node])),
-    [data],
+    () => new Map((activeGraph?.renderInput.nodes ?? []).map((node) => [node.id, node])),
+    [activeGraph],
   )
 
   const drawing = useMemo(() => {
-    if (!data) return null
-    return buildDrawing(data.renderInput, data.layout, {
-      respectFold: !foldExpanded,
-      collapsedRoots,
+    if (!activeGraph) return null
+    return buildDrawing(activeGraph.renderInput, activeGraph.layout, {
+      respectFold: activeView === 'FULL' ? !foldExpanded : false,
+      collapsedRoots: activeView === 'FULL' ? collapsedRoots : EMPTY_COLLAPSED_ROOTS,
       nodeOffsets,
     })
-  }, [data, foldExpanded, collapsedRoots, nodeOffsets])
+  }, [activeGraph, activeView, foldExpanded, collapsedRoots, nodeOffsets])
 
   const computedFit = useMemo<ViewTransform>(() => {
     if (!drawing) return { scale: 1, tx: 0, ty: 0 }
@@ -280,7 +506,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
   }, [drawing, viewport.width, viewport.height])
 
   useEffect(() => {
-    if (load.status !== 'ready') return
+    if (load.status !== 'ready' || activeView !== 'FULL') return
     writeStoredWorkGraphView(getViewStorage(), actorId, workId, {
       version: workGraphViewVersion(load.data),
       transform: adjustedRef.current ? transform : null,
@@ -288,7 +514,20 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
       collapsedRoots: Array.from(collapsedRoots),
       nodeOffsets,
     })
-  }, [load, actorId, workId, transform, foldExpanded, collapsedRoots, nodeOffsets])
+  }, [load, activeView, actorId, workId, transform, foldExpanded, collapsedRoots, nodeOffsets])
+
+  const changeView = (next: GraphView) => {
+    if (next === activeView) return
+    setActiveView(next)
+    setSelectedId(null)
+    setTransform(null)
+    adjustedRef.current = false
+    dragRef.current = null
+    setFoldExpanded(false)
+    setCollapsedRoots(new Set())
+    setNodeOffsets({})
+    setStatusMessage('')
+  }
 
   useEffect(() => {
     const element = canvasRef.current
@@ -357,12 +596,12 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
   }, [])
 
   const expandFold = useCallback(() => {
-    if (!drawing || !data?.layout.fold.folded) return
+    if (!drawing || !activeGraph?.layout.fold.folded) return
     adjustedRef.current = false
     setTransform(null)
     setFoldExpanded(true)
     setStatusMessage('已展开全部被折叠节点（仅本地视图）')
-  }, [drawing, data])
+  }, [drawing, activeGraph])
 
   const collapseFold = useCallback(() => {
     adjustedRef.current = false
@@ -374,8 +613,8 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
   const selectNode = useCallback(
     (nodeId: string) => {
       setSelectedId(nodeId)
-      if (data) {
-        const detail = nodeDetail(data.renderInput, data.layout, nodeId)
+      if (activeGraph) {
+        const detail = nodeDetail(activeGraph.renderInput, activeGraph.layout, nodeId)
         if (detail) {
           setStatusMessage(
             `已选中 ${detail.node.label}（${nodeKindLabel(detail.node.kind)}）`,
@@ -385,12 +624,12 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
       }
       setStatusMessage(`已选中 ${nodeId}`)
     },
-    [data],
+    [activeGraph],
   )
 
   const toggleCollapse = useCallback(
     (nodeId: string) => {
-      if (!data) return
+      if (!activeGraph) return
       const isCollapsed = collapsedRoots.has(nodeId)
       const next = new Set(collapsedRoots)
       if (isCollapsed) next.delete(nodeId)
@@ -398,7 +637,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
       setCollapsedRoots(next)
       adjustedRef.current = false
       setTransform(null)
-      const layoutNode = data.layout.nodes.find((node) => node.id === nodeId)
+      const layoutNode = activeGraph.layout.nodes.find((node) => node.id === nodeId)
       const label = layoutNode?.label ?? nodeId
       setStatusMessage(
         isCollapsed
@@ -406,13 +645,13 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
           : `已折叠 ${label} 的嵌套子结构（仅本地视图，不写入业务数据）`,
       )
     },
-    [data, collapsedRoots],
+    [activeGraph, collapsedRoots],
   )
 
   const locateNode = useCallback(
     (nodeId: string) => {
-      if (!data || !drawing) return
-      const layoutNode = data.layout.nodes.find((node) => node.id === nodeId)
+      if (!activeGraph || !drawing) return
+      const layoutNode = activeGraph.layout.nodes.find((node) => node.id === nodeId)
       if (!layoutNode) return
       const origins = layoutNode.originNodeIds.length > 0 ? layoutNode.originNodeIds : [nodeId]
       const hiddenByFold = origins.some((id) => drawing.foldHidden.has(id))
@@ -444,11 +683,11 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
       )
       adjustedRef.current = true
       setTransform(centered)
-      const detail = nodeDetail(data.renderInput, data.layout, nodeId)
+      const detail = nodeDetail(activeGraph.renderInput, activeGraph.layout, nodeId)
       setStatusMessage(`已定位到 ${detail?.node.label ?? nodeId}`)
     },
     [
-      data,
+      activeGraph,
       drawing,
       foldExpanded,
       collapsedRoots,
@@ -462,11 +701,11 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
 
   const locateBusinessNode = useCallback(
     (businessId: string) => {
-      if (!data) return
-      const visualId = findVisualNodeId(data.renderInput, data.layout, businessId)
+      if (!activeGraph) return
+      const visualId = findVisualNodeId(activeGraph.renderInput, activeGraph.layout, businessId)
       if (visualId) locateNode(visualId)
     },
-    [data, locateNode],
+    [activeGraph, locateNode],
   )
 
   const handleSvgPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -572,19 +811,35 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
 
   const stateAttr = !actorId ? 'no-actor' : load.status
   const selectedDetail =
-    selectedId && data ? nodeDetail(data.renderInput, data.layout, selectedId) : null
+    selectedId && activeGraph
+      ? nodeDetail(activeGraph.renderInput, activeGraph.layout, selectedId)
+      : null
   const selectedCollapseCount =
-    data && selectedDetail
-      ? collapseableNodeCount(data.renderInput, data.layout, selectedDetail.node.id)
+    activeGraph && selectedDetail
+      ? collapseableNodeCount(activeGraph.renderInput, activeGraph.layout, selectedDetail.node.id)
       : 0
   const locator = useMemo(
-    () => (data ? locatorOptions(data.renderInput, data.layout) : []),
-    [data],
+    () => (activeGraph ? locatorOptions(activeGraph.renderInput, activeGraph.layout) : []),
+    [activeGraph],
   )
   const elementNodes = useMemo(
     () => (data ? data.renderInput.nodes.filter((node) => node.kind !== 'RELATION') : []),
     [data],
   )
+  const roundQuotes = roundState.status === 'ready' ? roundState.quotes : null
+  const selectedQuotes = selectedDetail && roundQuotes
+    ? [...new Set(selectedDetail.node.originNodeIds)]
+        .map(id => roundQuotes.get(id))
+        .filter((check): check is QuoteCheck => check !== undefined)
+    : []
+  const missingDetailFields =
+    selectedQuotes.length > 0 && selectedQuotes.every(check => check.verified)
+      ? MISSING_DETAIL_FIELDS.filter(
+          (field) => !field.startsWith('原文引文') && !field.startsWith('命题全文'),
+        )
+      : MISSING_DETAIL_FIELDS
+  const cycleNodeIds = new Set(activeGraph?.layout.cycle?.nodeIds ?? [])
+  const cycleLinkIds = new Set(activeGraph?.layout.cycle?.linkIds ?? [])
 
   return (
     <div
@@ -592,6 +847,8 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
       data-graph-page="work"
       data-work-id={workId}
       data-graph-state={stateAttr}
+      data-active-view={activeView}
+      data-proposition-round-state={activeView === 'PROPOSITION_ROUND' ? roundState.status : undefined}
     >
       <PageHeader
         title="正式论证图示"
@@ -604,7 +861,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
               ← 返回工作项概览
             </Link>
             {' · '}
-            只读正式图（GET graph?rev=formal）
+            只读图示（默认 GET graph?rev=formal · FULL；命题轮视图读取授权冻结命题）
           </>
         }
         actions={
@@ -619,9 +876,13 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
         }
       />
 
+      <ViewTabs activeView={activeView} onChange={changeView} />
+
       {!actorId && <p className="notice notice-warn">请先选择登录主体。</p>}
 
-      {load.status === 'error' && (
+      {activeView === 'COMPARISON' && <ComparisonUnavailable workId={workId} />}
+
+      {activeView !== 'COMPARISON' && load.status === 'error' && (
         <>
           <ErrorNotice error={load.error} />
           {errorGuidance(load.error) && (
@@ -630,14 +891,20 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
             </p>
           )}
           <p className="hint">
-            当前未渲染任何图示画布；上一次读取的旧图不会保留。未定稿、无权、结构循环或响应缺字段均走此状态。
+            {activeView === 'PROPOSITION_ROUND'
+              ? '命题轮视图基于正式图的定稿边界与授权元信息；读取正式图示失败时不展示命题轮画布，也不保留旧数据。'
+              : '当前未渲染任何图示画布；上一次读取的旧图不会保留。未定稿、无权、结构循环或响应缺字段均走此状态。'}
           </p>
         </>
       )}
 
-      {actorId && load.status === 'loading' && <LoadingLine label="正在读取正式图示…" />}
+      {activeView !== 'COMPARISON' && actorId && load.status === 'loading' && (
+        <LoadingLine
+          label={activeView === 'FULL' ? '正在读取正式图示…' : '正在读取正式图示元信息…'}
+        />
+      )}
 
-      {load.status === 'empty' && data && (
+      {activeView === 'FULL' && load.status === 'empty' && data && (
         <>
           <VersionPanel data={data} />
           <section className="panel wg-empty" data-graph-empty="true">
@@ -655,23 +922,99 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
         </>
       )}
 
-      {load.status === 'ready' && data && drawing && (
-        <>
-          <VersionPanel data={data} />
+      {activeView === 'PROPOSITION_ROUND' && load.status === 'empty' && data && (
+        <section className="panel wg-empty" data-proposition-round-empty="true">
+          <div className="badge-row">
+            <span className="badge badge-warn">命题轮视图 · 不可用</span>
+            <span className="badge badge-muted">正式图示为空</span>
+          </div>
+          <p className="lead">正式图示响应为空，不具备生成命题轮视图的授权基准数据。</p>
+          <p className="hint">页面不补造命题、类型分布或引文；请回到命题/关系裁定核对定稿数据。</p>
+        </section>
+      )}
 
-          {(data.layout.cycle || data.renderInput.warnings.length > 0 || data.layout.warnings.length > 0) && (
+      {activeView === 'PROPOSITION_ROUND' && load.status === 'ready' && data && roundState.status === 'loading' && (
+        <LoadingLine label="正在读取冻结命题与命题轮视图…" />
+      )}
+
+      {activeView === 'PROPOSITION_ROUND' && load.status === 'ready' && data && roundState.status === 'idle' && (
+        <LoadingLine label="正在准备命题轮视图…" />
+      )}
+
+      {activeView === 'PROPOSITION_ROUND' && load.status === 'ready' && data && roundState.status === 'error' && (
+        <>
+          <ErrorNotice error={roundState.error} />
+          <p className="notice notice-warn wg-guidance" data-proposition-round-error="true">
+            {roundErrorGuidance(roundState.error)}
+          </p>
+          <p className="hint">
+            当前未渲染命题轮画布；冻结命题数据缺失、版本不一致或未授权时页面不展示替代数据，也不回退到其他版本。
+          </p>
+          <div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              data-proposition-round-retry="true"
+              onClick={() => setRoundGeneration((value) => value + 1)}
+            >
+              重试读取冻结命题
+            </button>
+          </div>
+        </>
+      )}
+
+      {load.status === 'ready' &&
+        data &&
+        activeGraph &&
+        drawing &&
+        (activeView === 'FULL' || activeView === 'PROPOSITION_ROUND') && (
+        <>
+          {activeView === 'FULL' ? (
+            <VersionPanel data={data} />
+          ) : (
+            <VersionPanel
+              data={activeGraph}
+              mode="PROPOSITION_ROUND"
+              frozen={roundState.status === 'ready' ? roundState.frozen : undefined}
+            />
+          )}
+
+          {(activeGraph.layout.cycle ||
+            activeGraph.renderInput.warnings.length > 0 ||
+            activeGraph.layout.warnings.length > 0 ||
+            (activeView === 'PROPOSITION_ROUND' &&
+              roundState.status === 'ready' &&
+              (roundState.quoteIssue || roundState.unverifiedQuotes > 0))) && (
             <div className="notice notice-warn" role="status" data-graph-warnings="true">
-              {data.layout.cycle && <p>结构存在循环，请检查关系方向。</p>}
-              {[...data.renderInput.warnings, ...data.layout.warnings].map((warning, index) => (
-                <p key={`${warning.code}-${index}`}>
-                  {warning.code}：{warning.message}
-                </p>
-              ))}
+              {activeGraph.layout.cycle && <p>结构存在循环，请检查关系方向。</p>}
+              {[...activeGraph.renderInput.warnings, ...activeGraph.layout.warnings].map(
+                (warning, index) => (
+                  <p key={`${warning.code}-${index}`}>
+                    {warning.code}：{warning.message}
+                  </p>
+                ),
+              )}
+              {activeView === 'PROPOSITION_ROUND' &&
+                roundState.status === 'ready' &&
+                roundState.quoteIssue && <p>{roundState.quoteIssue}</p>}
+              {activeView === 'PROPOSITION_ROUND' &&
+                roundState.status === 'ready' &&
+                roundState.unverifiedQuotes > 0 && (
+                  <p data-quote-unverified-count="true">
+                    有 {roundState.unverifiedQuotes} 项引文未通过 quoteHash 校验，引文内容不显示（不补造原文）。
+                  </p>
+                )}
             </div>
           )}
 
           <div className="wg-layout">
-            <section className="panel wg-canvas-panel" aria-label="正式论证图示画布">
+            <section
+              className="panel wg-canvas-panel"
+              aria-label={activeView === 'FULL' ? '正式论证图示画布' : '命题轮视图画布'}
+              id={`wg-view-panel-${activeView}`}
+              role="tabpanel"
+              aria-labelledby={`wg-tab-${activeView}`}
+            >
               <div className="wg-toolbar" role="toolbar" aria-label="图示视图工具">
                 <div className="wg-toolbar-group">
                   <button
@@ -702,17 +1045,22 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                     还原视图
                   </button>
                 </div>
-                {data.layout.fold.folded && (
+                {activeView === 'FULL' && activeGraph.layout.fold.folded && (
                   <div className="wg-toolbar-group">
                     {foldExpanded ? (
                       <button type="button" className="btn btn-ghost" onClick={collapseFold}>
-                        恢复折叠（{data.layout.fold.hiddenNodeIds.length} 节点）
+                        恢复折叠（{activeGraph.layout.fold.hiddenNodeIds.length} 节点）
                       </button>
                     ) : (
                       <button type="button" className="btn btn-secondary" onClick={expandFold}>
-                        展开全部（{data.layout.fold.hiddenNodeIds.length} 节点）
+                        展开全部（{activeGraph.layout.fold.hiddenNodeIds.length} 节点）
                       </button>
                     )}
+                  </div>
+                )}
+                {activeView === 'PROPOSITION_ROUND' && (
+                  <div className="wg-toolbar-group">
+                    <span className="badge badge-warn">命题轮视图 · 非正式 · 不可导出</span>
                   </div>
                 )}
               </div>
@@ -720,17 +1068,30 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                 图示为只读视图，修改请进入裁定流程。滚轮或按钮缩放，拖动空白平移，拖动节点仅调整本地视图；折叠/展开与还原只改视图，不写入业务数据。
               </p>
               <p className="wg-status" role="status" aria-live="polite">
-                {statusMessage || '就绪：命题框只显示序号，类型与详情在右侧栏。'}
+                {statusMessage ||
+                  (activeView === 'FULL'
+                    ? '就绪：命题框只显示序号，类型与详情在右侧栏。'
+                    : '就绪：命题轮视图只显示冻结命题与类型分布，不显示关系（非正式，不可导出）。')}
               </p>
-              <div className="wg-canvas" ref={canvasRef}>
+              <div
+                className={
+                  activeView === 'PROPOSITION_ROUND' ? 'wg-canvas wg-canvas-round' : 'wg-canvas'
+                }
+                ref={canvasRef}
+              >
                 <svg
                   ref={svgRef}
                   className="wg-svg"
                   width={viewport.width}
                   height={viewport.height}
                   role="img"
-                  aria-label={`正式论证图示：${drawing.nodes.length} 个可见节点`}
+                  aria-label={
+                    activeView === 'FULL'
+                      ? `正式论证图示：${drawing.nodes.length} 个可见节点`
+                      : `命题轮视图：${drawing.nodes.length} 个冻结命题节点`
+                  }
                   data-graph-svg="true"
+                  data-graph-view={activeView}
                   data-view-scale={view.scale.toFixed(3)}
                   data-view-tx={view.tx.toFixed(1)}
                   data-view-ty={view.ty.toFixed(1)}
@@ -748,6 +1109,9 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                       {drawing.routes.map((route, routeIndex) => {
                         const { edge, points, head } = route
                         const color = CATEGORY_COLORS[edge.style.category]
+                        const isCycleEdge =
+                          cycleLinkIds.has(edge.id) ||
+                          edge.relationIds.some((id) => cycleNodeIds.has(id))
                         return (
                           <g
                             key={`${edge.id}-${routeIndex}`}
@@ -755,12 +1119,22 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                             data-route-index={routeIndex}
                             data-origin={edge.originEdgeIds.join(' ')}
                             data-relation={edge.relationIds.join(' ')}
+                            data-cycle={isCycleEdge ? 'true' : undefined}
                             stroke={color}
                             fill={color}
-                            strokeWidth={2}
+                            strokeWidth={isCycleEdge ? 3 : 2}
                             opacity={edge.style.translucent ? 0.55 : 1}
                           >
                             <title>{edge.expression}</title>
+                            {isCycleEdge && points.length > 1 && (
+                              <polyline
+                                fill="none"
+                                points={pointsValue(points)}
+                                stroke={CYCLE_COLOR}
+                                strokeWidth={8}
+                                opacity={0.45}
+                              />
+                            )}
                             {points.length > 1 && (
                               <polyline
                                 fill="none"
@@ -782,6 +1156,9 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                         const cy = node.y + node.height / 2
                         const isSelected = selectedId === node.id
                         const isCollapsed = collapsedRoots.has(node.id)
+                        const isCycleNode =
+                          cycleNodeIds.has(node.id) ||
+                          node.originNodeIds.some((id) => cycleNodeIds.has(id))
                         const badge = drawing.collapseBadges.find(
                           (item) => item.nodeId === node.id,
                         )
@@ -794,6 +1171,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                             data-category={node.style.category}
                             data-selected={isSelected ? 'true' : 'false'}
                             data-collapsed={isCollapsed ? 'true' : 'false'}
+                            data-cycle={isCycleNode ? 'true' : undefined}
                             role="button"
                             tabIndex={0}
                             aria-pressed={isSelected}
@@ -812,6 +1190,30 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                                 ? node.expression ?? node.label
                                 : `${node.label}${node.typeCode ? ` · ${typeLabel(node.typeCode)}` : ''}`}
                             </title>
+                            {isCycleNode &&
+                              (node.style.shape === 'CIRCLE' ? (
+                                <circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r={node.width / 2 + 8}
+                                  fill="none"
+                                  stroke={CYCLE_COLOR}
+                                  strokeWidth={3}
+                                  pointerEvents="none"
+                                />
+                              ) : (
+                                <rect
+                                  x={node.x - 7}
+                                  y={node.y - 7}
+                                  width={node.width + 14}
+                                  height={node.height + 14}
+                                  rx={7}
+                                  fill="none"
+                                  stroke={CYCLE_COLOR}
+                                  strokeWidth={3}
+                                  pointerEvents="none"
+                                />
+                              ))}
                             {isSelected &&
                               (node.style.shape === 'CIRCLE' ? (
                                 <circle
@@ -987,7 +1389,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                           <g
                             key={`caption-${index}`}
                             fill={CATEGORY_COLORS[caption.category]}
-                            opacity={data.layout.preview ? 0.55 : 1}
+                            opacity={activeGraph.layout.preview ? 0.55 : 1}
                           >
                             <text x={caption.x} y={caption.y} data-caption={caption.kind}>
                               {caption.text}
@@ -1000,9 +1402,22 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                 </svg>
               </div>
               <p className="hint wg-source" data-graph-source="true">
-                数据来源：GET /api/v1/annotation/works/{workId}/graph?rev=formal · 布局算法 v
-                {data.layout.algorithmVersion}（node {data.layout.nodes.length} / edge{' '}
-                {data.layout.edges.length}）· 本页只发起只读 GET 请求。
+                {activeView === 'FULL' ? (
+                  <>
+                    数据来源：GET /api/v1/annotation/works/{workId}/graph?rev=formal · 布局算法 v
+                    {activeGraph.layout.algorithmVersion}（node{' '}
+                    {activeGraph.layout.nodes.length} / edge {activeGraph.layout.edges.length}）·
+                    本页只发起只读 GET 请求。
+                  </>
+                ) : (
+                  <>
+                    数据来源：GET /api/v1/annotation/works/{workId}/frozen-propositions?rev=
+                    {activeGraph.renderInput.meta.pRev} + GET /api/v1/annotation/works/{workId}
+                    /reasoning-context · 命题轮布局 v{activeGraph.layout.algorithmVersion}（node{' '}
+                    {activeGraph.layout.nodes.length} / edge 0 · 不显示关系）· 非正式、不可导出 ·
+                    本页只发起只读 GET 请求。
+                  </>
+                )}
               </p>
             </section>
 
@@ -1096,6 +1511,42 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                         </div>
                       )}
                     </dl>
+                    {selectedQuotes.map(selectedQuote => (
+                      <div key={selectedQuote.elementId}
+                        className="wg-quote"
+                        data-quote-panel="true"
+                        data-quote-element={selectedQuote.elementId}
+                        data-quote-verified={selectedQuote.verified ? 'true' : 'false'}
+                      >
+                        <h4>原文引文（REASONING_LOCAL）{selectedQuotes.length > 1 && ' · ' + selectedQuote.elementId}</h4>
+                        {selectedQuote.verified && selectedQuote.quote !== null ? (
+                          <>
+                            <blockquote className="wg-quote-text">
+                              {selectedQuote.quote}
+                            </blockquote>
+                            <p className="hint">
+                              坐标 [start16, end16) = [{selectedQuote.start16},{' '}
+                              {selectedQuote.end16}) · UTF-16 代码单元 · SHA-256 已匹配
+                              quoteHash（{selectedQuote.elementId}）
+                            </p>
+                          </>
+                        ) : (
+                          <p className="notice notice-warn">
+                            引文不可用：{selectedQuote.reason ?? '校验未通过'}
+                            ；不显示未通过校验的引文内容。
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                    {!selectedQuotes.length &&
+                      roundState.status === 'ready' &&
+                      roundState.quoteIssue &&
+                      selectedDetail.node.kind !== 'RELATION' && (
+                        <div className="wg-quote" data-quote-panel="true">
+                          <h4>原文引文</h4>
+                          <p className="notice notice-warn">{roundState.quoteIssue}</p>
+                        </div>
+                      )}
                     {selectedDetail.inputNodes.some(
                       (item) =>
                         item.kind === 'RELATION' &&
@@ -1135,7 +1586,8 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                         非命题要素仅呈现（浅灰虚线），不参与任何关系连线（FR-F8-04 / LAY-02）。
                       </p>
                     )}
-                    {selectedDetail.node.kind === 'RELATION' &&
+                    {activeView === 'FULL' &&
+                      selectedDetail.node.kind === 'RELATION' &&
                       (selectedCollapseCount > 0 || collapsedRoots.has(selectedDetail.node.id)) && (
                         <button
                           type="button"
@@ -1150,7 +1602,7 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                     <div className="wg-missing" data-missing-fields="true">
                       <strong>接口未提供字段（不补造详情）</strong>
                       <ul>
-                        {MISSING_DETAIL_FIELDS.map((field) => (
+                        {missingDetailFields.map((field) => (
                           <li key={field}>{field}</li>
                         ))}
                       </ul>
@@ -1163,69 +1615,77 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
                 )}
               </section>
 
-              <section className="panel wg-types-panel">
-                <h2>要素类型（侧栏）</h2>
-                <p className="hint">
-                  命题框内只放序号（p1…），类型不进入框内（LAY-01）；点击条目可定位。
-                </p>
-                {elementNodes.length === 0 ? (
-                  <p className="muted">响应中没有命题或非命题要素。</p>
-                ) : (
-                  <ul className="wg-type-list">
-                    {elementNodes.map((node) => (
-                      <li key={node.id}>
-                        <button
-                          type="button"
-                          className="wg-type-item"
-                          data-type-node={node.id}
-                          onClick={() => locateBusinessNode(node.id)}
-                        >
-                          <strong>{node.label || node.id}</strong>
-                          <span
-                            className={
-                              node.kind === 'NON_PROPOSITION'
-                                ? 'badge badge-muted'
-                                : 'badge badge-ok'
-                            }
-                          >
-                            {node.typeCode ?? '—'}
-                          </span>
-                          <span>{typeLabel(node.typeCode)}</span>
-                          <small className="muted">
-                            {node.kind === 'NON_PROPOSITION' ? '非命题 · 不参与连线' : '命题'}
-                          </small>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+              {activeView === 'FULL' ? (
+                <>
+                  <section className="panel wg-types-panel">
+                    <h2>要素类型（侧栏）</h2>
+                    <p className="hint">
+                      命题框内只放序号（p1…），类型不进入框内（LAY-01）；点击条目可定位。
+                    </p>
+                    {elementNodes.length === 0 ? (
+                      <p className="muted">响应中没有命题或非命题要素。</p>
+                    ) : (
+                      <ul className="wg-type-list">
+                        {elementNodes.map((node) => (
+                          <li key={node.id}>
+                            <button
+                              type="button"
+                              className="wg-type-item"
+                              data-type-node={node.id}
+                              onClick={() => locateBusinessNode(node.id)}
+                            >
+                              <strong>{node.label || node.id}</strong>
+                              <span
+                                className={
+                                  node.kind === 'NON_PROPOSITION'
+                                    ? 'badge badge-muted'
+                                    : 'badge badge-ok'
+                                }
+                              >
+                                {node.typeCode ?? '—'}
+                              </span>
+                              <span>{typeLabel(node.typeCode)}</span>
+                              <small className="muted">
+                                {node.kind === 'NON_PROPOSITION'
+                                  ? '非命题 · 不参与连线'
+                                  : '命题'}
+                              </small>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
 
-              <section className="panel wg-legend-panel">
-                <h2>关系表达式（图例对照）</h2>
-                {drawing.legend.length === 0 ? (
-                  <p className="muted">当前可见关系为空（无关系连线或关系已被折叠）。</p>
-                ) : (
-                  <dl className="wg-legend-list">
-                    {drawing.legend.map((group) => (
-                      <div key={group.relationNodeId} className="wg-legend-item">
-                        <dt>
-                          <span
-                            className="wg-legend-dot"
-                            style={{ background: CATEGORY_COLORS[group.category] }}
-                          />
-                          [{group.index}] {group.name}
-                        </dt>
-                        <dd>
-                          {group.expressions.map((expression) => (
-                            <code key={expression.edgeId}>{expression.text}</code>
-                          ))}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </section>
+                  <section className="panel wg-legend-panel">
+                    <h2>关系表达式（图例对照）</h2>
+                    {drawing.legend.length === 0 ? (
+                      <p className="muted">当前可见关系为空（无关系连线或关系已被折叠）。</p>
+                    ) : (
+                      <dl className="wg-legend-list">
+                        {drawing.legend.map((group) => (
+                          <div key={group.relationNodeId} className="wg-legend-item">
+                            <dt>
+                              <span
+                                className="wg-legend-dot"
+                                style={{ background: CATEGORY_COLORS[group.category] }}
+                              />
+                              [{group.index}] {group.name}
+                            </dt>
+                            <dd>
+                              {group.expressions.map((expression) => (
+                                <code key={expression.edgeId}>{expression.text}</code>
+                              ))}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <PropositionDistributionPanel data={activeGraph} />
+              )}
             </aside>
           </div>
         </>
@@ -1234,20 +1694,39 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
   )
 }
 
-function VersionPanel({ data }: { data: GraphResponse }) {
+function VersionPanel({
+  data,
+  mode = 'FULL',
+  frozen,
+}: {
+  data: GraphResponse
+  mode?: GraphView
+  frozen?: FrozenPropositions
+}) {
   const { meta } = data.renderInput
   const layout = data.layout
+  const isRound = mode === 'PROPOSITION_ROUND'
   const propositionCount = data.renderInput.nodes.filter(
     (node) => node.kind === 'PROPOSITION',
   ).length
-  const nonPropositionCount = data.renderInput.nodes.filter(
-    (node) => node.kind === 'NON_PROPOSITION',
-  ).length
+  const frozenNonPropositionCount = frozen
+    ? frozen.elements.filter((element) => !PROPOSITION_TYPE_SET.has(element.typeCode)).length
+    : 0
+  const nonPropositionCount = isRound
+    ? frozenNonPropositionCount
+    : data.renderInput.nodes.filter((node) => node.kind === 'NON_PROPOSITION').length
   const relationCount = data.renderInput.nodes.filter((node) => node.kind === 'RELATION').length
   return (
-    <section className="panel wg-meta" aria-label="版本与来源信息" data-version-panel="true">
+    <section
+      className="panel wg-meta"
+      aria-label="版本与来源信息"
+      data-version-panel="true"
+      data-version-mode={mode}
+    >
       <div className="badge-row">
-        {meta.preview ? (
+        {isRound ? (
+          <span className="badge badge-warn">命题轮视图 · 非正式</span>
+        ) : meta.preview ? (
           <span className="badge badge-warn">预览（半透明，非正式）</span>
         ) : (
           <span className="badge badge-ok">正式图示</span>
@@ -1299,18 +1778,42 @@ function VersionPanel({ data }: { data: GraphResponse }) {
             <code>{meta.generatedAt}</code>
           </dd>
         </div>
+        {isRound && frozen && (
+          <div>
+            <dt>冻结时间（frozenAt）</dt>
+            <dd>
+              <code>{frozen.frozenAt}</code>
+            </dd>
+          </div>
+        )}
         <div>
           <dt>节点 / 关系</dt>
           <dd>
-            命题 {propositionCount} · 非命题 {nonPropositionCount} · 关系 {relationCount}（绘图边{' '}
-            {layout.edges.length}）
+            {isRound ? (
+              <>
+                命题 {propositionCount} · 非命题 {nonPropositionCount}（命题轮视图不显示）· 关系 0
+                （命题轮视图不显示关系）
+              </>
+            ) : (
+              <>
+                命题 {propositionCount} · 非命题 {nonPropositionCount} · 关系 {relationCount}
+                （绘图边 {layout.edges.length}）
+              </>
+            )}
           </dd>
         </div>
       </dl>
-      {meta.preview && (
-        <p className="notice notice-warn">
-          当前响应标记为未定稿预览（preview=true、半透明）；正式页不提供导出入口。
+      {isRound ? (
+        <p className="notice notice-warn" data-round-nonformal-notice="true">
+          命题轮视图为非正式派生视图：只显示冻结命题与类型分布，不显示关系，不携带关系轮版本 rRev /
+          定稿标识 finalId，不可导出。
         </p>
+      ) : (
+        meta.preview && (
+          <p className="notice notice-warn">
+            当前响应标记为未定稿预览（preview=true、半透明）；正式页不提供导出入口。
+          </p>
+        )
       )}
     </section>
   )
