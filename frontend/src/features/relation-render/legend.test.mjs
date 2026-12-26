@@ -13,7 +13,7 @@ test('FR-F9-04 关系、图例编号、方向和符号速查一致', async () =>
     const svg = await readFile(new URL('./teaching.svg', import.meta.url), 'utf8')
     assert.match(html, /<img [^>]*teaching\.svg/)
     assert.doesNotMatch(html, /<(button|input|form|textarea|select)\b|contenteditable/i)
-    const rows = html.match(/<article>.*?<\/article>/g)
+    const rows = html.match(/<article\b[^>]*>.*?<\/article>/g) ?? []
     const edges = [...svg.matchAll(/<g [^>]*data-edge=[^>]*><title>(.*?)<\/title>(.*?)<\/g>/g)]
     const cases = [
       [1, 'J 组合', 'J(p1,p2)', '无向', 0],
@@ -24,6 +24,7 @@ test('FR-F9-04 关系、图例编号、方向和符号速查一致', async () =>
     ]
     assert.equal(rows.length, cases.length)
     cases.forEach(([index, name, expression, direction, arrows], i) => {
+      assert.ok(rows[i].split('>', 1)[0].includes(' data-relation-code="' + name[0] + '"'), name)
       assert.ok(rows[i].includes('[' + index + ']　' + name) && rows[i].includes(direction), name)
       assert.ok(svg.includes('>' + expression + '</text>') && html.includes(expression), expression)
       const paths = edges.filter(edge => edge[1] === expression)
