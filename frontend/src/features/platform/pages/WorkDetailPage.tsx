@@ -30,13 +30,13 @@ type WorkDetail = {
 }
 
 export const WORK_SECTIONS = [
-  { suffix: 'input', title: '切分对齐', owner: '输入域（乙）', status: '已接入真实页面' },
-  { suffix: 'proposition', title: '命题标注', owner: '命题域（丙）', status: '已接入真实页面' },
-  { suffix: 'compare', title: '比对裁定', owner: '命题域（丙）', status: '已接入真实页面' },
-  { suffix: 'relation', title: '关系标注', owner: '关系域（丁）', status: '部分接入（关系标注员）' },
-  { suffix: 'relation-adjudication', title: '关系裁定与定稿', owner: '平台公共支撑（甲）', status: '已接入真实页面' },
-  { suffix: 'graph', title: '正式图示', owner: '关系域（丁）', status: '已接入真实页面' },
-  { suffix: 'export', title: '导出', owner: '关系域（丁）', status: '已接入真实页面' },
+  { suffix: 'input', title: '切分对齐', description: '切割校验与统一切割版' },
+  { suffix: 'proposition', title: '命题标注', description: '提交命题草稿与裁定依据' },
+  { suffix: 'compare', title: '比对裁定', description: '查看两轮差异并保存比对报告' },
+  { suffix: 'relation', title: '关系标注', description: '编辑并提交关系草稿' },
+  { suffix: 'relation-adjudication', title: '关系裁定与定稿', description: '逐条认定差异并完成定稿' },
+  { suffix: 'graph', title: '正式图示', description: '查看正式论证图示' },
+  { suffix: 'export', title: '导出', description: '导出多种格式文件' },
 ]
 
 export function WorkDetailPage({ workId }: { workId: string }) {
@@ -114,10 +114,7 @@ export function WorkDetailPage({ workId }: { workId: string }) {
         <>
           <section className="panel">
             <div className="badge-row">
-              <span className="badge badge-ok">
-                {work.state}
-                {work.stateName ? ` · ${work.stateName}` : ''}
-              </span>
+              <span className="badge badge-ok">{work.stateName || work.state}</span>
               {work.subFlags?.map((flag) => (
                 <span key={flag} className="badge badge-warn">
                   {flag}
@@ -130,9 +127,9 @@ export function WorkDetailPage({ workId }: { workId: string }) {
                 <dd>{work.taskId || '—'}</dd>
               </div>
               <div>
-                <dt>文书 / 版本</dt>
+                <dt>文书</dt>
                 <dd>
-                  {work.docId || '—'} / {work.dRev || '—'}
+                  {work.docId || '—'} · 版本 {work.dRev || '—'}
                 </dd>
               </div>
               <div>
@@ -140,10 +137,10 @@ export function WorkDetailPage({ workId }: { workId: string }) {
                 <dd>{work.gRev || '—'}</dd>
               </div>
               <div>
-                <dt>版本指针</dt>
+                <dt>版本记录</dt>
                 <dd>
-                  <code>pRev={work.activePRev ?? '—'}</code> · <code>rRev={work.rRev ?? '—'}</code>{' '}
-                  · <code>finalId={work.finalId ?? '—'}</code>
+                  命题轮版本 {work.activePRev ?? '—'} · 关系轮版本 {work.rRev ?? '—'} · 定稿编号{' '}
+                  {work.finalId ?? '—'}
                 </dd>
               </div>
               <div>
@@ -154,22 +151,24 @@ export function WorkDetailPage({ workId }: { workId: string }) {
                 </dd>
               </div>
               <div>
-                <dt>修订 / ETag</dt>
-                <dd>
-                  <code>{work.revision ?? '—'}</code> / <code>{work.etag ?? '—'}</code>
-                </dd>
+                <dt>数据版本</dt>
+                <dd>{work.revision ?? '—'}</dd>
               </div>
             </dl>
-            <p className="hint">
-              提交摘要：<code>{work.submissionDigest ?? '—'}</code>
-              <br />
-              关系提交摘要：<code>{work.relationSubmissionDigest ?? '—'}</code>
-            </p>
+            <details className="json-details">
+              <summary>查看提交内容指纹</summary>
+              <p className="hint">
+                提交内容指纹：<code>{work.submissionDigest ?? '—'}</code>
+                <br />
+                关系内容指纹：<code>{work.relationSubmissionDigest ?? '—'}</code>
+              </p>
+            </details>
           </section>
 
           <WorkflowActions
             workId={work.workId}
             state={work.state}
+            stateName={work.stateName}
             etag={work.etag}
             activePRev={work.activePRev}
             submissionDigest={work.submissionDigest}
@@ -179,24 +178,20 @@ export function WorkDetailPage({ workId }: { workId: string }) {
 
           <section className="panel">
             <div className="section-head">
-              <h2>工作项页面入口</h2>
-              <span className="muted">
-                切分对齐、命题标注、比对裁定、关系裁定与定稿、导出、正式图示已接入真实页面；关系标注部分接入（关系标注员草稿与提交已接入）
-              </span>
+              <h2>阶段导航</h2>
+              <span className="muted">按阶段进入对应页面</span>
             </div>
             <div className="entry-grid">
               {WORK_SECTIONS.map((section) => (
                 <Link key={section.suffix} to={`${base}/${section.suffix}`} className="entry-card">
                   <h3>{section.title}</h3>
-                  <p>
-                    {section.owner} · {section.status}
-                  </p>
+                  <p>{section.description}</p>
                 </Link>
               ))}
             </div>
           </section>
 
-          <JsonDetails value={work} label="查看工作项原始响应" />
+          <JsonDetails value={work} label="查看技术详情" />
         </>
       )}
     </div>

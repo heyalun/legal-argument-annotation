@@ -5,15 +5,14 @@ import { PageHeader } from '../ui'
 type FlowStatus = 'ready' | 'partial' | 'pending'
 
 const FLOW_STATUS: Record<FlowStatus, { label: string; className: string }> = {
-  ready: { label: '已接入真实页面', className: 'badge badge-ok' },
-  partial: { label: '部分接入', className: 'badge badge-warn' },
-  pending: { label: '域页面待实现', className: 'badge badge-muted' },
+  ready: { label: '可用', className: 'badge badge-ok' },
+  partial: { label: '部分可用', className: 'badge badge-warn' },
+  pending: { label: '暂未开放', className: 'badge badge-muted' },
 }
 
 const FLOW_STEPS: {
   step: string
   title: string
-  owner: string
   to: string
   description: string
   status: FlowStatus
@@ -21,7 +20,6 @@ const FLOW_STEPS: {
   {
     step: '01',
     title: '任务配置与发布',
-    owner: '平台（甲）',
     to: '/platform/tasks',
     description: '创建任务草稿、绑定指南版本与文书、分配两轮人员并发布任务。',
     status: 'ready',
@@ -29,41 +27,36 @@ const FLOW_STEPS: {
   {
     step: '02',
     title: '输入准备与切分',
-    owner: '输入域（乙）',
     to: '/platform/input',
-    description: '指南/文书导入确认与切分对齐页面已接入真实路由，走输入域 HTTP 导入与切分接口。',
+    description: '导入指南与裁判文书，确认裁判理由范围，完成切割对齐与校验。',
     status: 'ready',
   },
   {
     step: '03',
     title: '命题标注与冻结',
-    owner: '命题域（丙）',
     to: '/platform/tasks',
-    description: '工作项内命题标注员开通、编辑并提交个人草稿，裁定者保存统一裁定草稿与理由；冻结后命题集只读。',
+    description: '标注员提交命题草稿，裁定者统一裁定并冻结命题；冻结后不可修改。',
     status: 'ready',
   },
   {
     step: '04',
     title: '命题比对报告',
-    owner: '命题域（丙）/ 平台（甲）',
     to: '/platform/tasks',
-    description: '基于工作项读取两两差异报告并保存不可变比对报告（比对裁定页面已接入）。',
+    description: '查看两两差异报告，并保存正式比对报告。',
     status: 'ready',
   },
   {
     step: '05',
     title: '关系标注与定稿',
-    owner: '关系域（丁）',
     to: '/platform/tasks',
-    description: '关系标注员编辑提交页已接入（本人草稿、预览核查、提交）；关系裁定员页面已接入（比对报告、逐条认定、疑难承接与交接，定稿与回退命令见工作项流程命令）。',
+    description: '标注员编辑并提交关系草稿；裁定者逐条认定差异并完成定稿。',
     status: 'partial',
   },
   {
     step: '06',
     title: '图示与导出',
-    owner: '关系域（丁）',
     to: '/platform/tasks',
-    description: '导出作业、分卷下载与正式图示页面已接入（正式图仅关系轮定稿后可读）。',
+    description: '关系定稿后查看正式图示，并按需导出文件。',
     status: 'ready',
   },
 ]
@@ -82,17 +75,17 @@ const PLATFORM_ENTRIES = [
   {
     title: '审计日志',
     to: '/platform/audit',
-    description: '按操作人、对象、动作、分类检索只追加审计事件（需 AUDIT_READ）。',
+    description: '按操作人、对象、动作、分类检索系统操作记录（仅审计管理员可用）。',
   },
   {
     title: '账号管理',
     to: '/platform/accounts',
-    description: '管理员创建与维护账号、整份维护角色与系统权限、停用账号与重置密码（需 ACCOUNT_MANAGE）。',
+    description: '管理员创建与维护账号、调整角色与系统权限、停用账号与重置密码（仅系统管理员可用）。',
   },
   {
-    title: '整场备份与恢复',
+    title: '备份与恢复',
     to: '/platform/backup',
-    description: '下载整场运行态备份、查看当前状态摘要，并在显式确认后从备份恢复（需 BACKUP_RESTORE）。',
+    description: '备份或恢复整套系统数据（仅系统管理员可用）。',
   },
   {
     title: '教学支持',
@@ -106,22 +99,19 @@ export function DashboardPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="平台总览"
-        subtitle="法律论证标注全流程平台端骨架：先按路由进入各阶段，具体标注交互由对应域 owner 填充。"
-      />
+      <PageHeader title="平台总览" subtitle="查看当前任务，或按流程进入各标注环节。" />
 
       {!actorId && (
         <div className="notice notice-warn">
           <strong>登录状态已失效</strong>
-          <p>请返回登录页重新登录；未登录时所有需要认证的接口都会返回 401。</p>
+          <p>请重新登录后继续操作。</p>
         </div>
       )}
 
       <section className="section">
         <div className="section-head">
-          <h2>主流程路由</h2>
-          <span className="muted">从任务进入工作项后，左侧会显示工作项子页面</span>
+          <h2>标注流程</h2>
+          <span className="muted">先选择任务，再进入工作项开始各阶段标注</span>
         </div>
         <div className="flow-grid">
           {FLOW_STEPS.map((item) => (
@@ -133,7 +123,6 @@ export function DashboardPage() {
                 </span>
               </div>
               <h3>{item.title}</h3>
-              <p className="owner-line">{item.owner}</p>
               <p>{item.description}</p>
               <Link to={item.to} className="text-link">
                 进入该阶段 →
@@ -145,7 +134,7 @@ export function DashboardPage() {
 
       <section className="section">
         <div className="section-head">
-          <h2>平台支撑入口</h2>
+          <h2>常用功能</h2>
         </div>
         <div className="entry-grid">
           {PLATFORM_ENTRIES.map((entry) => (
@@ -154,31 +143,6 @@ export function DashboardPage() {
               <p>{entry.description}</p>
             </Link>
           ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>骨架约定</h2>
-        </div>
-        <div className="panel prose">
-          <ul>
-            <li>
-              前端路由采用哈希路径（如 <code>#/platform/tasks</code>），单制品静态托管无需额外回退配置。
-            </li>
-            <li>
-              平台共享骨架位于 <code>frontend/src/features/platform/</code>；各域页面放在{' '}
-              <code>frontend/src/features/&lt;域&gt;/</code>，只改自己的目录。
-            </li>
-            <li>
-              所有写请求自动携带 <code>Idempotency-Key</code>；任务发布/归档等带版本门禁的命令同时携带{' '}
-              <code>If-Match</code>。
-            </li>
-            <li>
-              任务列表由服务端 <code>GET /api/v1/annotation/tasks</code> 返回当前操作人可见任务（v1.20）；页面另保留按任务 ID
-              开放入口与本机最近记录（按操作人隔离，仅展示当前操作人经服务端授权可见的任务）。
-            </li>
-          </ul>
         </div>
       </section>
     </div>

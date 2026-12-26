@@ -28,7 +28,7 @@ function loginErrorMessage(error: unknown): string {
     if (error.status === 0) {
       return error.message
     }
-    return `登录失败（${error.status}${error.code ? ` ${error.code}` : ''}）：${error.message}`
+    return `登录失败：${error.message}`
   }
   return error instanceof Error ? error.message : String(error)
 }
@@ -71,12 +71,12 @@ export function LoginPage() {
           <span className="brand-mark">LA</span>
           <span>
             <strong>法律论证标注与教学支持系统</strong>
-            <small>统一身份登录</small>
+            <small>统一身份认证</small>
           </span>
         </div>
         <h1>登录</h1>
         <p className="login-hint">
-          使用管理员创建的账号登录；登录成功后所有请求以会话令牌认证，退出登录或密码重置后令牌立即失效。
+          请使用管理员分配的账号和密码登录。退出登录或重置密码后需要重新登录。
         </p>
         {error && (
           <div className="login-error" role="alert">
@@ -84,7 +84,7 @@ export function LoginPage() {
           </div>
         )}
         <div className="login-field">
-          <label htmlFor="login-actor-id">账号（userId）</label>
+          <label htmlFor="login-actor-id">账号</label>
           <input
             id="login-actor-id"
             value={actorId}
@@ -106,12 +106,6 @@ export function LoginPage() {
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? '正在登录…' : '登录'}
         </button>
-        <p className="login-hint">
-          本地演示模式（<code>--la.demo.seed-actors=true</code>）下，演示账号初始密码默认{' '}
-          <code>Demo@1234</code>（可用 <code>--la.demo.default-password</code> 覆盖）。正式部署请通过
-          环境变量 <code>LA_AUTH_BOOTSTRAP_ADMIN_ID</code> /{' '}
-          <code>LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD</code> 创建初始管理员后登录。
-        </p>
       </form>
     </div>
   )
