@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.30",
+  "contractVersion": "v1.31",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -397,12 +397,30 @@
     },
     {
       "domain": "teaching",
+      "method": "POST",
+      "path": "/learning-admin/examples",
+      "note": "正式学习示例受控发布或替换（v1.31，issue #122）：请求体 {exampleId,standardSetId,sRev,docId,dRev,gRev,cRev,pRev,reasoningText,reasoningRange:{start16,end16},title?,caseNo?}，拒绝未知字段（含客户端 rRev/elements/relations）。判定顺序：认证 401 UNAUTHENTICATED；幂等（缺键 400 IDEMPOTENCY_KEY_REQUIRED，同键同摘要重放原回执，同键异摘要 409 KEY_REUSED，回执对象 learning-admin/examples）；当前 TEACHER 角色 403 SCOPE_DENIED；载荷结构 422 INVALID_OPERAND；标准集存在/任课班级依据（不存在或异班统一 403 SCOPE_DENIED）；语义校验 422 VALIDATION_FAILED（gRev 与标准集不一致、sRev 不存在或不唯一、SHA-256(reasoningText) 与 contentHash 不一致、reasoningRange 长度不等于 reasoningText UTF-16 长度、标准要素区间/quoteHash 与 reasoningText 不一致、RelationValidator 或正式图示投影拒绝）；exampleId 已发布且属于其他标准集 412 REV_CONFLICT（同标准集重发布替换当前快照并保留 before）；发布 LearningService.Example，写 PUBLISH_LEARNING_EXAMPLE 审计（category OTHER，objectId=exampleId，before=旧视图或 null，after=新视图）与幂等回执；200 示例视图 {exampleId,title,coordinateBasis,reasoningRange,reasoningText,version,rRev,itemCount,svg,publishedBy,publishedAt}。平台生成正式 rRev=R-01、finalId=final_<sha256(exampleId)前16位>、按标准关系 seq 升序生成正式关系 ID R-01...（重映射操作数，J/I 命题 displayNo 升序在前、关系引用在后重编号 1..n，S/A/M 保持顺序重编号），由要素 displayNo 与正式内层关系重建表达式，绝不沿用候选 relationId/expression；coordinateBasis 固定 REASONING_LOCAL；图示经 RelationValidator、RenderInputProjection.projectFormal、ArgumentGraphLayout 2.0（1280x720）与 ArgumentGraphSvg 生成，SVG 含 metadata（caseNo/gRev/pRev/rRev/finalId/dRev/standardSetId/sRev/generatedAt）。标准集 published=true 不构成学习示例授权。拒绝零副作用。"
+    },
+    {
+      "domain": "teaching",
+      "method": "POST",
+      "path": "/learning-admin/grants",
+      "note": "学习示例对象独立授予（v1.31，issue #122）：请求体 {subject,version:{exampleId,standardSetId,sRev,docId,dRev,gRev,cRev,pRev,rRev},classId?,expiresAt?,reason?}，拒绝未知字段。version 须恰好 9 个非空字符串字段并精确匹配当前已发布示例版本；classId 省略或 null 为显式个人授予（仅限当前主体本人），给出则须为非空白 <=128 字符串并为当前教师任课班级；subject <=128；expiresAt 可选 UTC ISO-8601 时间，非法 422 INVALID_OPERAND；reason 可选非空白 <=500。判定顺序：认证 401；幂等（回执对象 learning-admin/grants）；当前 TEACHER 403；载荷结构 422 INVALID_OPERAND；任课班级与示例归属依据（班级授予目标班级须为本人任课班级，示例标准集须属于本人任课班级，未知/异班统一 403 SCOPE_DENIED）；语义校验（version 不匹配当前已发布示例、classId 与示例标准集班级不一致、班级授予受权人非启用/非 STUDENT/classId 不一致/非有效在班成员、个人授予 subject 非当前主体均 422 VALIDATION_FAILED；expiresAt 非法 422 INVALID_OPERAND）；追加独立授予（lgr_N、active=true、revision=1，可并存多条并立即影响 LearningService.View 有效授予），写 GRANT_LEARNING_OBJECT 审计（category PERSONNEL_CHANGE，objectId=grantId，before=null，after=授予视图）与幂等回执；200 授予视图 {grantId,subject,classId,version:{exampleId,standardSetId,sRev,docId,dRev,gRev,cRev,pRev,rRev},grantedBy,grantedAt,active,revokedBy,revokedAt,expiresAt,reason,revocationReason,revision,etag}；拒绝零副作用。"
+    },
+    {
+      "domain": "teaching",
+      "method": "POST",
+      "path": "/learning-admin/grants/{grantId}/revoke",
+      "note": "撤回学习示例对象授予（v1.31，issue #122）：请求体可选 {reason?}，拒绝未知字段。判定顺序：认证 401；授予不存在或 grantedBy != 当前主体统一 404 NOT_VISIBLE；幂等（缺键 400 IDEMPOTENCY_KEY_REQUIRED，同键同摘要重放原回执，同键异摘要 409 KEY_REUSED，回执对象为路径 grantId）；当前 TEACHER 403 SCOPE_DENIED；已撤回 409 STAGE_CLOSED；载荷 422 INVALID_OPERAND；仅将指定 grantId 置为 active=false 并记录 revokedBy/revokedAt/revocationReason、revision+1，其他独立授予与历史保留，立即从有效授权移除并写 REVOKE_LEARNING_OBJECT 审计（category PERSONNEL_CHANGE，objectId=grantId，before/after 为授予视图）；成功写回执并返回 200 授予视图；拒绝零副作用。"
+    },
+    {
+      "domain": "teaching",
       "method": "*",
       "path": "/…",
       "note": "其余教学域路径由教学域契约细化；共用本文件的请求头、错误与时间区间约定"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。 v1.31 追加教学域 POST /learning-admin/examples、POST /learning-admin/grants、POST /learning-admin/grants/{grantId}/revoke（F9 正式学习示例受控发布/替换、独立对象授予与原授予人撤回；平台生成正式 rRev=R-01 与正式关系 ID 且绝不沿用候选 ID；标准集 published=true 不构成授权；授撤即时生效并写 OTHER/PERSONNEL_CHANGE 审计与幂等回执）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",

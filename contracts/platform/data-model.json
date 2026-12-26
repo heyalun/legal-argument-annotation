@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.30",
+  "contractVersion": "v1.31",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "sources": [
     "设计 V5.0 §6.1.1–6.1.2 表 6-2",
     "设计 V5.0 §6.2 表 6-3",
@@ -305,6 +305,28 @@
         "FR-F14-08",
         "FR-F16-01"
       ]
+    },
+    {
+      "name": "LearningExample / PublishedExample",
+      "key": "exampleId（当前快照；历史见发布审计 before/after）",
+      "fieldsSummary": "v1.31（FR-F9-05、issue #122）：由平台受控发布流程从当前教师任课班级教学标准集已审定快照生成的正式学习示例（LearningService.Example）。version 固定 9 字段 {exampleId,standardSetId,sRev,docId,dRev,gRev,cRev,pRev,rRev}；rRev 固定 R-01，finalId 为确定性 final_<sha256(exampleId)前16位>；正式关系 ID 按标准关系 seq 升序生成 R-01、R-02...，J/I 操作数按命题 displayNo 升序在前、关系引用按正式 ID 升序在后并自 1 重编号，S/A/M 保持顺序重编号，表达式完全按要素 displayNo 与正式内层关系重建，绝不沿用候选 relationId/expression；coordinateBasis=REASONING_LOCAL，reasoningRange 为整段局部理由的 UTF-16 半开区间 [start16,end16)，reasoningText 与标准项 contentHash 一致，items 来自标准要素（elementId/typeCode/局部区间/真实 quoteHash），svg 为经 RelationValidator.validateCreate、RenderInputProjection.projectFormal、ArgumentGraphLayout 2.0（1280x720）与 ArgumentGraphSvg 生成的正式图示（含 metadata）。同一 exampleId 仅保留当前快照；属于其他标准集时 412 REV_CONFLICT，不得跨班覆盖；发布本身不构成学习示例授权。",
+      "sources": [
+        "FR-F9-05",
+        "issue #122",
+        "contracts/relation-render/learning.json",
+        "设计 §6.4 授权与恢复"
+      ]
+    },
+    {
+      "name": "LearningObjectGrant",
+      "key": "grantId（lgr_N）",
+      "fieldsSummary": "v1.31（FR-F9-05、issue #122）：学习示例独立对象授予历史。classId 为 null 表示显式个人授予，非 null 表示班级授予；字段 grantId/subject/classId/version（9 字段）/grantedBy/grantedAt/active/revokedBy/revokedAt/expiresAt/reason/revocationReason/revision；同一主体/版本可并存多条独立授予，授予追加新记录，撤回仅改指定 grantId（active=false、revision+1）且历史保留；仅 active、未过期、subject 匹配且（classId 为空或主体当前有效在班）的授予生效，撤权下一次请求即不可见。",
+      "sources": [
+        "FR-F9-05",
+        "issue #122",
+        "contracts/relation-render/learning.json",
+        "设计 §6.4 授权与恢复"
+      ]
     }
   ],
   "invariants": [
@@ -459,6 +481,18 @@
         "设计 V5.0 §8.4.1",
         "R-ROLE-09",
         "V-05",
+        "FR-F16-01"
+      ]
+    },
+    {
+      "id": "INV-29",
+      "ownerDomain": "platform",
+      "text": "（v1.31，FR-F9-05、issue #122）教学学习示例受控发布与独立对象授予：发布仅限当前持 TEACHER 角色且为标准集所属班级任课教师（未知/异班统一 403 SCOPE_DENIED，兼任不扩权），从教学标准集已审定快照消费要素与关系，平台生成正式 rRev=R-01 与正式关系 ID（R-01...，表达式不沿用候选 ID），经 RelationValidator 与正式图示投影成功后发布 LearningService.Example，拒绝零副作用；同一 exampleId 属于其他标准集时 412 REV_CONFLICT 不得跨班覆盖；标准集 published=true 不构成学习示例授权。授予须当前持 TEACHER 且示例来自本人任课班级标准集，version 须完整 9 字段并精确匹配当前已发布示例版本；班级授予受权人须为启用账号、持 STUDENT、classId 一致且有效在班成员，个人授予（classId 为空）仅限受权人本人；每次授予追加独立 grantId（lgr_N、active=true、revision=1），可并存多条；撤回仅限原授予人（不存在/非原授予人统一 404 NOT_VISIBLE）且当前仍持 TEACHER，已撤回 409 STAGE_CLOSED，只将指定 grantId 置为非活动并保留历史。发布/授予/撤回分别写 PUBLISH_LEARNING_EXAMPLE（OTHER）、GRANT_LEARNING_OBJECT / REVOKE_LEARNING_OBJECT（PERSONNEL_CHANGE）审计（含 before/after）与幂等回执（同键同摘要重放原回执、同键异摘要 409 KEY_REUSED）；撤权立即生效，下一次学习读取即不可见；拒绝零副作用。",
+      "sources": [
+        "FR-F9-05",
+        "issue #122",
+        "contracts/relation-render/learning.json",
+        "设计 §6.4 授权与恢复",
         "FR-F16-01"
       ]
     }
