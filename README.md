@@ -83,15 +83,15 @@
 
 ## 工程骨架与本地启动（`feat/skeleton`，2026-12-19）
 
-技术栈：Java 21（Spring Boot 3.5.16，唯一可执行制品）+ TypeScript（React + Vite，SVG 占位）+ PostgreSQL 16（`compose.yaml` 两套独立实例）。Maven 由 `mvnw` / `mvnw.cmd` 自举（Maven 3.9.16），本机无需预装 Maven。
+技术栈：Java 21（Spring Boot 3.5.16，唯一可执行制品）+ TypeScript（React + Vite，SVG 论证图渲染）+ PostgreSQL 16（`compose.yaml` 两套独立实例）。Maven 由 `mvnw` / `mvnw.cmd` 自举（Maven 3.9.16），本机无需预装 Maven。
 
 | 路径 | 内容 | owner |
 |---|---|---|
 | `pom.xml`、`mvnw`、`mvnw.cmd`、`.mvn/` | 聚合 POM 与 Maven Wrapper | 甲 |
 | `argument-core/` | 共享规则纯计算（`TextInterval` 等值对象），无 Spring / HTTP / SQL 依赖 | 甲（共享内核，改动由甲合并） |
-| `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/` 占位 | 甲 |
+| `features/platform/` | 唯一可执行模块 `PlatformApplication`：`GET /api/v1/health`、`X-Correlation-Id` 过滤器、统一错误外壳（构建时读入 `contracts/platform/errors.json`，不手抄枚举）、`db/migration/`（两库迁移与运行态持久化） | 甲 |
 | `features/input/` `features/proposition/` `features/relation-render/` | 各自域的空模块（`package-info.java` + README） | 乙 / 丙 / 丁 |
-| `frontend/` | React + Vite + TS 平台端页面骨架：哈希路由（任务 / 工作项 / 通知 / 审计 / 域页面占位）+ `X-Actor-Id` 与幂等头封装；域页面放 `frontend/src/features/<域>/` | 各域 |
+| `frontend/` | React + Vite + TS 平台端页面：哈希路由（任务 / 工作项 / 通知 / 审计 / 账号 / 备份 / 各域页面与教学支持）+ `X-Actor-Id` 与幂等头封装；域页面放 `frontend/src/features/<域>/` | 各域 |
 | `compose.yaml`、`.env.example` | PostgreSQL 两实例：`db-formal` 5432 / `db-teaching` 5433，各自独立卷与口令 | 甲 |
 
 启动（开发模式：前后端分离热更新）：
@@ -106,7 +106,7 @@ java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
 # 前端开发（5173，/api 代理到 8080）
 cd frontend && npm install && npm run dev
 
-# 数据库（可选；骨架阶段后端尚未接入数据源，需 Docker Desktop）
+# 数据库（可选；配置本侧数据库后启用迁移与运行态持久化，需 Docker Desktop）
 cp .env.example .env     # 修改两个口令
 docker compose up -d
 ```
@@ -126,6 +126,6 @@ java -jar features/platform/target/platform-0.1.0-SNAPSHOT.jar
 
 持续集成（仅测试与构建，不含部署）：`.github/workflows/ci.yml` 在 PR 与 `main` push 时执行 `bash mvnw -B test`（全模块测试，含各域契约测试）、前端 `npm ci && npm run build`，以及 `-Pwith-frontend` 单 jar 的首页与 `/api/v1/health` 冒烟（public 仓库 GitHub-hosted runner 免费）。
 
-骨架已实现：`/api/v1/health`（分别反映认证 / 正式库 / 教学库 / 作业队列，当前为 `NOT_IMPLEMENTED` / `NOT_CONFIGURED` 占位）；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
+健康检查：`/api/v1/health` 返回 `authentication=NOT_IMPLEMENTED`（当前使用 `X-Actor-Id` 骨架占位）、`formalDatabase`/`teachingDatabase`（按本侧数据库配置与迁移结果返回 `CONNECTED` 或 `NOT_CONFIGURED`，跨侧始终 `NOT_CONFIGURED`）、`jobQueue=IN_PROCESS`、`isolation=OK:<side>`、`deploymentSide`；`X-Correlation-Id` 必回且与错误体 `correlationId` 一致；错误外壳 `{"error":{"code","message","correlationId","details"}}`（404 `NOT_VISIBLE` / 405 `METHOD_NOT_ALLOWED` / 500 `INTERNAL_ERROR`）；`HealthSmokeTest` 4 条冒烟（`./mvnw test`）。
 
 当前状态（2026-12-26）：平台域与各域主流程页面、教学支持链路已接入真实路由与实现（认证仍为 `X-Actor-Id` 骨架占位，不提供正式登录会话；正式库/教学库 PostgreSQL 隔离与运行态持久化、账号管理、整场备份恢复、导出与教学 F9–F13 已落地）。具体验收状态、测试计数与后续事项以 `STATUS.md` 为准。
