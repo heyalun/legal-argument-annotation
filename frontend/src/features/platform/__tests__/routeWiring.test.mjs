@@ -28,7 +28,7 @@ function restoreWindow(prevWindow) {
   }
 }
 
-test('平台路由将输入域页面接入路由，工作项入口标注真实页面与占位页', async () => {
+test('平台路由将各域真实页面接入工作项路由，未知 section 回退概览入口', async () => {
   const prevWindow = installWindow('#/platform')
   const server = await createServer({
     server: { middlewareMode: true },
@@ -87,6 +87,13 @@ test('平台路由将输入域页面接入路由，工作项入口标注真实�
     assert.ok(graphHtml.includes('data-graph-page="work"'))
     assert.ok(graphHtml.includes('data-work-id="w_demo_01"'))
     assert.equal(graphHtml.includes('页面占位'), false)
+
+    globalThis.window.location.hash = '#/platform/works/w_demo_01/unknown'
+    const unknownHtml = renderToStaticMarkup(createElement(App))
+    assert.ok(unknownHtml.includes('未知工作项页面'))
+    assert.ok(unknownHtml.includes('section=unknown'))
+    assert.ok(unknownHtml.includes('#/platform/works/w_demo_01'))
+    assert.equal(unknownHtml.includes('页面占位'), false)
 
     const { WORK_SECTIONS } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkDetailPage.tsx',
