@@ -31,8 +31,8 @@ const FLOW_STEPS: {
     title: '输入准备与切分',
     owner: '输入域（乙）',
     to: '/platform/input',
-    description: '指南/文书导入与切分对齐页面已接入路由；输入域 HTTP 导入与切分路由待乙接入。',
-    status: 'partial',
+    description: '指南/文书导入确认与切分对齐页面已接入真实路由，走输入域 HTTP 导入与切分接口。',
+    status: 'ready',
   },
   {
     step: '03',
