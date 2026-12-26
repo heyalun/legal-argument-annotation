@@ -11,7 +11,8 @@ import { ApiError, apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link, useRouter } from '../../../router'
 import { ErrorNotice, LoadingLine, PageHeader } from '../../platform/ui'
-import { ComparisonUnavailable } from './ComparisonView'
+import { projectReport, type AuthorizedComparison } from './projectReport'
+import { ComparisonView, ComparisonUnavailable } from './ComparisonView'
 import {
   CATEGORY_COLORS,
   GRAPH_VIEW_OPTIONS,
@@ -244,7 +245,8 @@ function PropositionDistributionPanel({ data }: { data: GraphResponse }) {
   )
 }
 
-export function WorkGraphPage({ workId }: { workId: string }) {
+type GraphProps = { workId: string; authorizedComparison?: AuthorizedComparison }
+export function WorkGraphPage({ workId, authorizedComparison }: GraphProps) {
   const actorId = useActorId()
   // Actor / workId 变化时整页重挂载：旧主体、旧工作项的图、选择与视图态立即清空，迟到回包随卸载丢弃。
   return (
@@ -252,6 +254,7 @@ export function WorkGraphPage({ workId }: { workId: string }) {
       key={JSON.stringify([actorId, workId])}
       workId={workId}
       actorId={actorId}
+      authorizedComparison={authorizedComparison}
     />
   )
 }
@@ -318,7 +321,7 @@ function graphNodeAriaLabel(
   return `${nodeKindLabel(node.kind)} ${node.label}${type}`
 }
 
-function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: string }) {
+function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphProps & { actorId: string }) {
   const { location } = useRouter()
   const [activeView, setActiveView] = useState<GraphView>(() =>
     parseGraphView(location.query.get('view')),
@@ -809,6 +812,14 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
     }
   }
 
+  const comparison = useMemo(() => {
+    if (activeView !== 'COMPARISON' || !authorizedComparison || !actorId) return null
+    try {
+      return projectReport(authorizedComparison, actorId, workId).comparison
+    } catch {
+      return null
+    }
+  }, [activeView, authorizedComparison, actorId, workId])
   const stateAttr = !actorId ? 'no-actor' : load.status
   const selectedDetail =
     selectedId && activeGraph
@@ -880,7 +891,9 @@ function ScopedWorkGraphPage({ workId, actorId }: { workId: string; actorId: str
 
       {!actorId && <p className="notice notice-warn">请先选择登录主体。</p>}
 
-      {activeView === 'COMPARISON' && <ComparisonUnavailable workId={workId} />}
+      {activeView === 'COMPARISON' && (comparison
+        ? <ComparisonView key={authorizedComparison?.binding.reportId} comparison={comparison} />
+        : <ComparisonUnavailable workId={workId} />)}
 
       {activeView !== 'COMPARISON' && load.status === 'error' && (
         <>
