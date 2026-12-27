@@ -9,6 +9,7 @@ import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import { rememberTask } from '../recentTasks'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 import { TaskConfigEditor } from './TaskConfigEditor'
+import { confirmAction } from '../confirm'
 
 type WorkSummary = {
   workId: string
@@ -47,6 +48,7 @@ type TaskDetail = {
   taskStatus: string
   publishedAt?: string
   configLocked?: boolean
+  missingForPublish?: string[]
   archived?: boolean
   archivedAt?: string
   archivedBy?: string
@@ -111,6 +113,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
     if (!task?.etag) {
       return
     }
+    if (action === 'archive' && !(await confirmAction('归档后任务及其工作项将变为只读，需要时可恢复归档。确定归档吗？', {
+      title: '归档任务',
+      confirmLabel: '确认归档',
+      cancelLabel: '取消',
+      danger: true,
+    }))) return
     const requestActor = actorId
     setSuccess('')
     setBusyAction(action)
@@ -152,7 +160,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || (task.missingForPublish?.length ?? 0) > 0}
+                  title={(task.missingForPublish?.length ?? 0) > 0 ? '请先补齐发布缺项' : undefined}
                   onClick={() => runAction('publish')}
                 >
                   {busyAction === 'publish' ? '发布中…' : ACTION_LABEL.publish}
@@ -195,6 +204,21 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
       {success && !error && <p className="notice notice-ok" role="status">{success}</p>}
       {loading && <LoadingLine />}
 
+      {task && owner && task.taskStatus === 'DRAFT' && !task.archived && (task.missingForPublish?.length ?? 0) > 0 && (
+        <div className="notice notice-warn publish-missing" role="status">
+          <strong>发布前还需补齐 {task.missingForPublish!.length} 项</strong>
+          <ul className="missing-list">
+            {task.missingForPublish!.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
+          </ul>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => document.getElementById('task-config-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            去补全配置
+          </button>
+        </div>
+      )}
       {task && (
         <>
           <section className="panel">
@@ -306,6 +330,11 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                           <code>{work.workId}</code>
                         </td>
                         <td>
+                          {(() => {
+                            const doc = task.documents?.find((item) => item.docId === work.docId)
+                            const label = doc?.title || doc?.caseNo
+                            return label ? `${label} · ` : ''
+                          })()}
                           {work.docId || '—'} <span className="muted">/ {work.dRev || '—'}</span>
                         </td>
                         <td>

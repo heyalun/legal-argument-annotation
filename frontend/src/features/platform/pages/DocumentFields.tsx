@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { documentOptionLabel, type DocumentOption } from '../referenceOptions'
 
 type Entry = {docId: string; dRev: string; title?: string; caseNo?: string}
 const fields = [
@@ -22,11 +23,19 @@ export function parseDocuments(text: string): Entry[] {
   })
 }
 
-export function DocumentFields({value,onChange}:{value:string;onChange:(text:string)=>void}) {
+export function DocumentFields({value,onChange,options=[]}:{value:string;onChange:(text:string)=>void;options?:DocumentOption[]}) {
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState('')
   const rows: Entry[] = advanced ? [] : JSON.parse(value.trim() || '[]')
   const replace = (next: Entry[]) => onChange(JSON.stringify(next,null,2))
+  function addOption(option: DocumentOption) {
+    if (!option?.docId || !option?.dRev) return
+    if (rows.some((row) => row.docId === option.docId && row.dRev === option.dRev)) return
+    const entry: Entry = { docId: option.docId, dRev: option.dRev }
+    if (option.title) entry.title = option.title
+    if (option.caseNo) entry.caseNo = option.caseNo
+    replace([...rows, entry])
+  }
   function switchMode() {
     if (advanced) {
       try { replace(parseDocuments(value)) }
@@ -37,6 +46,20 @@ export function DocumentFields({value,onChange}:{value:string;onChange:(text:str
   }
   return <fieldset className="fieldset field-wide document-fields">
     <legend>选入文书</legend>
+    {!advanced && options.length > 0 && <label className="field">
+      <span>从已导入文书选择</span>
+      <select value="" onChange={e => {
+        const picked = options.find((item) => `${item.docId}\u0000${item.dRev}` === e.target.value)
+        if (picked) addOption(picked)
+      }}>
+        <option value="">选择文书与版本…</option>
+        {options.map((option) => (
+          <option key={`${option.docId}\u0000${option.dRev}`} value={`${option.docId}\u0000${option.dRev}`}>
+            {documentOptionLabel(option)}
+          </option>
+        ))}
+      </select>
+    </label>}
     {advanced ? <label className="field">批量录入（JSON 数组）
       <textarea rows={5} value={value} onChange={e=>{onChange(e.target.value);setError('')}}
         placeholder='[{"docId":"doc_1","dRev":"d1"}]'/>

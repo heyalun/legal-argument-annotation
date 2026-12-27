@@ -24,7 +24,7 @@ export function stateLabel(state: string) {
   return stages.find(step => step[0] === state)?.[1] ?? state
 }
 
-type Round = { annotatorIds?: string[]; adjudicatorId?: string }
+type Round = { annotatorIds?: string[]; adjudicatorId?: string | null }
 type Assignment = { proposition?: Round; relation?: Round }
 type Scope = {
   name?: string

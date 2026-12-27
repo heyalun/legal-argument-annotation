@@ -4,6 +4,8 @@ import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { submitUpdateTask } from '../taskUpdate'
 import { ErrorNotice } from '../ui'
+import { useReferenceOptions } from '../referenceOptions'
+import { formatLocalDateTimeLabel, fromLocalDateTimeValue, toLocalDateTimeValue } from '../time'
 
 const ALL_LABEL_CODES = [
   'IS',
@@ -89,11 +91,12 @@ export function TaskConfigEditor({
   onSaved: () => void
 }) {
   const actorId = useActorId()
+  const reference = useReferenceOptions()
   const [name, setName] = useState(task.name ?? '')
   const [description, setDescription] = useState(task.description ?? '')
   const [course, setCourse] = useState(task.course ?? '')
   const [guideRevisionId, setGuideRevisionId] = useState(task.guideRevisionId ?? '')
-  const [deadlineAt, setDeadlineAt] = useState(task.deadlineAt ?? '')
+  const [deadlineAt, setDeadlineAt] = useState(() => toLocalDateTimeValue(task.deadlineAt))
   const [documentsText, setDocumentsText] = useState(() =>
     initialDocumentsText(task.documents),
   )
@@ -201,7 +204,8 @@ export function TaskConfigEditor({
     if (description.trim()) payload.description = description.trim()
     if (course.trim()) payload.course = course.trim()
     if (guideRevisionId.trim()) payload.guideRevisionId = guideRevisionId.trim()
-    if (deadlineAt.trim()) payload.deadlineAt = deadlineAt.trim()
+    const deadlineIso = fromLocalDateTimeValue(deadlineAt)
+    if (deadlineIso) payload.deadlineAt = deadlineIso
 
     const requestActor = actorId
     setBusy(true)
@@ -232,7 +236,7 @@ export function TaskConfigEditor({
   }
 
   return (
-    <section className="panel">
+    <section className="panel" id="task-config-editor">
       <div className="section-head">
         <h2>编辑草稿配置</h2>
         <span className="muted">保存将替换当前草稿配置。</span>
@@ -273,19 +277,27 @@ export function TaskConfigEditor({
           <input
             value={guideRevisionId}
             onChange={(event) => setGuideRevisionId(event.target.value)}
-            placeholder="例如 gRev_1"
+            placeholder="例如 gRev_1，或从已导入指南选择"
             maxLength={64}
+            list="task-editor-guides"
           />
+          <datalist id="task-editor-guides">
+            {reference.guides.map((guide) => (
+              <option key={guide.gRev} value={guide.gRev}>
+                {[guide.title, guide.versionNumber, guide.status].filter(Boolean).join(' · ') || guide.gRev}
+              </option>
+            ))}
+          </datalist>
         </label>
         <label className="field">
-          <span>截止时间（可选，UTC ISO-8601）</span>
+          <span>截止时间（可选，{formatLocalDateTimeLabel()}）</span>
           <input
+            type="datetime-local"
             value={deadlineAt}
             onChange={(event) => setDeadlineAt(event.target.value)}
-            placeholder="2026-12-31T23:59:59Z"
           />
         </label>
-        <DocumentFields value={documentsText} onChange={setDocumentsText} />
+        <DocumentFields value={documentsText} onChange={setDocumentsText} options={reference.documents} />
         <label className="field">
           <span>差异阈值（0.05~0.30）</span>
           <input

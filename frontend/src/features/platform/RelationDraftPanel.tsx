@@ -5,6 +5,7 @@ import { getActorId } from '../../api/client'
 import { GraphPreview } from '../relation-render/editor/GraphPreview'
 import type { Layout } from '../relation-render/editor/workflow'
 import { ErrorNotice, LoadingLine } from './ui'
+import { confirmAction } from './confirm'
 import type { Candidate } from './relationAdjudication'
 import {
   addDraftRelation,
@@ -400,9 +401,17 @@ function Session({
                 value={kind}
                 disabled={!editable}
                 onChange={(event) => {
-                  if (manualIds.some(Boolean) && !window.confirm('切换类型会清空已选端点，确定继续吗？')) return
-                  setKind(event.target.value as RelationKind)
-                  setManualIds([])
+                  const next = event.target.value as RelationKind
+                  void (async () => {
+                    if (manualIds.some(Boolean) && !(await confirmAction('切换类型会清空已选端点，确定继续吗？', {
+                      title: '切换关系类型',
+                      confirmLabel: '清空端点并切换',
+                      cancelLabel: '保留当前选择',
+                      danger: true,
+                    }))) return
+                    setKind(next)
+                    setManualIds([])
+                  })()
                 }}
               >
                 {relationKinds.map((value) => <option key={value} value={value}>

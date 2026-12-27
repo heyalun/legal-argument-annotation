@@ -9,6 +9,7 @@ import {
   type AnchorHTMLAttributes,
   type ReactNode,
 } from 'react'
+import { confirmAction } from './features/platform/confirm'
 
 export type RouteLocation = {
   path: string
@@ -16,7 +17,7 @@ export type RouteLocation = {
   raw: string
 }
 
-type LeaveGuard = () => boolean
+type LeaveGuard = () => boolean | Promise<boolean>
 
 type RouterValue = {
   canLeave: LeaveGuard
@@ -61,37 +62,43 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState<RouteLocation>(() => parseLocation())
   const accepted = useRef(location)
   const guards = useRef(new Set<LeaveGuard>())
-  const canLeave = useCallback(() => Array.from(guards.current).every(check => check()), [])
+  const canLeave = useCallback(async () => {
+    for (const check of Array.from(guards.current)) {
+      if (!(await check())) return false
+    }
+    return true
+  }, [])
   const registerGuard = useCallback((check: LeaveGuard) => {
     guards.current.add(check)
     return () => { guards.current.delete(check) }
   }, [])
 
   useEffect(() => {
-    const sync = () => {
+    const sync = async () => {
       const next = parseLocation()
       if (next.raw === accepted.current.raw) return
-      if (next.path !== accepted.current.path && !canLeave()) {
+      if (next.path !== accepted.current.path && !(await canLeave())) {
         window.history.replaceState(window.history.state, '', '#' + accepted.current.raw)
         return
       }
       accepted.current = next
       setLocation(next)
     }
-    window.addEventListener('hashchange', sync)
-    window.addEventListener('popstate', sync)
+    const handleSync = () => { void sync() }
+    window.addEventListener('hashchange', handleSync)
+    window.addEventListener('popstate', handleSync)
     return () => {
-      window.removeEventListener('hashchange', sync)
-      window.removeEventListener('popstate', sync)
+      window.removeEventListener('hashchange', handleSync)
+      window.removeEventListener('popstate', handleSync)
     }
   }, [canLeave])
 
-  const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
+  const navigate = useCallback(async (to: string, options?: { replace?: boolean }) => {
     const previousPath = parseLocation().path
     const clean = to.startsWith('#') ? to.slice(1) : to
     const target = clean.startsWith('/') ? clean : `/${clean}`
     const changingPage = normalizePath(target.split('?')[0]) !== previousPath
-    if (changingPage && !canLeave()) return
+    if (changingPage && !(await canLeave())) return
     if (options?.replace) {
       window.history.replaceState(null, '', `#${target}`)
     } else {
@@ -112,7 +119,15 @@ export function useUnsavedChanges(dirty: boolean, message: string, isCurrent: ()
   const registerGuard = useContext(RouterContext)?.registerGuard
   useEffect(() => {
     if (!dirty) return
-    const unregister = registerGuard?.(() => !isCurrent() || window.confirm(message))
+    const unregister = registerGuard?.(() =>
+      !isCurrent() ||
+      confirmAction(message, {
+        title: '有未保存的更改',
+        confirmLabel: '放弃更改并离开',
+        cancelLabel: '继续编辑',
+        danger: true,
+      }),
+    )
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!isCurrent()) return
       event.preventDefault()

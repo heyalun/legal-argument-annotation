@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getActorId } from '../../../api/client'
 import { useUnsavedChanges } from '../../../router'
 import { useActorId } from '../../../api/useActor'
+import { confirmAction } from '../../platform/confirm'
 import { platform } from './platform'
 import { templates, templateInputs, dependencies, choices, depths, keyOf, type Endpoint, locked, matches, names, prepare } from './model'
 import type { Draft, Input, Kind, Scope, Source } from './model'
@@ -122,7 +123,12 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   async function graph(step: 'refresh' | 'review' | 'submit') {
     if (!draft || busy || block || (step !== 'refresh' && !layout) || (step === 'submit' && unsaved)) return
     if (step === 'refresh' && hasReview &&
-        !window.confirm('刷新预览会清除当前图示的人工核查记录，提交前需要重新核查。确定刷新吗？')) return
+        !(await confirmAction('刷新预览会清除当前图示的人工核查记录，提交前需要重新核查。确定刷新吗？', {
+          title: '刷新预览',
+          confirmLabel: '清除核查并刷新',
+          cancelLabel: '暂不刷新',
+          danger: true,
+        }))) return
     const request = generation.current
     setBusy(true)
     try {
@@ -195,7 +201,11 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     if (!draft || busy || block || (!id && !prepared)) return
     if (!id && kind === 'I') {
       const members = pending.map(o => o.label.split('　')[0]).join('、')
-      if (!window.confirm(`${memberNote}确认 ${members} 表达相同含义，且不存在一方是另一方具体化的情况吗？`)) return
+      if (!(await confirmAction(`${memberNote}确认 ${members} 表达相同含义，且不存在一方是另一方具体化的情况吗？`, {
+        title: '确认同一关系',
+        confirmLabel: '确认并保存',
+        cancelLabel: '再核对一下',
+      }))) return
     }
     setSaveError('')
     const request = generation.current

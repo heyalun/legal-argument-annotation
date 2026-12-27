@@ -1,7 +1,10 @@
+import { useEffect, useMemo, useState } from 'react'
 import { showEntry, useAccount } from '../access'
 import { useActorId } from '../../../api/useActor'
+import { apiRequest } from '../../../api/client'
 import { Link } from '../../../router'
-import { PageHeader } from '../ui'
+import { ErrorNotice, LoadingLine, PageHeader } from '../ui'
+import { collectPendingWork, type PendingTaskSource } from '../workNext'
 
 const FLOW_STEPS: {
   step: string
@@ -80,11 +83,63 @@ const PLATFORM_ENTRIES = [
   },
 ]
 
+type TaskSummary = PendingTaskSource & { description?: string; documentCount?: number; workCount?: number }
+
 export function DashboardPage() {
   const actorId = useActorId()
   const me = useAccount()
   const tasks = showEntry(me, '/platform/tasks')
   const entries = PLATFORM_ENTRIES.filter(entry => showEntry(me, entry.to))
+  const [sources, setSources] = useState<PendingTaskSource[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+
+  useEffect(() => {
+    if (!actorId || !tasks) {
+      setSources([])
+      setLoading(false)
+      setError(null)
+      return
+    }
+    let active = true
+    setLoading(true)
+    setError(null)
+    apiRequest<{ tasks?: TaskSummary[] }>('annotation/tasks')
+      .then(async (list) => {
+        const summaries = list.tasks ?? []
+        const settled = await Promise.allSettled(
+          summaries.map((task) =>
+            apiRequest<PendingTaskSource>(`annotation/tasks/${encodeURIComponent(task.taskId)}`)
+              .then((detail) => ({ ...task, ...detail, documents: detail.documents ?? task.documents }))
+              .catch(() => task),
+          ),
+        )
+        return settled.map((item, index) =>
+          item.status === 'fulfilled' ? item.value : summaries[index],
+        )
+      })
+      .then((merged) => {
+        if (active) {
+          setSources(merged)
+          setLoading(false)
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setSources([])
+          setLoading(false)
+          setError(err)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [actorId, tasks])
+
+  const pending = useMemo(
+    () => collectPendingWork(me, actorId, sources),
+    [me, actorId, sources],
+  )
 
   return (
     <div className="page">
@@ -95,6 +150,40 @@ export function DashboardPage() {
           <strong>登录状态已失效</strong>
           <p>请重新登录后继续操作。</p>
         </div>
+      )}
+
+      {tasks && (
+        <section className="section">
+          <div className="section-head">
+            <h2>待我处理</h2>
+            <span className="muted">
+              {loading ? '正在汇总…' : pending.length > 0 ? `${pending.length} 项需要你处理` : '暂无待办'}
+            </span>
+          </div>
+          {loading && sources.length === 0 && <LoadingLine />}
+          {!loading && !!error && <ErrorNotice error={error} />}
+          {!loading && !error && pending.length === 0 && (
+            <div className="panel empty-next-step">
+              <p className="muted">当前没有分配到你当前阶段的待办事项。</p>
+              <Link to="/platform/tasks" className="btn btn-secondary">查看全部任务</Link>
+            </div>
+          )}
+          {pending.length > 0 && (
+            <div className="next-step-grid">
+              {pending.map((item) => (
+                <Link key={item.key} to={item.to} className="next-step-card">
+                  <div className="next-step-head">
+                    <span className="badge badge-warn">{item.stateLabel}</span>
+                    <span className="next-step-task">{item.taskName}</span>
+                  </div>
+                  <h3>{item.title}</h3>
+                  <p>{item.subtitle}</p>
+                  <span className="text-link">{item.actionLabel} →</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {tasks && <section className="section">

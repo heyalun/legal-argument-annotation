@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { Link } from '../../../router'
 import { WorkContext } from '../workNavigation'
 import { stages, flagLabel, shortWorkId, workLabel } from '../stages'
+import { stageRail, stageResponsible } from '../workNext'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 import { WorkflowActions } from './WorkflowActions'
 
@@ -20,8 +21,11 @@ export function WorkDetailPage({ workId }: { workId: string }) {
   if (!navigation) return <LoadingLine />
   const {work, rights, step, visible, loading, error, refresh} = navigation
   const stage = stages[step]
-  const responsible = [rights.annotateP, rights.pa, rights.pa || rights.annotateP, rights.annotateP,
-    rights.pa, rights.annotateR, rights.ra, true][step]
+  const archived = !!work?.assignment?.archived
+  const responsible = step >= 0 && stageResponsible(step, rights)
+  const rail = step >= 0 ? stageRail(step, rights, archived) : []
+  const propRound = work?.assignment?.current?.proposition
+  const relRound = work?.assignment?.current?.relation
   const sections = WORK_SECTIONS.filter(section => visible(section.suffix))
   const currentSuffix = step === 7 ? 'graph' : stage?.[2]
   const orderedSections = step === 7
@@ -78,17 +82,32 @@ export function WorkDetailPage({ workId }: { workId: string }) {
         <>
           <section className="panel">
             {stage && <div className="stage-track">
-              <ol aria-label="工作项进度">
-                {stages.map(([code, title], i) => <li key={code} aria-current={i === step ? 'step' : undefined}
-                  className={i < step ? 'passed' : undefined}>{title}</li>)}
+              <ol aria-label="工作项进度" className="stage-rail">
+                {rail.map((item, i) => (
+                  <li
+                    key={item.code}
+                    aria-current={i === step ? 'step' : undefined}
+                    className={`stage-rail-item stage-${item.status}`}
+                  >
+                    <span className="stage-rail-title">{item.title}</span>
+                    <span className="stage-rail-status">{item.statusLabel}</span>
+                  </li>
+                ))}
               </ol>
-              <div className="btn-row">
-                <strong>第 {step+1} / {stages.length} 阶段</strong>
-                {work.assignment?.archived ? <span>任务已归档，仅供查阅。</span> :
-                  !work.assignment?.current ? <span>无法确认当前分工，请刷新重试。</span> :
-                  responsible ? <Link className="btn btn-primary" to={base+'/'+stage[2]}>{stage[3]} →</Link> :
-                  <span>等待本阶段负责人处理，可在下方查看进度。</span>}
-                {step === 7 && rights.canExport && <Link className="btn btn-secondary" to={base+'/export'}>导出成果</Link>}
+              <div className="next-step-banner">
+                <div>
+                  <strong>第 {step+1} / {stages.length} 阶段 · {stage[1]}</strong>
+                  {archived ? <p>任务已归档，仅供查阅。</p> :
+                    !work.assignment?.current ? <p>无法确认当前分工，请刷新重试。</p> :
+                    responsible ? <p>当前阶段由你负责：{stage[3]}。完成后按流程推进到下一阶段。</p> :
+                    <p>等待本阶段负责人处理，可在下方查看进度。</p>}
+                </div>
+                <div className="btn-row">
+                  {!archived && work.assignment?.current && responsible && (
+                    <Link className="btn btn-primary" to={base+'/'+stage[2]}>{stage[3]} →</Link>
+                  )}
+                  {step === 7 && rights.canExport && <Link className="btn btn-secondary" to={base+'/export'}>导出成果</Link>}
+                </div>
               </div>
             </div>}
             {(!stage || !!work.subFlags?.length) && <div className="badge-row">
@@ -126,6 +145,29 @@ export function WorkDetailPage({ workId }: { workId: string }) {
                 </dd>
               </div>
             </dl>
+            {(propRound || relRound) && (
+              <div className="assignment-summary">
+                <h3 className="sub-heading">当前分工</h3>
+                <dl className="meta-grid">
+                  <div>
+                    <dt>命题轮标注员</dt>
+                    <dd>{propRound?.annotatorIds?.join('、') || '待分配'}</dd>
+                  </div>
+                  <div>
+                    <dt>命题轮裁定者</dt>
+                    <dd>{propRound?.adjudicatorId || '待分配'}</dd>
+                  </div>
+                  <div>
+                    <dt>关系轮标注员</dt>
+                    <dd>{relRound?.annotatorIds?.join('、') || '待分配'}</dd>
+                  </div>
+                  <div>
+                    <dt>关系轮裁定者</dt>
+                    <dd>{relRound?.adjudicatorId || '待分配'}</dd>
+                  </div>
+                </dl>
+              </div>
+            )}
           </section>
 
           {rights.writable && <WorkflowActions
@@ -136,6 +178,7 @@ export function WorkDetailPage({ workId }: { workId: string }) {
             etag={work.etag}
             submissionDigest={work.submissionDigest}
             relationSubmissionDigest={work.relationSubmissionDigest}
+            assignment={work.assignment?.current}
             onChanged={refresh}
           />}
 

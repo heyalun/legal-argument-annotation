@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { apiRequest } from '../../../api/client'
 import { ErrorNotice, JsonDetails, PageHeader } from '../ui'
+import { confirmAction } from '../confirm'
 
 type BackupSummary = {
   format?: string
@@ -26,6 +27,17 @@ type RestoreResponse = {
 function summarize(value: unknown): BackupSummary | null {
   if (!value || typeof value !== 'object') return null
   return value as BackupSummary
+}
+
+function countRows(current?: Record<string, number>, incoming?: Record<string, number>) {
+  const keys = [...new Set([...Object.keys(current ?? {}), ...Object.keys(incoming ?? {})])].sort()
+  return keys.map((key) => {
+    const before = current?.[key]
+    const after = incoming?.[key]
+    const changed = before !== after
+    const delta = typeof before === 'number' && typeof after === 'number' ? after - before : null
+    return { key, before, after, changed, delta }
+  })
 }
 
 function downloadJson(filename: string, value: unknown) {
@@ -120,6 +132,15 @@ export function BackupPage() {
       setError(new Error('请先勾选确认：恢复将整体替换当前全场状态'))
       return
     }
+    if (!(await confirmAction(
+      `将使用备份 ${fileName || '文件'} 整体覆盖当前全场状态，此操作会立即替换所有运行数据。请确认已下载当前数据备份并核对摘要。`,
+      {
+        title: '确认恢复全场状态',
+        confirmLabel: '覆盖并恢复',
+        cancelLabel: '取消',
+        danger: true,
+      },
+    ))) return
     setBusy(true)
     try {
       const expected = currentSha ?? (await fetchCurrent()).stateSha256
@@ -209,22 +230,56 @@ export function BackupPage() {
           </label>
           {fileName && <p className="muted">已选择：{fileName}</p>}
           {restoreSummary && (
-            <dl className="detail-grid">
-              <dt>格式</dt>
-              <dd>
-                {restoreSummary.format ?? '—'} / {restoreSummary.formatVersion ?? '—'}
-              </dd>
-              <dt>部署侧</dt>
-              <dd>{restoreSummary.side ?? '—'}</dd>
-              <dt>契约版本</dt>
-              <dd>{restoreSummary.contractVersion ?? '—'}</dd>
-              <dt>备份时间</dt>
-              <dd>{restoreSummary.createdAt ?? '—'}</dd>
-              <dt>备份 stateSha256</dt>
-              <dd>
-                <code>{restoreSummary.stateSha256 ?? '—'}</code>
-              </dd>
-            </dl>
+            <>
+              <dl className="detail-grid">
+                <dt>格式</dt>
+                <dd>
+                  {restoreSummary.format ?? '—'} / {restoreSummary.formatVersion ?? '—'}
+                </dd>
+                <dt>部署侧</dt>
+                <dd>{restoreSummary.side ?? '—'}</dd>
+                <dt>契约版本</dt>
+                <dd>{restoreSummary.contractVersion ?? '—'}</dd>
+                <dt>备份时间</dt>
+                <dd>{restoreSummary.createdAt ?? '—'}</dd>
+                <dt>备份 stateSha256</dt>
+                <dd>
+                  <code>{restoreSummary.stateSha256 ?? '—'}</code>
+                </dd>
+              </dl>
+              {(currentSummary?.side && restoreSummary.side && currentSummary.side !== restoreSummary.side) && (
+                <p className="notice notice-warn" role="alert">
+                  备份部署侧（{restoreSummary.side}）与当前部署侧（{currentSummary.side}）不一致，恢复可能被服务端拒绝。
+                </p>
+              )}
+              {currentSha && restoreSummary.stateSha256 === currentSha && (
+                <p className="notice notice-warn" role="status">
+                  备份摘要与当前全场状态一致，恢复不会改变数据。
+                </p>
+              )}
+              {currentSummary?.counts && restoreSummary.counts && (
+                <div className="backup-diff">
+                  <h3 className="sub-heading">恢复前后对象计数对比</h3>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>对象</th><th>当前</th><th>备份</th><th>变化</th></tr>
+                      </thead>
+                      <tbody>
+                        {countRows(currentSummary.counts, restoreSummary.counts).map((row) => (
+                          <tr key={row.key} className={row.changed ? 'row-changed' : undefined}>
+                            <td><code>{row.key}</code></td>
+                            <td>{row.before ?? '—'}</td>
+                            <td>{row.after ?? '—'}</td>
+                            <td>{row.changed ? (row.delta === null ? '有变化' : row.delta > 0 ? `+${row.delta}` : String(row.delta)) : '不变'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
           )}
           {currentSha && (
             <p className="muted">
@@ -240,7 +295,7 @@ export function BackupPage() {
             我已知晓：恢复将整体替换当前全场状态并保留恢复前审计记录
           </label>
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy || !restoreBackup}>
+            <button type="submit" className="btn btn-danger" disabled={busy || !restoreBackup || !confirmed}>
               {busy ? '处理中…' : '确认恢复全场状态'}
             </button>
           </div>

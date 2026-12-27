@@ -3,6 +3,7 @@ import { LoadingLine } from './features/platform/ui'
 import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
 import { useSessionToken } from './api/useActor'
 import { PlatformLayout } from './features/platform/PlatformLayout'
+import { ConfirmHost } from './features/platform/confirm'
 import { DashboardPage } from './features/platform/pages/DashboardPage'
 import { LoginPage } from './features/platform/pages/LoginPage'
 import { NotFoundPage } from './features/platform/pages/NotFoundPage'
@@ -95,8 +96,11 @@ function AppShell() {
 
 export default function App() {
   return (
-    <RouterProvider>
-      <AppShell />
-    </RouterProvider>
+    <>
+      <RouterProvider>
+        <AppShell />
+      </RouterProvider>
+      <ConfirmHost />
+    </>
   )
 }
