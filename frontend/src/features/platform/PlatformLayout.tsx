@@ -1,5 +1,6 @@
 import { useWorkNavigation, WorkContext } from './workNavigation'
-import { AccountContext, hasRole, showEntry, type MeView } from './access'
+import { AccountContext, showEntry, type MeView } from './access'
+import { shortWorkId, workLabel } from './stages'
 import { usePaperMotion } from '../relation-render/paper/usePaperMotion'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { apiRequest, clearSession } from '../../api/client'
@@ -122,7 +123,6 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
   const [account, setMe] = useState<MeView | null>(null)
   const me = account?.userId === actorId ? account : null
   const teaching = showEntry(me, '/teaching')
-  const tasks = showEntry(me, '/platform/tasks')
   const [accessFailed, setAccessFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -200,14 +200,16 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           </span>
         </Link>
 
-        <nav className="mode-switch" aria-label="模式切换">
-          <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
-            标注模式
-          </Link>
-          {(teaching || teachingMode) && <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
-            教学支持
-          </Link>}
-        </nav>
+        {(teaching || teachingMode) && (
+          <nav className="mode-switch" aria-label="模式切换">
+            <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
+              标注模式
+            </Link>
+            <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
+              教学支持
+            </Link>
+          </nav>
+        )}
 
         <div className="session-box">
           <div className="session-ident">
@@ -234,17 +236,11 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
             ))}
           </div>
 
-          {tasks && <div className="nav-group">
-            <Link to="/platform/tasks" className="nav-link nav-link-accent">
-              {hasRole(me, 'TASK_CREATOR') ? '建任务 / 打开工作项' : '打开工作项'}
-            </Link>
-          </div>}
-
           {workId && (
             <div className="nav-group">
               <span className="nav-title">当前工作项</span>
               <p className="work-id-chip" title={workId}>
-                {workId}
+                {workLabel(workNav.work?.assignment) || shortWorkId(workId)}
               </p>
               {tabs.map((tab) => {
                 const to = `/platform/works/${encodeURIComponent(workId)}${tab.suffix}`

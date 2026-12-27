@@ -3,19 +3,11 @@ import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { PageHeader } from '../ui'
 
-type FlowStatus = 'partial' | 'pending'
-
-const FLOW_STATUS: Record<FlowStatus, { label: string; className: string }> = {
-  partial: { label: '部分可用', className: 'badge badge-warn' },
-  pending: { label: '暂未开放', className: 'badge badge-muted' },
-}
-
 const FLOW_STEPS: {
   step: string
   title: string
   to: string
   description: string
-  status?: FlowStatus
 }[] = [
   {
     step: '01',
@@ -46,7 +38,6 @@ const FLOW_STEPS: {
     title: '关系标注与定稿',
     to: '/platform/tasks',
     description: '标注员编辑并提交关系草稿；裁定者逐条认定差异并完成定稿。',
-    status: 'partial',
   },
   {
     step: '06',
@@ -116,11 +107,6 @@ export function DashboardPage() {
             <Link key={item.step} to={showEntry(me, item.to) ? item.to : '/platform/tasks'} className="flow-card">
               <div className="flow-card-top">
                 <span className="step-index">{item.step}</span>
-                {item.status && (
-                  <span className={FLOW_STATUS[item.status].className}>
-                    {FLOW_STATUS[item.status].label}
-                  </span>
-                )}
               </div>
               <h3>{item.title}</h3>
               <p>{item.description}</p>

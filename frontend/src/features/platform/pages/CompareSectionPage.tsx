@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
+import { shortWorkId, workLabel } from '../stages'
 import { WorkContext } from '../workNavigation'
 import {
   loadCompareReports,
@@ -489,12 +490,17 @@ function ReportBody({ report }: { report: CompareReport }) {
 
 export function CompareSectionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
-  const [round, setRound] = useState<CompareRound>('PROPOSITION')
+  const [roundChoice, setRoundChoice] = useState<CompareRound>('PROPOSITION')
   const workView = useContext(WorkContext)
   const work = workView?.work
   const rights = workView?.rights
-  const permitted = round === 'PROPOSITION' ? rights?.pa : rights?.ra
+  const canP = !!rights?.pa
+  const canR = !!rights?.ra
+  const canAdjudicate = canP || canR
+  const round: CompareRound = canP && canR ? roundChoice : canR ? 'RELATION' : 'PROPOSITION'
+  const permitted = round === 'PROPOSITION' ? canP : canR
   const atStage = work?.state === (round === 'PROPOSITION' ? 'PENDING_PROPOSITION_ADJUDICATION' : 'PENDING_RELATION_ADJUDICATION')
+  const readableName = workLabel(work?.assignment)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
@@ -516,10 +522,14 @@ export function CompareSectionPage({ workId }: { workId: string }) {
   }, [actorId, workId, round])
 
   useEffect(() => {
-    if (!rights || busy) return
-    if (rights.ra && (!rights.pa || work?.state === 'PENDING_RELATION_ADJUDICATION')) setRound('RELATION')
-    else if (rights.pa) setRound('PROPOSITION')
-  }, [rights?.pa, rights?.ra, work?.state])
+    if (!canAdjudicate) return
+    if (canP && canR) {
+      if (work?.state === 'PENDING_RELATION_ADJUDICATION') setRoundChoice('RELATION')
+      else if (work?.state === 'PENDING_PROPOSITION_ADJUDICATION') setRoundChoice('PROPOSITION')
+    } else {
+      setRoundChoice(canR ? 'RELATION' : 'PROPOSITION')
+    }
+  }, [canP, canR, canAdjudicate, work?.state])
 
   const runCompare = async (action: 'compare' | 'save-report') => {
     const requestActor = actorId
@@ -598,13 +608,16 @@ export function CompareSectionPage({ workId }: { workId: string }) {
   return (
     <div className="page">
       <PageHeader
-        title={`比对裁定 · ${workId}`}
+        title="比对裁定"
         subtitle={
           <>
             <Link to={base} className="text-link">
               ← 返回工作项概览
             </Link>
-            {work?.taskId ? ` · 任务 ${work.taskId}` : ''}
+            <span className="work-heading-meta">
+              {readableName && <span>{readableName}</span>}
+              <span title={workId}>工作项 {shortWorkId(workId)}</span>
+            </span>
           </>
         }
         actions={
@@ -631,33 +644,38 @@ export function CompareSectionPage({ workId }: { workId: string }) {
             {work.activePRev && <span className="badge badge-muted">命题版本 {work.activePRev}</span>}
           </div>
           <p className="hint">
-            {!permitted ? '仅当前轮次的裁定者可操作。' : !rights?.writable || !atStage
+            {!canAdjudicate
+              ? '当前账号不是本工作项的命题轮或关系轮裁定者，此页仅供查看状态；比对与历史报告仅对应轮次裁定者可用。'
+              : !permitted ? '仅当前轮次的裁定者可操作。' : !rights?.writable || !atStage
               ? '当前仅可查阅历史报告。' : '可以先查看差异，再保存正式报告。'}
           </p>
           <details className="json-details"><summary>技术详情</summary>
             当前提交摘要：<code>{work.submissionDigest ?? '—'}</code>
           </details>
-          <div className="form-actions">
-            <button
-              type="button"
-              className={round === 'PROPOSITION' ? 'btn btn-primary' : 'btn btn-secondary'}
-              onClick={() => setRound('PROPOSITION')}
-              disabled={disabled || !rights?.pa}
-            >
-              命题轮比对
-            </button>
-            <button
-              type="button"
-              className={round === 'RELATION' ? 'btn btn-primary' : 'btn btn-secondary'}
-              onClick={() => setRound('RELATION')}
-              disabled={disabled || !rights?.ra}
-            >
-              关系轮比对
-            </button>
-          </div>
+          {canP && canR && (
+            <div className="form-actions">
+              <button
+                type="button"
+                className={round === 'PROPOSITION' ? 'btn btn-primary' : 'btn btn-secondary'}
+                onClick={() => setRoundChoice('PROPOSITION')}
+                disabled={disabled}
+              >
+                命题轮比对
+              </button>
+              <button
+                type="button"
+                className={round === 'RELATION' ? 'btn btn-primary' : 'btn btn-secondary'}
+                onClick={() => setRoundChoice('RELATION')}
+                disabled={disabled}
+              >
+                关系轮比对
+              </button>
+            </div>
+          )}
         </section>
       )}
 
+      {canAdjudicate && <>
       <section className="panel">
         <div className="section-head">
           <h2>正式比对与报告</h2>
@@ -739,6 +757,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
           </div>
         )}
       </section>
+      </>}
     </div>
   )
 }

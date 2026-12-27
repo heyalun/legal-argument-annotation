@@ -97,8 +97,11 @@ test('F8 平台宿主只注入最新 current=true 且版本/摘要/布局一致�
     optimizeDeps: { noDiscovery: true },
   })
   try {
-    const { selectAuthorizedComparison, loadAuthorizedComparison } =
+    const { selectAuthorizedComparison, loadAuthorizedComparison, canReadAuthorizedComparison } =
       await server.ssrLoadModule('/src/features/platform/authorizedComparison.ts')
+    assert.equal(canReadAuthorizedComparison(null), false)
+    assert.equal(canReadAuthorizedComparison({ ra: false }), false)
+    assert.equal(canReadAuthorizedComparison({ ra: true }), true)
     const { setActorId } = await server.ssrLoadModule('/src/api/client.ts')
     const raw = JSON.parse(
       await readFile(

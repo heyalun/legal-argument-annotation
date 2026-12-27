@@ -9,6 +9,10 @@ export type AuthorizedComparisonOutcome =
   | { kind: 'unavailable' }
   | { kind: 'stale' }
 
+export function canReadAuthorizedComparison(rights?: { ra?: boolean } | null) {
+  return !!rights?.ra
+}
+
 // 宿主只消费当前关系裁定者读取到的最新 current=true 关系报告；任何字段/版本/摘要/
 // renderInput/layout 不合法的候选都在注入 WorkGraphPage 前清空，绝不保留旧数据。
 export function selectAuthorizedComparison(

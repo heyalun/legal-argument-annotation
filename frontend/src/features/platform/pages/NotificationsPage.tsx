@@ -4,6 +4,7 @@ import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { notificationKindLabel } from '../labels'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
 
 type NotificationView = {
@@ -24,9 +25,9 @@ type NotificationListResponse = {
 
 const KINDS = [
   { value: '', label: '全部类型' },
-  { value: 'TASK_ASSIGNED', label: 'TASK_ASSIGNED（任务分配）' },
-  { value: 'STAGE_ADVANCED', label: 'STAGE_ADVANCED（阶段推进）' },
-  { value: 'DEADLINE_APPROACHING', label: 'DEADLINE_APPROACHING（临近截止）' },
+  { value: 'TASK_ASSIGNED', label: '任务分配' },
+  { value: 'STAGE_ADVANCED', label: '阶段推进' },
+  { value: 'DEADLINE_APPROACHING', label: '临近截止' },
 ]
 
 export function NotificationsPage() {
@@ -123,7 +124,9 @@ export function NotificationsPage() {
             {items.map((item) => (
               <li key={item.notificationId} className="notification-card">
                 <div className="notification-head">
-                  <span className="badge badge-muted">{item.kind || '通知'}</span>
+                  <span className="badge badge-muted" title={item.kind}>
+                    {notificationKindLabel(item.kind)}
+                  </span>
                   <span className="muted"><LocalTime value={item.createdAt}/></span>
                 </div>
                 <p>{item.message || '—'}</p>

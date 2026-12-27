@@ -52,7 +52,7 @@ test('平台路由将各域真实页面接入工作项路由，未知 section �
     assert.ok(dashboardHtml.includes('平台总览'))
     assert.ok(dashboardHtml.includes('标注流程'))
     assert.equal(dashboardHtml.includes('>可用<'), false)
-    assert.ok(dashboardHtml.includes('>部分可用<'))
+    assert.equal(dashboardHtml.includes('部分可用'), false)
     assert.ok(dashboardHtml.includes('导入指南与裁判文书'))
     assert.equal(dashboardHtml.includes('已接入真实页面'), false)
     assert.equal(dashboardHtml.includes('（甲）'), false)

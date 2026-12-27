@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { Link } from '../../../router'
 import { WorkContext } from '../workNavigation'
-import { stages, flagLabel } from '../stages'
+import { stages, flagLabel, shortWorkId, workLabel } from '../stages'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 import { WorkflowActions } from './WorkflowActions'
 
@@ -23,24 +23,40 @@ export function WorkDetailPage({ workId }: { workId: string }) {
   const responsible = [rights.annotateP, rights.pa, rights.pa || rights.annotateP, rights.annotateP,
     rights.pa, rights.annotateR, rights.ra, true][step]
   const sections = WORK_SECTIONS.filter(section => visible(section.suffix))
+  const currentSuffix = step === 7 ? 'graph' : stage?.[2]
+  const orderedSections = step === 7
+    ? [
+        ...sections.filter(section => section.suffix === 'graph'),
+        ...sections.filter(section => section.suffix === 'export'),
+        ...sections.filter(section => section.suffix !== 'graph' && section.suffix !== 'export'),
+      ]
+    : [
+        ...sections.filter(section => section.suffix === currentSuffix),
+        ...sections.filter(section => section.suffix !== currentSuffix),
+      ]
+  const readableName = workLabel(work?.assignment)
 
   const base = `/platform/works/${encodeURIComponent(workId)}`
 
   return (
     <div className="page">
       <PageHeader
-        title={`工作项 ${workId}`}
+        title="工作项概览"
         subtitle={
           <>
             {work?.taskId ? (
               <Link to={`/platform/tasks/${encodeURIComponent(work.taskId)}`} className="text-link">
-                ← 返回所属任务 {work.taskId}
+                ← 返回所属任务
               </Link>
             ) : (
               <Link to="/platform/tasks" className="text-link">
                 ← 返回任务列表
               </Link>
             )}
+            <span className="work-heading-meta">
+              {readableName && <span>{readableName}</span>}
+              <span title={workId}>工作项 {shortWorkId(workId)}</span>
+            </span>
           </>
         }
         actions={
@@ -86,11 +102,15 @@ export function WorkDetailPage({ workId }: { workId: string }) {
             <dl className="meta-grid">
               <div>
                 <dt>任务</dt>
-                <dd>{work.taskId || '—'}</dd>
+                <dd>
+                  {work.assignment?.taskName ? `${work.assignment.taskName} · ` : ''}
+                  {work.taskId || '—'}
+                </dd>
               </div>
               <div>
                 <dt>文书</dt>
                 <dd>
+                  {work.assignment?.docTitle ? `${work.assignment.docTitle} · ` : ''}
                   {work.docId || '—'} · 版本 {work.dRev || '—'}
                 </dd>
               </div>
@@ -125,7 +145,7 @@ export function WorkDetailPage({ workId }: { workId: string }) {
               <span className="muted">按阶段进入对应页面</span>
             </div>
             <div className="entry-grid">
-              {sections.map((section) => (
+              {orderedSections.map((section) => (
                 <Link key={section.suffix} to={`${base}/${section.suffix}`} className="entry-card">
                   <h3>{section.title}</h3>
                   <p>{section.description}</p>

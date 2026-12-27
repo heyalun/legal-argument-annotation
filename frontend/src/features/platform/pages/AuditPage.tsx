@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { AUDIT_CATEGORY_LABELS, auditActionLabel, auditCategoryLabel } from '../labels'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 
 type AuditEventView = {
@@ -28,7 +29,7 @@ type AuditFilters = {
   category: string
 }
 
-const CATEGORIES = ['EXPORT', 'FREEZE', 'UNFREEZE', 'FINALIZE', 'PERSONNEL_CHANGE', 'OTHER']
+const CATEGORIES = ['EXPORT', 'FREEZE', 'UNFREEZE', 'FINALIZE', 'PERSONNEL_CHANGE', 'OTHER'] as const
 
 export function AuditPage() {
   const actorId = useActorId()
@@ -137,7 +138,7 @@ export function AuditPage() {
           <input
             value={filters.action}
             onChange={(event) => setFilters({ ...filters, action: event.target.value })}
-            placeholder="例如 FREEZE_PROPOSITION"
+            placeholder="动作编码，如 FREEZE_PROPOSITION"
           />
         </label>
         <label className="field">
@@ -148,8 +149,8 @@ export function AuditPage() {
           >
             <option value="">全部</option>
             {CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {category}
+              <option key={category} value={category} title={category}>
+                {AUDIT_CATEGORY_LABELS[category] ?? category}
               </option>
             ))}
           </select>
@@ -191,10 +192,12 @@ export function AuditPage() {
                     </td>
                     <td>{event.actor || '—'}</td>
                     <td>
-                      <code>{event.action || '—'}</code>
+                      <span title={event.action}>{auditActionLabel(event.action)}</span>
                     </td>
                     <td>
-                      <span className="badge badge-muted">{event.category || '—'}</span>
+                      <span className="badge badge-muted" title={event.category}>
+                        {auditCategoryLabel(event.category)}
+                      </span>
                     </td>
                     <td>
                       <code>{event.objectId || '—'}</code>

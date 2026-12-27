@@ -1,8 +1,9 @@
-import { stateLabel } from '../platform/stages'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { shortWorkId, stateLabel, workLabel } from '../platform/stages'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { ApiError, apiRequest, getActorId, type ApiRequestOptions } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useUnsavedChanges } from '../../router'
+import { WorkContext } from '../platform/workNavigation'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
 import {
   attachCutReason,
@@ -136,6 +137,8 @@ export function WorkCutPage({
   standalonePreview?: boolean
 }) {
   const actorId = useActorId()
+  const workView = useContext(WorkContext)
+  const readableName = workLabel(workView?.work?.assignment)
   const workBase = `/platform/works/${encodeURIComponent(workId)}`
 
   const [work, setWork] = useState<WorkSummary | null>(null)
@@ -687,13 +690,17 @@ export function WorkCutPage({
   return (
     <div className="page" data-input-page="work-cut" data-work-id={workId}>
       <PageHeader
-        title={`切分对齐 · ${workId}`}
+        title="切分对齐"
         subtitle={
           <>
             <Link to={workBase} className="text-link">
               ← 返回工作项概览
             </Link>
-            {work?.state && <> · 当前状态 {stateLabel(work.state)}</>}
+            <span className="work-heading-meta">
+              {readableName && <span>{readableName}</span>}
+              <span title={workId}>工作项 {shortWorkId(workId)}</span>
+              {work?.state && <span>当前状态 {stateLabel(work.state)}</span>}
+            </span>
           </>
         }
       />

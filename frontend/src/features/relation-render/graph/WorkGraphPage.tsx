@@ -520,6 +520,11 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
   }, [drawing, viewport.width, viewport.height])
 
   const view = transform ?? computedFit
+  const canvasStyle = activeView === 'FULL' && drawing && drawing.width > 0 && drawing.height > 0 && viewport.width > 0
+    ? {
+        height: `clamp(280px, ${Math.round(viewport.width * (drawing.height / drawing.width) + 96)}px, 700px)`,
+      }
+    : undefined
 
   useEffect(() => {
     if (!drawing || adjustedRef.current) return
@@ -1121,6 +1126,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                 className={
                   activeView === 'PROPOSITION_ROUND' ? 'wg-canvas wg-canvas-round' : 'wg-canvas'
                 }
+                style={canvasStyle}
                 ref={canvasRef}
               >
                 <svg
