@@ -597,6 +597,12 @@ class PlatformExportFlowTest {
         assertTrue(text.contains("rRev: R-01"), text);
         assertTrue(text.contains("exportedAt:"), text);
         assertTrue(text.contains("/ToUnicode"), "含中文案号时应内嵌字形");
+        assertTrue(text.contains("(Elements: 3) Tj"), "PDF 应列出全部命题要素");
+        assertTrue(text.contains("(p1  SF  [0, 4\\)) Tj"), "PDF 应包含要素序号、类型与区间");
+        assertTrue(text.contains("(p2  SF  [4, 8\\)) Tj"), "PDF 应包含全部要素");
+        assertTrue(text.contains("(p3  SM  [4, 8\\)) Tj"), "PDF 应包含全部要素");
+        assertTrue(text.contains("(Relations: 1) Tj"), "PDF 应列出关系分区");
+        assertTrue(text.contains("  S  S\\(p1, p2\\)"), "PDF 应包含关系表达式");
         String caseNoHex =
             HexFormat.of()
                 .formatHex("caseNo=(2023)苏0106民初18909号".getBytes(StandardCharsets.UTF_16BE));

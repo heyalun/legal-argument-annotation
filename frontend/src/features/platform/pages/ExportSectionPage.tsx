@@ -74,6 +74,7 @@ type DownloadState = {
 
 const contentLabels: Record<string,string> = {
   RELATION_DATA: '关系数据', PROPOSITION_DATA: '命题数据', MERGED_RESULT: '合并结果', DIAGRAM: '论证图示',
+  SUMMARY_REPORT: '汇总报告',
 }
 const rangeLabels: Record<string,string> = {SINGLE_DOCUMENT:'单文书', WHOLE_TASK:'整任务（分卷）'}
 

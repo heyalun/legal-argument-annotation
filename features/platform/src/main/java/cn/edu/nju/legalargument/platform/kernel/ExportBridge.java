@@ -793,7 +793,7 @@ public final class ExportBridge {
           case "SVG" -> renderSvg(kernel, input, layout(input), snapshot, exportedAt);
           case "PNG" -> renderPng(kernel, input, layout(input), snapshot, exportedAt);
           case "PDF" ->
-              renderPdf(work, snapshot, elements.size(), relations.size(), exportedAt, range);
+              renderPdf(work, snapshot, elements, sourceText, relations, exportedAt, range);
           default -> throw new IllegalStateException("未支持格式：" + format);
         };
     return new Rendered(
@@ -1543,11 +1543,34 @@ public final class ExportBridge {
   private static byte[] renderPdf(
       WorkItem work,
       RenderInputProjection.Snapshot snapshot,
-      int elementCount,
-      int relationCount,
+      List<PropositionElement> elements,
+      String sourceText,
+      List<StoredRelation> relations,
       String exportedAt,
       String range) {
     try {
+      List<SummaryReportPdf.ElementRow> elementRows = new ArrayList<>();
+      for (PropositionElement element : elements) {
+        int start = Math.max(0, Math.min(element.start16(), sourceText.length()));
+        int end = Math.max(start, Math.min(element.end16(), sourceText.length()));
+        elementRows.add(
+            new SummaryReportPdf.ElementRow(
+                "p" + element.displayNo(),
+                element.typeCode(),
+                element.start16(),
+                element.end16(),
+                sourceText.substring(start, end)));
+      }
+      List<StoredRelation> orderedRelations = new ArrayList<>(relations);
+      orderedRelations.sort(
+          Comparator.comparingInt((StoredRelation relation) -> relation.seq)
+              .thenComparing(relation -> relation.relationId));
+      List<SummaryReportPdf.RelationRow> relationRows = new ArrayList<>();
+      for (StoredRelation relation : orderedRelations) {
+        relationRows.add(
+            new SummaryReportPdf.RelationRow(
+                relation.relationId, relation.kind, relation.expression));
+      }
       return SummaryReportPdf.render(
           snapshot.caseNo(),
           snapshot.gRev(),
@@ -1556,14 +1579,16 @@ public final class ExportBridge {
           work.finalId,
           exportedAt,
           range,
-          elementCount,
-          relationCount);
+          elements.size(),
+          relations.size(),
+          elementRows,
+          relationRows);
     } catch (IllegalArgumentException e) {
       throw new ApiException(
           "VALIDATION_FAILED",
           List.of(
               new ErrorResponse.Detail(
-                  "summaryReport", work.id, "汇总报告超出单页容量或字形上限", null)),
+                  "summaryReport", work.id, "汇总报告元信息超出 A4 容量或字形上限", null)),
           "汇总报告生成失败");
     } catch (IllegalStateException e) {
       throw new ApiException(

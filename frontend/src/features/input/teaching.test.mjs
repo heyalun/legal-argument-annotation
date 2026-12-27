@@ -48,3 +48,58 @@ test('#/teaching 路由已替换为真实 F10/F11 教学页，不再渲染页面
     restoreWindow(prevWindow)
   }
 })
+
+test('学生作答页按原文分句生成可点选区间并与演示标注对齐', async () => {
+  const server = await createServer({
+    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const logic = await server.ssrLoadModule('/src/features/input/teachingPracticeLogic.ts')
+    const text =
+      '本案争议焦点为被告是否应支付剩余劳务报酬。原告提交欠条和转账记录，被告尚欠原告劳务报酬11000元，被告应向原告支付该11000元。'
+    const units = logic.splitReasoningUnits(text)
+    assert.equal(units.length, 4)
+    assert.deepEqual(
+      units.map((u) => [u.start16, u.end16]),
+      [
+        [0, 21],
+        [21, 33],
+        [33, 50],
+        [50, 66],
+      ],
+    )
+    assert.equal(units.map((u) => u.text).join(''), text)
+    assert.ok(units[0].text.includes('争议焦点'))
+    assert.ok(units[1].text.includes('欠条'))
+    assert.ok(units[3].text.endsWith('。'))
+
+    const elements = units.map((u, i) => ({
+      elementId: `p_${i + 1}`,
+      displayNo: i + 1,
+      start16: u.start16,
+      end16: u.end16,
+      typeCode: ['IS', 'SF', 'SF', 'SM'][i],
+    }))
+    const relations = [
+      {
+        relationId: 'r_1',
+        kind: 'S',
+        seq: 1,
+        expression: 'S(p2, p3)',
+        operands: [
+          { role: 'SOURCE', kind: 'PROPOSITION', id: 'p_2', ordinal: 1 },
+          { role: 'TARGET', kind: 'PROPOSITION', id: 'p_3', ordinal: 2 },
+        ],
+      },
+    ]
+    const readable = logic.relationReadable(relations[0], elements, relations, text)
+    assert.ok(readable.includes('S(p2, p3)'))
+    assert.ok(readable.includes('原告提交欠条'))
+    assert.ok(readable.includes('被告尚欠原告'))
+    assert.ok(logic.truncateQuote('a'.repeat(40), 10).endsWith('…'))
+    assert.ok(logic.relationHint('M').includes('个别'))
+  } finally {
+    await server.close()
+  }
+})
