@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { AUDIT_ACTION_LABELS, AUDIT_CATEGORY_LABELS, auditActionLabel, auditCategoryLabel } from '../labels'
 import { EmptyLine, ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
+import { formatLocalDateTimeLabel, fromLocalDateTimeValue } from '../time'
 
 type AuditEventView = {
   id: string
@@ -26,19 +28,27 @@ type AuditFilters = {
   objectId: string
   action: string
   category: string
+  from: string
+  to: string
 }
 
-const CATEGORIES = ['EXPORT', 'FREEZE', 'UNFREEZE', 'FINALIZE', 'PERSONNEL_CHANGE', 'OTHER']
+const CATEGORIES = ['EXPORT', 'FREEZE', 'UNFREEZE', 'FINALIZE', 'PERSONNEL_CHANGE', 'OTHER'] as const
+const PAGE_SIZE = 50
+const EMPTY_FILTERS: AuditFilters = {
+  actor: '',
+  objectId: '',
+  action: '',
+  category: '',
+  from: '',
+  to: '',
+}
 
 export function AuditPage() {
   const actorId = useActorId()
-  const [filters, setFilters] = useState<AuditFilters>({
-    actor: '',
-    objectId: '',
-    action: '',
-    category: '',
-  })
+  const [filters, setFilters] = useState<AuditFilters>(EMPTY_FILTERS)
   const [applied, setApplied] = useState<AuditFilters>(filters)
+  const [page, setPage] = useState(0)
+  const [filterError, setFilterError] = useState<string | null>(null)
   const [state, setState] = useState<ActorScopedLoad<{ events: AuditEventView[]; total: number }>>({
     actorId: null,
     data: { events: [], total: 0 },
@@ -56,6 +66,10 @@ export function AuditPage() {
     if (applied.objectId.trim()) params.set('objectId', applied.objectId.trim())
     if (applied.action.trim()) params.set('action', applied.action.trim())
     if (applied.category) params.set('category', applied.category)
+    const fromIso = fromLocalDateTimeValue(applied.from)
+    const toIso = fromLocalDateTimeValue(applied.to)
+    if (fromIso) params.set('from', fromIso)
+    if (toIso) params.set('to', toIso)
     const query = params.toString()
     apiRequest<AuditListResponse>(
       `annotation/audit-events${query ? `?${query}` : ''}`,
@@ -92,10 +106,36 @@ export function AuditPage() {
   const total = view.data.total
   const loading = view.loading
   const error = view.error
+  const totalPages = Math.max(1, Math.ceil(events.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages - 1)
+  const pagedEvents = events.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
 
   const applyFilters = (event: FormEvent) => {
     event.preventDefault()
+    const fromIso = fromLocalDateTimeValue(filters.from)
+    const toIso = fromLocalDateTimeValue(filters.to)
+    if (filters.from && !fromIso) {
+      setFilterError('起始时间格式无法识别，请重新选择。')
+      return
+    }
+    if (filters.to && !toIso) {
+      setFilterError('结束时间格式无法识别，请重新选择。')
+      return
+    }
+    if (fromIso && toIso && fromIso > toIso) {
+      setFilterError('起始时间不能晚于结束时间。')
+      return
+    }
+    setFilterError(null)
+    setPage(0)
     setApplied({ ...filters })
+  }
+
+  const clearFilters = () => {
+    setFilterError(null)
+    setFilters(EMPTY_FILTERS)
+    setApplied(EMPTY_FILTERS)
+    setPage(0)
   }
 
   return (
@@ -115,13 +155,14 @@ export function AuditPage() {
         }
       />
 
+      {filterError && <p className="notice notice-error" role="alert">{filterError}</p>}
       <form className="panel filter-grid" onSubmit={applyFilters}>
         <label className="field">
           <span>操作人</span>
           <input
             value={filters.actor}
             onChange={(event) => setFilters({ ...filters, actor: event.target.value })}
-            placeholder="actor userId"
+            placeholder="例如 u_adj"
           />
         </label>
         <label className="field">
@@ -129,16 +170,20 @@ export function AuditPage() {
           <input
             value={filters.objectId}
             onChange={(event) => setFilters({ ...filters, objectId: event.target.value })}
-            placeholder="task/work/draft ID"
+            placeholder="任务 / 工作项 / 草稿 ID"
           />
         </label>
         <label className="field">
           <span>动作</span>
-          <input
+          <select
             value={filters.action}
             onChange={(event) => setFilters({ ...filters, action: event.target.value })}
-            placeholder="例如 FREEZE_PROPOSITION"
-          />
+          >
+            <option value="">全部动作</option>
+            {Object.entries(AUDIT_ACTION_LABELS).map(([code, label]) => (
+              <option key={code} value={code}>{label}（{code}）</option>
+            ))}
+          </select>
         </label>
         <label className="field">
           <span>分类</span>
@@ -148,15 +193,34 @@ export function AuditPage() {
           >
             <option value="">全部</option>
             {CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {category}
+              <option key={category} value={category} title={category}>
+                {AUDIT_CATEGORY_LABELS[category] ?? category}
               </option>
             ))}
           </select>
         </label>
+        <label className="field">
+          <span>起始时间（{formatLocalDateTimeLabel()}）</span>
+          <input
+            type="datetime-local"
+            value={filters.from}
+            onChange={(event) => setFilters({ ...filters, from: event.target.value })}
+          />
+        </label>
+        <label className="field">
+          <span>结束时间（{formatLocalDateTimeLabel()}）</span>
+          <input
+            type="datetime-local"
+            value={filters.to}
+            onChange={(event) => setFilters({ ...filters, to: event.target.value })}
+          />
+        </label>
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={loading}>
             查询
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+            清空筛选
           </button>
         </div>
       </form>
@@ -166,7 +230,9 @@ export function AuditPage() {
       <section className="panel">
         <div className="section-head">
           <h2>事件列表</h2>
-          <span className="muted">共 {total} 条</span>
+          <span className="muted">
+            共 {total} 条{events.length > PAGE_SIZE ? ` · 第 ${safePage + 1} / ${totalPages} 页` : ''}
+          </span>
         </div>
         {loading && <LoadingLine />}
         {!loading && !error && events.length === 0 && <EmptyLine label="没有符合条件的审计事件" />}
@@ -184,17 +250,19 @@ export function AuditPage() {
                 </tr>
               </thead>
               <tbody>
-                {events.map((event) => (
+                {pagedEvents.map((event) => (
                   <tr key={event.id}>
                     <td>
                       <code>{event.at || '—'}</code>
                     </td>
                     <td>{event.actor || '—'}</td>
                     <td>
-                      <code>{event.action || '—'}</code>
+                      <span title={event.action}>{auditActionLabel(event.action)}</span>
                     </td>
                     <td>
-                      <span className="badge badge-muted">{event.category || '—'}</span>
+                      <span className="badge badge-muted" title={event.category}>
+                        {auditCategoryLabel(event.category)}
+                      </span>
                     </td>
                     <td>
                       <code>{event.objectId || '—'}</code>
@@ -213,6 +281,29 @@ export function AuditPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && events.length > PAGE_SIZE && (
+          <div className="pagination" aria-label="审计日志分页">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safePage === 0}
+              onClick={() => setPage(safePage - 1)}
+            >
+              上一页
+            </button>
+            <span className="muted">
+              第 {safePage + 1} / {totalPages} 页（每页 {PAGE_SIZE} 条）
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={safePage >= totalPages - 1}
+              onClick={() => setPage(safePage + 1)}
+            >
+              下一页
+            </button>
           </div>
         )}
       </section>

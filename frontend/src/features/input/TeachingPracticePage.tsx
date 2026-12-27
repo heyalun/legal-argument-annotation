@@ -3,8 +3,17 @@ import { ApiError, apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
 import { ErrorNotice, LoadingLine, PageHeader } from '../platform/ui'
+import { confirmAction } from '../platform/confirm'
 import { LABEL_DICTIONARY } from './inputLogic'
 import { choices, keyOf, type Endpoint } from '../relation-render/editor/model'
+import {
+  elementQuote,
+  relationHint,
+  relationReadable,
+  splitReasoningUnits,
+  truncateQuote,
+  typeLabel,
+} from './teachingPracticeLogic'
 import './input.css'
 
 type VisibleClass = {
@@ -142,10 +151,10 @@ const DEMO_REASONING_TEXT =
   '本案争议焦点为被告是否应支付剩余劳务报酬。原告提交欠条和转账记录，被告尚欠原告劳务报酬11000元，被告应向原告支付该11000元。'
 
 const DEMO_DEFAULT_ELEMENTS: PracticeElement[] = [
-  { elementId: 'p_1', displayNo: 1, start16: 0, end16: 20, typeCode: 'IS' },
-  { elementId: 'p_2', displayNo: 2, start16: 20, end16: 33, typeCode: 'SF' },
-  { elementId: 'p_3', displayNo: 3, start16: 33, end16: 48, typeCode: 'SF' },
-  { elementId: 'p_4', displayNo: 4, start16: 48, end16: 64, typeCode: 'SM' },
+  { elementId: 'p_1', displayNo: 1, start16: 0, end16: 21, typeCode: 'IS' },
+  { elementId: 'p_2', displayNo: 2, start16: 21, end16: 33, typeCode: 'SF' },
+  { elementId: 'p_3', displayNo: 3, start16: 33, end16: 50, typeCode: 'SF' },
+  { elementId: 'p_4', displayNo: 4, start16: 50, end16: 66, typeCode: 'SM' },
 ]
 
 const DEMO_DEFAULT_RELATIONS: PracticeRelation[] = [
@@ -229,8 +238,8 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const [draftElements, setDraftElements] = useState<PracticeElement[]>([])
   const [draftDirty, setDraftDirty] = useState(false)
   const [draftRelations, setDraftRelations] = useState<PracticeRelation[]>([])
-  const [newStart16, setNewStart16] = useState<string>('0')
-  const [newEnd16, setNewEnd16] = useState<string>('20')
+  const [newStart16, setNewStart16] = useState<string>('')
+  const [newEnd16, setNewEnd16] = useState<string>('')
   const [newTypeCode, setNewTypeCode] = useState<string>('IS')
   const [newRelKind, setNewRelKind] = useState<'S' | 'A' | 'J' | 'M' | 'I'>('S')
   const [newRelSrc, setNewRelSrc] = useState<string>('')
@@ -249,6 +258,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     () => releases.find((r) => r.releaseId === selectedReleaseId) ?? null,
     [releases, selectedReleaseId],
   )
+  const currentQuestion = selectedRelease?.questions[0] ?? null
   const isTeacherForSelected = useMemo(
     () =>
       Boolean(
@@ -315,6 +325,8 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     setSubmitChanceConfirmed(false)
     setNewRelSrc('')
     setNewRelDst('')
+    setNewStart16('')
+    setNewEnd16('')
     setDraftDirty(false)
     setMyAssignment(null)
     setActiveAttempt(null)
@@ -522,16 +534,45 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     }
   }
 
+  const reasoningText = selectedRelease?.questions[0]?.reasoningText ?? ''
+  const reasoningUnits = useMemo(() => splitReasoningUnits(reasoningText), [reasoningText])
+  const selectedStart = Number.parseInt(newStart16, 10)
+  const selectedEnd = Number.parseInt(newEnd16, 10)
+  const selectedQuote =
+    Number.isFinite(selectedStart) && Number.isFinite(selectedEnd) &&
+    selectedStart >= 0 && selectedEnd > selectedStart && selectedEnd <= reasoningText.length
+      ? reasoningText.slice(selectedStart, selectedEnd)
+      : ''
+
+  function selectUnit(unit: { start16: number; end16: number }) {
+    setNewStart16(String(unit.start16))
+    setNewEnd16(String(unit.end16))
+    setError(null)
+  }
+
   function handleAddDraftElement() {
     const q = selectedRelease?.questions[0]
     if (!q) return
+    if (!newStart16.trim() || !newEnd16.trim()) {
+      setError(new Error('请先点击原文中的分句选择标注区间'))
+      return
+    }
     const s = Number.parseInt(newStart16, 10)
     const e = Number.parseInt(newEnd16, 10)
     if (Number.isNaN(s) || Number.isNaN(e) || s < 0 || e <= s || e > q.reasoningText.length) {
       setError(new Error(`区间必须在 [0, ${q.reasoningText.length}] 内且 start16 < end16`))
       return
     }
-    const nextNo = draftElements.length + 1
+    const duplicate = draftElements.find((el) => el.start16 === s && el.end16 === e)
+    if (duplicate) {
+      setError(
+        new Error(
+          `该区间已标注为 p${duplicate.displayNo}（${typeLabel(duplicate.typeCode, LABEL_DICTIONARY.labels)}），请选择其他分句或修改类型。`,
+        ),
+      )
+      return
+    }
+    const nextNo = draftElements.reduce((max, el) => Math.max(max, el.displayNo), 0) + 1
     setDraftDirty(true)
     setDraftElements((prev) => [
       ...prev,
@@ -547,15 +588,62 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     setError(null)
   }
 
-  const points = draftElements.map(e => ({ id: e.elementId, seq: e.displayNo, type: e.typeCode, text: '' }))
+  function handleRemoveDraftElement(elementId: string) {
+    const removedRelations = new Set<string>()
+    for (let changed = true; changed; ) {
+      changed = false
+      for (const relation of draftRelations) {
+        if (removedRelations.has(relation.relationId)) continue
+        const hitsElement = relation.operands.some(
+          (operand) => operand.kind === 'PROPOSITION' && operand.id === elementId,
+        )
+        const hitsRelation = relation.operands.some(
+          (operand) => operand.kind === 'RELATION' && removedRelations.has(operand.id),
+        )
+        if (hitsElement || hitsRelation) {
+          removedRelations.add(relation.relationId)
+          changed = true
+        }
+      }
+    }
+    setDraftElements((prev) => prev.filter((el) => el.elementId !== elementId))
+    if (removedRelations.size > 0) {
+      setDraftRelations((prev) => prev.filter((rel) => !removedRelations.has(rel.relationId)))
+    }
+    setDraftDirty(true)
+  }
+
+  function handleRemoveDraftRelation(relationId: string) {
+    const removed = new Set<string>([relationId])
+    for (let changed = true; changed; ) {
+      changed = false
+      for (const relation of draftRelations) {
+        if (removed.has(relation.relationId)) continue
+        if (relation.operands.some((operand) => operand.kind === 'RELATION' && removed.has(operand.id))) {
+          removed.add(relation.relationId)
+          changed = true
+        }
+      }
+    }
+    setDraftRelations((prev) => prev.filter((rel) => !removed.has(rel.relationId)))
+    setDraftDirty(true)
+  }
+
+  const points = draftElements.map((e) => ({
+    id: e.elementId,
+    seq: e.displayNo,
+    type: e.typeCode,
+    text: truncateQuote(elementQuote(e, reasoningText), 36),
+  }))
   const rows = draftRelations.map(r => ({ ...r, expression: r.expression || '#' + r.seq }))
   const sources = choices(points, rows, newRelKind, false)
   const targets = choices(points, rows, newRelKind, true)
 
   function notation(endpoint: Endpoint) {
-    return endpoint.kind === 'RELATION'
-      ? rows.find(r => r.relationId === endpoint.id)?.expression
-      : 'p' + points.find(p => p.id === endpoint.id)?.seq
+    if (endpoint.kind === 'RELATION') {
+      return rows.find(r => r.relationId === endpoint.id)?.expression || `#${endpoint.id}`
+    }
+    return 'p' + (points.find(p => p.id === endpoint.id)?.seq ?? endpoint.id)
   }
 
   function handleAddDraftRelation() {
@@ -565,7 +653,12 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
       setError(new Error('请选择两个不同的有效端点'))
       return
     }
-    const nextSeq = draftRelations.length + 1
+    const expression = `${newRelKind}(${notation(src)}, ${notation(dst)})`
+    if (draftRelations.some((relation) => relation.expression === expression)) {
+      setError(new Error(`关系 ${expression} 已存在，请勿重复添加`))
+      return
+    }
+    const nextSeq = draftRelations.reduce((max, relation) => Math.max(max, relation.seq), 0) + 1
     setDraftDirty(true)
     setNewRelSrc('')
     setNewRelDst('')
@@ -577,7 +670,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
         relationId: `r_${nextSeq}`,
         kind: newRelKind,
         seq: nextSeq,
-        expression: `${newRelKind}(${notation(src)}, ${notation(dst)})`,
+        expression,
         operands: [
           { role: roles[0], kind: src.kind, id: src.id, ordinal: 1 },
           { role: roles[1], kind: dst.kind, id: dst.id, ordinal: 2 },
@@ -666,9 +759,14 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     }
   }
 
-  function selectRelease(id: string) {
+  async function selectRelease(id: string) {
     if (submitting || loading || id === selectedReleaseId) return
-    if (draftDirty && !window.confirm('切换练习会丢失未保存的作答。确定切换吗？')) return
+    if (draftDirty && !(await confirmAction('切换练习会丢失未保存的作答。确定切换吗？', {
+      title: '切换练习',
+      confirmLabel: '放弃作答并切换',
+      cancelLabel: '继续作答',
+      danger: true,
+    }))) return
     setError(null)
     setNotice(null)
     setViewedStandard(null)
@@ -925,16 +1023,68 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           {selectedRelease && isStudentForSelected && (
             <section className="panel" data-teaching-section="f11-student">
               <h2>学生端 · 领取与作答（{selectedRelease.title}）</h2>
-              {selectedRelease.questions[0] && (
+              {currentQuestion && (
                 <div style={{ marginBottom: 12 }}>
-                  <p className="hint">
-                    题目要求：{selectedRelease.questions[0].prompt || '按指南 15 码字典完成要素与关系标注'}
-                  </p>
-                  <pre className="reasoning-box" style={{ whiteSpace: 'pre-wrap' }}>
-                    {selectedRelease.questions[0].reasoningText}
-                  </pre>
+                  <div className="tp-question-card">
+                    <div className="tp-question-head">
+                      <span className="tp-kicker">题干</span>
+                      <h3>{currentQuestion.title?.trim() || selectedRelease.title}</h3>
+                    </div>
+                    <p className="tp-prompt">
+                      <strong>作答要求：</strong>
+                      {currentQuestion.prompt || '按指南 15 码字典完成要素与关系标注'}
+                    </p>
+                  </div>
+                  <div className="tp-passage-head">
+                    <div>
+                      <h3>裁判理由原文</h3>
+                      <p className="hint">
+                        {activeAttempt && !activeAttempt.locked
+                          ? '点击任意分句选中要标注的区间，再选择类型添加要素；已有标注会显示在对应分句上。'
+                          : '全文按句号、分号与逗号自动分成可标注分句，便于逐句对照。'}
+                      </p>
+                    </div>
+                    <span className="tp-count">
+                      原文 {reasoningUnits.length} 个分句 · 已标 {draftElements.length} 个要素 ·{' '}
+                      {draftRelations.length} 条关系
+                    </span>
+                  </div>
+                  <ol className="tp-unit-list">
+                    {reasoningUnits.map((unit) => {
+                      const covering = draftElements.filter(
+                        (el) => el.start16 <= unit.start16 && el.end16 >= unit.end16,
+                      )
+                      const isSelected = selectedStart === unit.start16 && selectedEnd === unit.end16
+                      const clickable = Boolean(activeAttempt && !activeAttempt.locked)
+                      return (
+                        <li key={`${unit.start16}:${unit.end16}`}>
+                          <button
+                            type="button"
+                            className={
+                              isSelected ? 'tp-unit is-selected' : clickable ? 'tp-unit' : 'tp-unit is-readonly'
+                            }
+                            aria-pressed={isSelected}
+                            disabled={!clickable}
+                            onClick={() => selectUnit(unit)}
+                          >
+                            <span className="tp-unit-index">分句 {unit.index}</span>
+                            <span className="tp-unit-text">{unit.text}</span>
+                            {covering.length > 0 && (
+                              <span className="tp-unit-badges">
+                                {covering.map((el) => (
+                                  <span key={el.elementId} className="tp-badge">
+                                    p{el.displayNo} · {typeLabel(el.typeCode, LABEL_DICTIONARY.labels)}
+                                  </span>
+                                ))}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ol>
                   <details className="json-details"><summary>文本坐标详情</summary>
-                    长度：{selectedRelease.questions[0].reasoningText.length} UTF-16 代码单元（坐标基准：
+                    长度：{currentQuestion.reasoningText.length} UTF-16 代码单元（坐标基准：
                     <code>REASONING_LOCAL</code>）
                   </details>
                 </div>
@@ -963,31 +1113,21 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                   </details>
 
                   {!activeAttempt.locked && (
-                    <div style={{ marginTop: 10 }}>
-                      <div className="btn-row">
-                        <label>
-                          start16
-                          <input
-                            style={{ width: 64, marginLeft: 4 }}
-                            value={newStart16}
-                            onChange={(e) => setNewStart16(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          end16
-                          <input
-                            style={{ width: 64, marginLeft: 4 }}
-                            value={newEnd16}
-                            onChange={(e) => setNewEnd16(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          类型（15 码）
-                          <select
-                            style={{ marginLeft: 4 }}
-                            value={newTypeCode}
-                            onChange={(e) => setNewTypeCode(e.target.value)}
-                          >
+                    <div className="tp-builder" style={{ marginTop: 10 }}>
+                      <div className="tp-selected">
+                        <span className="tp-selected-label">当前选中的原文区间</span>
+                        {selectedQuote ? (
+                          <p className="tp-selected-quote">
+                            「{selectedQuote}」 <code>[{selectedStart}, {selectedEnd})</code>
+                          </p>
+                        ) : (
+                          <p className="hint">请先在上方原文中点击一个分句。</p>
+                        )}
+                      </div>
+                      <div className="tp-builder-row">
+                        <label className="tp-field">
+                          要素类型（15 码）
+                          <select value={newTypeCode} onChange={(e) => setNewTypeCode(e.target.value)}>
                             {LABEL_DICTIONARY.labels.map((l) => (
                               <option key={l.code} value={l.code}>
                                 {l.code} · {l.nameZh}
@@ -997,80 +1137,163 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                         </label>
                         <button
                           type="button"
-                          className="btn btn-secondary"
-                          disabled={submitting}
+                          className="btn btn-primary"
+                          disabled={submitting || !selectedQuote}
                           onClick={handleAddDraftElement}
                         >
-                          添加要素
+                          添加为要素
                         </button>
                       </div>
+                      <details className="json-details">
+                        <summary>精确字符区间（高级）</summary>
+                        <div className="btn-row" style={{ marginTop: 6 }}>
+                          <label>
+                            start16
+                            <input
+                              style={{ width: 72, marginLeft: 4 }}
+                              value={newStart16}
+                              onChange={(e) => setNewStart16(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            end16
+                            <input
+                              style={{ width: 72, marginLeft: 4 }}
+                              value={newEnd16}
+                              onChange={(e) => setNewEnd16(e.target.value)}
+                            />
+                          </label>
+                        </div>
+                      </details>
 
                       {selectedRelease.annotationScope === 'ELEMENTS_ONLY' ? (
                         <p className="hint" style={{ marginTop: 8 }}>
                           本练习仅要求标注要素。
                         </p>
                       ) : (
-                        propositionDraftElements.length >= 2 && (
-                          <div className="btn-row" style={{ marginTop: 8 }}>
-                            <select
-                              aria-label="关系类型"
-                              value={newRelKind}
-                              onChange={(e) => {
-                                setNewRelKind(e.target.value as PracticeRelation['kind'])
-                                setNewRelSrc('')
-                                setNewRelDst('')
-                              }}
-                            >
-                              <option value="S">S（支持）</option>
-                              <option value="A">A（反对）</option>
-                              <option value="J">J（组合）</option>
-                              <option value="M">M（匹配）</option>
-                              <option value="I">I（同一）</option>
-                            </select>
-                            <select aria-label="关系起点" value={newRelSrc} onChange={(e) => setNewRelSrc(e.target.value)}>
-                              <option value="">选择起点</option>
-                              {sources.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
-                            </select>
-                            <select aria-label="关系终点" value={newRelDst} onChange={(e) => setNewRelDst(e.target.value)}>
-                              <option value="">选择终点</option>
-                              {targets.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
-                            </select>
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              disabled={submitting}
-                              onClick={handleAddDraftRelation}
-                            >
-                              添加关系
-                            </button>
-                            <small className="hint">嵌套关系请先添加内层关系，再在允许的起点或终点选择带 # 的关系。</small>
-                          </div>
-                        )
+                        <div className="tp-relation-builder">
+                          <h4>添加关系</h4>
+                          {propositionDraftElements.length < 2 ? (
+                            <p className="hint">
+                              至少先添加 2 个命题要素（SF/GF/SM/SM-C/GM-*）后可添加关系；非命题要素不能作为关系端点。
+                            </p>
+                          ) : (
+                            <>
+                              <div className="tp-builder-row">
+                                <label className="tp-field">
+                                  关系类型
+                                  <select
+                                    aria-label="关系类型"
+                                    value={newRelKind}
+                                    onChange={(e) => {
+                                      setNewRelKind(e.target.value as PracticeRelation['kind'])
+                                      setNewRelSrc('')
+                                      setNewRelDst('')
+                                    }}
+                                  >
+                                    <option value="S">S（支持）</option>
+                                    <option value="A">A（反对）</option>
+                                    <option value="J">J（组合）</option>
+                                    <option value="M">M（匹配）</option>
+                                    <option value="I">I（同一）</option>
+                                  </select>
+                                </label>
+                                <label className="tp-field tp-field-wide">
+                                  起点（支持者 / 反对者 / 个别判断）
+                                  <select
+                                    aria-label="关系起点"
+                                    value={newRelSrc}
+                                    onChange={(e) => setNewRelSrc(e.target.value)}
+                                  >
+                                    <option value="">选择起点</option>
+                                    {sources.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
+                                  </select>
+                                </label>
+                                <label className="tp-field tp-field-wide">
+                                  终点（被支持的结论 / 被反对者 / 一般判断）
+                                  <select
+                                    aria-label="关系终点"
+                                    value={newRelDst}
+                                    onChange={(e) => setNewRelDst(e.target.value)}
+                                  >
+                                    <option value="">选择终点</option>
+                                    {targets.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
+                                  </select>
+                                </label>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  disabled={submitting}
+                                  onClick={handleAddDraftRelation}
+                                >
+                                  添加关系
+                                </button>
+                              </div>
+                              <p className="hint">
+                                {relationHint(newRelKind)} 嵌套关系请先添加内层关系，再在允许的起点或终点选择带 # 的关系。
+                              </p>
+                            </>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
 
-                  <div style={{ marginTop: 10 }}>
+                  <div style={{ marginTop: 12 }}>
                     <h4>本人作答要素（{draftElements.length}）</h4>
-                    <ul>
-                      {draftElements.map((el) => (
-                        <li key={el.elementId}>
-                          <code>p{el.displayNo}</code> [{el.start16}, {el.end16}) <strong>{el.typeCode}</strong>：
-                          {el.quote ?? selectedRelease.questions[0]?.reasoningText.slice(el.start16, el.end16)}
-                        </li>
-                      ))}
-                    </ul>
-                    {draftRelations.length > 0 && (
-                      <>
-                        <h4>本人作答关系（{draftRelations.length}）</h4>
-                        <ul>
-                          {draftRelations.map((r) => (
-                            <li key={r.relationId}>
-                              <code>{r.relationId}</code>：{r.expression}
-                            </li>
-                          ))}
-                        </ul>
-                      </>
+                    {draftElements.length === 0 ? (
+                      <p className="hint">尚无要素标注；在上方原文点击分句并选择类型添加。</p>
+                    ) : (
+                      <ul className="tp-item-list">
+                        {draftElements.map((el) => (
+                          <li key={el.elementId} className="tp-item">
+                            <div className="tp-item-head">
+                              <span className="tp-tag">p{el.displayNo}</span>
+                              <strong>{typeLabel(el.typeCode, LABEL_DICTIONARY.labels)}</strong>
+                              <code className="tp-range">[{el.start16}, {el.end16})</code>
+                              {!activeAttempt.locked && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost tp-remove"
+                                  disabled={submitting}
+                                  onClick={() => handleRemoveDraftElement(el.elementId)}
+                                >
+                                  删除
+                                </button>
+                              )}
+                            </div>
+                            <p className="tp-quote">「{elementQuote(el, reasoningText)}」</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <h4>本人作答关系（{draftRelations.length}）</h4>
+                    {draftRelations.length === 0 ? (
+                      <p className="hint">尚无关系标注。</p>
+                    ) : (
+                      <ul className="tp-item-list">
+                        {draftRelations.map((r) => (
+                          <li key={r.relationId} className="tp-item tp-relation-item">
+                            <div className="tp-item-head">
+                              <span className="tp-tag">{r.relationId}</span>
+                              <strong>{r.kind} · {r.expression}</strong>
+                              {!activeAttempt.locked && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost tp-remove"
+                                  disabled={submitting}
+                                  onClick={() => handleRemoveDraftRelation(r.relationId)}
+                                >
+                                  删除
+                                </button>
+                              )}
+                            </div>
+                            <p className="tp-quote">
+                              {relationReadable(r, draftElements, draftRelations, reasoningText)}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
 
@@ -1134,13 +1357,37 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                           <p className="hint">
                             标准版本 <code>{s.sRev}</code> · 要素 {s.elements.length} 条 · 关系 {s.relations.length} 条
                           </p>
-                          <ul>
+                          <h5>标准要素（{s.elements.length}）</h5>
+                          <ul className="tp-item-list">
                             {s.elements.map((e) => (
-                              <li key={e.elementId}>
-                                <code>p{e.displayNo}</code> [{e.start16}, {e.end16}) <strong>{e.typeCode}</strong>：{e.quote}
+                              <li key={e.elementId} className="tp-item">
+                                <div className="tp-item-head">
+                                  <span className="tp-tag">p{e.displayNo}</span>
+                                  <strong>{typeLabel(e.typeCode, LABEL_DICTIONARY.labels)}</strong>
+                                  <code className="tp-range">[{e.start16}, {e.end16})</code>
+                                </div>
+                                <p className="tp-quote">「{elementQuote(e, reasoningText)}」</p>
                               </li>
                             ))}
                           </ul>
+                          <h5>标准关系（{s.relations.length}）</h5>
+                          {s.relations.length === 0 ? (
+                            <p className="hint">该标准未标注关系。</p>
+                          ) : (
+                            <ul className="tp-item-list">
+                              {s.relations.map((r) => (
+                                <li key={r.relationId} className="tp-item tp-relation-item">
+                                  <div className="tp-item-head">
+                                    <span className="tp-tag">{r.relationId}</span>
+                                    <strong>{r.kind} · {r.expression}</strong>
+                                  </div>
+                                  <p className="tp-quote">
+                                    {relationReadable(r, s.elements, s.relations, reasoningText)}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
                       ))}
                     </div>

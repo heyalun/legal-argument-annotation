@@ -3,6 +3,7 @@ import { apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useUnsavedChanges } from '../../router'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
+import { confirmAction } from '../platform/confirm'
 import { loadWorkView, type DraftSummary, type WorkView } from './workView'
 import { PropositionEditor } from './PropositionEditor'
 import { AdjudicationRecordsPanel } from './AdjudicationRecordsPanel'
@@ -62,7 +63,14 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
     <PageHeader title="命题标注" subtitle={<Link className="text-link"
       to={'/platform/works/' + encodeURIComponent(workId)}>← 返回工作项概览</Link>}
       actions={<button type="button" className="btn btn-secondary" disabled={detailBusy || editorBusy}
-        onClick={() => { if (!editorDirty || window.confirm('有未保存的命题草稿，确认丢弃本地修改并刷新？')) reload() }}>刷新</button>} />
+        onClick={() => void (async () => {
+          if (!editorDirty || await confirmAction('有未保存的命题草稿，确认丢弃本地修改并刷新？', {
+            title: '刷新命题草稿',
+            confirmLabel: '丢弃本地修改并刷新',
+            cancelLabel: '继续编辑',
+            danger: true,
+          })) reload()
+        })()}>刷新</button>} />
     {writeNotice && <p className="notice notice-ok" role="status">{writeNotice}</p>}
     {!actorId && <p className="notice">请先选择登录主体。</p>}
     <ErrorNotice error={error} />
@@ -116,9 +124,17 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
       {operations.length > 1 && <section className="panel">
         <label>命题草稿用途 <select value={operation ?? ''} disabled={editorBusy}
           onChange={event => {
-            if (!editorDirty || window.confirm('有未保存的命题草稿，确认丢弃本地修改并切换用途？')) {
-              setSelectedOperation(event.target.value as PropositionOperation)
-            }
+            const next = event.target.value as PropositionOperation
+            void (async () => {
+              if (!editorDirty || await confirmAction('有未保存的命题草稿，确认丢弃本地修改并切换用途？', {
+                title: '切换草稿用途',
+                confirmLabel: '丢弃本地修改并切换',
+                cancelLabel: '继续编辑',
+                danger: true,
+              })) {
+                setSelectedOperation(next)
+              }
+            })()
           }}>
           <option value="ADJUDICATE_PROPOSITION">统一裁定</option>
           <option value="ANNOTATE_PROPOSITION">个人标注 / 补交</option>

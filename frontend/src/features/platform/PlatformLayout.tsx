@@ -1,10 +1,12 @@
 import { useWorkNavigation, WorkContext } from './workNavigation'
-import { AccountContext, hasRole, showEntry, type MeView } from './access'
+import { AccountContext, showEntry, type MeView } from './access'
+import { shortWorkId, workLabel } from './stages'
 import { usePaperMotion } from '../relation-render/paper/usePaperMotion'
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { apiRequest, clearSession } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useRouter } from '../../router'
+import { NOTIFICATION_READ_EVENT, readNotificationIds } from './notificationRead'
 
 type Health = { status: string; components?: Record<string, string> }
 
@@ -54,16 +56,19 @@ function ActiveLink({
   to,
   label,
   exact,
+  badge,
 }: {
   to: string
   label: string
   exact: boolean
+  badge?: number
 }) {
   const { location } = useRouter()
   const active = exact ? location.path === to : location.path === to || location.path.startsWith(`${to}/`)
   return (
     <Link to={to} className={active ? 'nav-link active' : 'nav-link'}>
-      {label}
+      <span>{label}</span>
+      {badge ? <span className="nav-badge" aria-label={`${badge} 条未读`}>{badge > 99 ? '99+' : badge}</span> : null}
     </Link>
   )
 }
@@ -122,10 +127,43 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
   const [account, setMe] = useState<MeView | null>(null)
   const me = account?.userId === actorId ? account : null
   const teaching = showEntry(me, '/teaching')
-  const tasks = showEntry(me, '/platform/tasks')
   const [accessFailed, setAccessFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [unread, setUnread] = useState(0)
+  const mainRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!actorId) {
+      setUnread(0)
+      return
+    }
+    let active = true
+    const refresh = () => {
+      const read = readNotificationIds(actorId)
+      apiRequest<{ notifications?: { notificationId: string }[] }>('annotation/notifications')
+        .then((data) => {
+          if (!active) return
+          const list = data.notifications ?? []
+          setUnread(list.filter((item) => !read.has(item.notificationId)).length)
+        })
+        .catch(() => {
+          if (active) setUnread(0)
+        })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener(NOTIFICATION_READ_EVENT, refresh)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener(NOTIFICATION_READ_EVENT, refresh)
+    }
+  }, [actorId, retry])
+
+  useEffect(() => {
+    mainRef.current?.focus({ preventScroll: true })
+  }, [location.path])
 
   useEffect(() => {
     if (!actorId) {
@@ -171,7 +209,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
       row.scrollLeft += link.getBoundingClientRect().left - row.getBoundingClientRect().left - 8
   },[tabKey])
   const logout = async () => {
-    if (!canLeave()) return
+    if (!(await canLeave())) return
     setLoggingOut(true)
     try {
       await apiRequest('auth/logout', { method: 'POST' })
@@ -189,6 +227,28 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
     ? [...(me.roles ?? []), ...(me.systemPermissions ?? [])].map(roleLabel).join(' / ')
     : ''
 
+  const crumbs: { label: string; to?: string }[] = []
+  if (teachingMode) {
+    crumbs.push({ label: '教学支持', to: '/teaching' })
+    if (location.path.startsWith('/teaching/practice')) crumbs.push({ label: location.path.match(/\/practice\/([^/]+)/)?.[1] ? '练习作答' : '学生练习' })
+  } else if (location.path.startsWith('/platform/works/') && workId) {
+    crumbs.push({ label: '任务列表', to: '/platform/tasks' })
+    crumbs.push({ label: workLabel(workNav.work?.assignment) || shortWorkId(workId) })
+    const activeTab = [...WORK_TABS].reverse().find((tab) => tab.suffix && location.path === `/platform/works/${encodeURIComponent(workId)}${tab.suffix}`)
+    if (activeTab) crumbs.push({ label: activeTab.label })
+  } else {
+    const match = PLATFORM_NAV
+      .filter((item) => (item.exact ? location.path === item.to : location.path === item.to || location.path.startsWith(`${item.to}/`)))
+      .sort((a, b) => b.to.length - a.to.length)[0]
+    if (match) {
+      crumbs.push({
+        label: match.label,
+        to: location.path !== match.to && !match.exact ? match.to : undefined,
+      })
+      if (location.path !== match.to) crumbs.push({ label: '详情' })
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -200,14 +260,16 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           </span>
         </Link>
 
-        <nav className="mode-switch" aria-label="模式切换">
-          <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
-            标注模式
-          </Link>
-          {(teaching || teachingMode) && <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
-            教学支持
-          </Link>}
-        </nav>
+        {(teaching || teachingMode) && (
+          <nav className="mode-switch" aria-label="模式切换">
+            <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
+              标注模式
+            </Link>
+            <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
+              教学支持
+            </Link>
+          </nav>
+        )}
 
         <div className="session-box">
           <div className="session-ident">
@@ -230,21 +292,19 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           <div className="nav-group">
             <span className="nav-title">平台支撑</span>
             {PLATFORM_NAV.filter(item => showEntry(me, item.to)).map((item) => (
-              <ActiveLink key={item.to} {...item} />
+              <ActiveLink
+                key={item.to}
+                {...item}
+                badge={item.to === '/platform/notifications' ? unread : undefined}
+              />
             ))}
           </div>
-
-          {tasks && <div className="nav-group">
-            <Link to="/platform/tasks" className="nav-link nav-link-accent">
-              {hasRole(me, 'TASK_CREATOR') ? '建任务 / 打开工作项' : '打开工作项'}
-            </Link>
-          </div>}
 
           {workId && (
             <div className="nav-group">
               <span className="nav-title">当前工作项</span>
               <p className="work-id-chip" title={workId}>
-                {workId}
+                {workLabel(workNav.work?.assignment) || shortWorkId(workId)}
               </p>
               {tabs.map((tab) => {
                 const to = `/platform/works/${encodeURIComponent(workId)}${tab.suffix}`
@@ -264,7 +324,23 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
         </aside>
 
         <div className="main-column">
-          <main className="main-content">
+          <main className="main-content" ref={mainRef} tabIndex={-1}>
+            {crumbs.length > 0 && (
+              <nav className="breadcrumb" aria-label="面包屑导航">
+                <Link to="/platform" className="breadcrumb-link">平台总览</Link>
+                {crumbs.map((crumb, index) => (
+                  <span key={`${crumb.label}-${index}`} className="breadcrumb-item">
+                    <span className="breadcrumb-sep" aria-hidden="true">/</span>
+                    {crumb.to ? (
+                      <Link to={crumb.to} className="breadcrumb-link">{crumb.label}</Link>
+                    ) : (
+                      <span aria-current="page" className="breadcrumb-current">{crumb.label}</span>
+                    )}
+                  </span>
+                ))}
+              </nav>
+            )}
+            <span className="sr-only" aria-live="polite">{crumbs[crumbs.length - 1]?.label ?? '平台总览'} 页面</span>
             {accessFailed && <div role="alert" className="notice notice-error">
               暂时无法读取账号权限，部分入口已隐藏。
               <button type="button" className="btn btn-secondary" onClick={()=>setRetry(value=>value+1)}>重试</button>

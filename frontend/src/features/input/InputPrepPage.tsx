@@ -23,6 +23,14 @@ import './input.css'
 type PrepTab = 'guide' | 'document' | 'dictionary'
 type DuplicatePolicy = 'REJECT_OR_PROMPT' | 'SAVE_AS_NEW' | 'OVERWRITE' | 'USE_EXISTING' | 'SKIP'
 
+const REPORT_CATEGORY_LABELS: Record<string, string> = {
+  CONSISTENT: '一致',
+  MISSING: '缺失',
+  EXTRA: '多余',
+  CODE_CONFLICT: '编码冲突',
+  SEMANTIC_CONFLICT: '语义冲突',
+}
+
 type ServerGuideRecord = {
   gRev: string
   versionNumber: string
@@ -445,7 +453,7 @@ export function InputPrepPage() {
               {guideSubmitting ? '提交中…' : '提交指南导入'}
             </button>
             <details className="json-details">
-              <summary>填入示例（将替换当前正文）</summary>
+              <summary>填入示例指南（将替换当前正文）</summary>
             <button
               type="button"
               className="btn btn-secondary"
@@ -534,7 +542,7 @@ export function InputPrepPage() {
             </div>
           )}
 
-          <h3 className="sub-heading">校验报告（五类：CONSISTENT / MISSING / EXTRA / CODE_CONFLICT / SEMANTIC_CONFLICT）</h3>
+          <h3 className="sub-heading">校验报告（共 {guideAnalysis.reportItems.length} 项）</h3>
           <ul className="input-report-list">
             {guideAnalysis.reportItems.map((item, idx) => (
               <li
@@ -548,7 +556,10 @@ export function InputPrepPage() {
                 }`}
               >
                 <strong>
-                  [{item.category}] {item.code} · {item.location}
+                  <span title={`分类编码：${item.category}`}>
+                    [{REPORT_CATEGORY_LABELS[item.category] ?? item.category}]
+                  </span>{' '}
+                  {item.code} · {item.location}
                   {item.blocking ? '（阻断）' : '（不阻断）'}
                 </strong>
                 <p style={{ margin: '4px 0 0' }}>{item.message}</p>
@@ -746,7 +757,7 @@ export function InputPrepPage() {
 
           {metadataErrors.length > 0 && (
             <div className="notice notice-error" role="alert" style={{ marginTop: 12 }}>
-              <strong>元数据/caseNo 校验未通过（422 VALIDATION_FAILED）</strong>
+              <strong>文书元数据或案号校验未通过</strong>
               <ul className="detail-list">
                 {metadataErrors.map((msg) => (
                   <li key={msg}>{msg}</li>

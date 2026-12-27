@@ -1,9 +1,11 @@
 import { LocalTime } from '../ui'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useState, type FormEvent } from 'react'
+import { Link } from '../../../router'
+import { shortWorkId, workLabel } from '../stages'
+import { WorkContext } from '../workNavigation'
 import { apiRequest, getActorId, getSessionToken } from '../../../api/client'
 import { digest, withGuide, type BoundGuide } from '../../relation-render/exportRecovery'
 import { useActorId } from '../../../api/useActor'
-import { Link } from '../../../router'
 import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
 import {
   FORMAT_CONTENT_ITEMS,
@@ -72,6 +74,7 @@ type DownloadState = {
 
 const contentLabels: Record<string,string> = {
   RELATION_DATA: '关系数据', PROPOSITION_DATA: '命题数据', MERGED_RESULT: '合并结果', DIAGRAM: '论证图示',
+  SUMMARY_REPORT: '汇总报告',
 }
 const rangeLabels: Record<string,string> = {SINGLE_DOCUMENT:'单文书', WHOLE_TASK:'整任务（分卷）'}
 
@@ -96,6 +99,9 @@ export function ExportSectionPage({ workId }: { workId: string }) {
 }
 
 function ExportSession({ actorId, workId }: { actorId: string; workId: string }) {
+  const workView = useContext(WorkContext)
+  const readableName = workLabel(workView?.work?.assignment)
+  const taskName = workView?.work?.assignment?.taskName
   const [range, setRange] = useState<'SINGLE_DOCUMENT' | 'WHOLE_TASK'>('SINGLE_DOCUMENT')
   const [format, setFormat] = useState<ExportFormat>('JSON')
   const [contentItem, setContentItem] = useState(FORMAT_CONTENT_ITEMS.JSON[0])
@@ -152,8 +158,8 @@ function ExportSession({ actorId, workId }: { actorId: string; workId: string })
     setLastDownload(null)
   }, [actorId, workId])
 
-  const workView = actorScopedView(actorId, workState, null)
-  const work = workView.data
+  const workViewData = actorScopedView(actorId, workState, null)
+  const work = workViewData.data
   const [receipts, setReceipts] = useState<ExportJob[]>([])
   const [historyError, setHistoryError] = useState(false)
   useEffect(() => {
@@ -169,7 +175,17 @@ function ExportSession({ actorId, workId }: { actorId: string; workId: string })
       .then(data => {
         if (!current()) return
         if (!Array.isArray(data.jobs)) throw new Error('服务未返回作业清单')
-        setReceipts(previous => [...previous.filter(r => !data.jobs.some(j => j.jobId === r.jobId)), ...data.jobs])
+        const jobs = data.jobs
+        setReceipts(previous => [...previous.filter(r => !jobs.some(j => j.jobId === r.jobId)), ...jobs])
+        setJob(previous => {
+          if (previous && jobs.some(j => j.jobId === previous.jobId)) return previous
+          return jobs.reduce<ExportJob | null>((latest, item) => {
+            if (!latest) return item
+            const latestTime = Date.parse(latest.exportedAt ?? '') || 0
+            const itemTime = Date.parse(item.exportedAt ?? '') || 0
+            return itemTime >= latestTime ? item : latest
+          }, null)
+        })
       })
       .catch(() => {
         if (!current()) return
@@ -309,20 +325,23 @@ function ExportSession({ actorId, workId }: { actorId: string; workId: string })
   return (
     <div className="page">
       <PageHeader
-        title={`导出 · ${workId}`}
+        title="导出"
         subtitle={
           <>
             <Link to={base} className="text-link">
               ← 返回工作项概览
             </Link>
-            {work?.taskId ? ` · 任务 ${work.taskId}` : ''}
+            <span className="work-heading-meta">
+              {readableName && <span>{readableName}</span>}
+              <span title={workId}>工作项 {shortWorkId(workId)}</span>
+            </span>
           </>
         }
         actions={
           <button
             type="button"
             className="btn btn-ghost"
-            disabled={workView.loading}
+            disabled={workViewData.loading}
             onClick={() => setReloadToken((value) => value + 1)}
           >
             刷新
@@ -330,8 +349,8 @@ function ExportSession({ actorId, workId }: { actorId: string; workId: string })
         }
       />
 
-      <ErrorNotice error={workView.error} />
-      {workView.loading && <LoadingLine />}
+      <ErrorNotice error={workViewData.error} />
+      {workViewData.loading && <LoadingLine />}
 
       {work && (
         <section className="panel">
@@ -339,7 +358,7 @@ function ExportSession({ actorId, workId }: { actorId: string; workId: string })
             <span className="badge badge-ok">
               {work.stateName || work.state}
             </span>
-            <span className="badge badge-muted">任务 {work.taskId || '—'}</span>
+            <span className="badge badge-muted">任务 {taskName || work.taskId || '—'}</span>
           </div>
           <p className="hint">
             仅可导出已定稿的工作项，每次导出都会记录在审计日志中。

@@ -1,5 +1,6 @@
-import { stateLabel } from '../stages'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { shortWorkId, stateLabel, workLabel } from '../stages'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { WorkContext } from '../workNavigation'
 import { getActorId, newIdempotencyKey } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link, useUnsavedChanges } from '../../../router'
@@ -57,6 +58,8 @@ export function RelationAdjudicationPage({ workId }: { workId: string }) {
 }
 
 function Adjudication({ actorId, workId }: { actorId: string; workId: string }) {
+  const workView = useContext(WorkContext)
+  const readableName = workLabel(workView?.work?.assignment)
   const [context, setContext] = useState<AdjudicationContext | null>(null)
   const [record, setRecord] = useState<RecordView | null>(null)
   const [reports, setReports] = useState<Report[]>([])
@@ -220,11 +223,17 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
   return (
     <div className="page" data-relation-adjudication-page="work" data-work-id={workId}>
       <PageHeader
-        title={`关系裁定与定稿 · ${workId}`}
+        title="关系裁定与定稿"
         subtitle={
-          <Link to={`/platform/works/${encodeURIComponent(workId)}`} className="text-link">
-            ← 返回工作项概览
-          </Link>
+          <>
+            <Link to={`/platform/works/${encodeURIComponent(workId)}`} className="text-link">
+              ← 返回工作项概览
+            </Link>
+            <span className="work-heading-meta">
+              {readableName && <span>{readableName}</span>}
+              <span title={workId}>工作项 {shortWorkId(workId)}</span>
+            </span>
+          </>
         }
       />
       <ErrorNotice error={error} />
@@ -312,10 +321,12 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
           </section>}
 
           <section className="panel" data-relation-adjudication-record>
-            <h2>逐条差异认定与疑难续办</h2>
-            <button type="button" className="btn btn-secondary" aria-expanded={!folded} onClick={()=>setFolded(!folded)}>
-              {folded?'展开认定面板':'收起认定面板'}
-            </button>
+            <div className="section-head">
+              <h2>逐条差异认定与疑难续办</h2>
+              <button type="button" className="btn btn-ghost" aria-expanded={!folded} onClick={()=>setFolded(!folded)}>
+                {folded?'展开认定面板':'收起认定面板'}
+              </button>
+            </div>
             <div className="paper-fold" data-closed={folded} inert={folded}><div>
             {report && !readOnly && <>
               <p>{candidates.length

@@ -5,6 +5,7 @@ import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { submitWorkflowAction } from '../workflowActions'
 import { ErrorNotice, JsonDetails } from '../ui'
+import { REOPEN_STATUS_LABELS, listReopenRequests, rememberReopenRequest, updateReopenStatus, type ReopenRecord } from '../reopenStore'
 
 type WorkflowActionsProps = {
   rights: ReturnType<typeof workRights>
@@ -14,6 +15,10 @@ type WorkflowActionsProps = {
   etag?: string
   submissionDigest?: string | null
   relationSubmissionDigest?: string | null
+  assignment?: {
+    proposition?: { annotatorIds?: string[]; adjudicatorId?: string | null }
+    relation?: { annotatorIds?: string[]; adjudicatorId?: string | null }
+  }
   onChanged: () => void
 }
 
@@ -42,6 +47,7 @@ export function WorkflowActions({
   etag,
   submissionDigest,
   relationSubmissionDigest,
+  assignment,
   onChanged,
 }: WorkflowActionsProps) {
   const actorId = useActorId()
@@ -68,6 +74,17 @@ export function WorkflowActions({
   const [reopenReqId, setReopenReqId] = useState('')
   const [reopenReason, setReopenReason] = useState('')
   const [reopenImpact, setReopenImpact] = useState('')
+  const [reopenRecords, setReopenRecords] = useState<ReopenRecord[]>([])
+
+  useEffect(() => {
+    setReopenRecords(listReopenRequests(workId))
+  }, [workId, actorId])
+
+  useEffect(() => {
+    const roundInfo = round === 'PROPOSITION' ? assignment?.proposition : assignment?.relation
+    setAnnotatorIds(roundInfo?.annotatorIds?.join(', ') ?? '')
+    setAdjudicatorId(roundInfo?.adjudicatorId ?? '')
+  }, [round, workId, actorId])
 
   useEffect(() => {
     setFreezeDigest(submissionDigest ?? '')
@@ -213,6 +230,15 @@ export function WorkflowActions({
         const requestId = (data as Record<string, unknown>).requestId
         if (typeof requestId === 'string') {
           setReopenReqId(requestId)
+          setReopenRecords(rememberReopenRequest({
+            requestId,
+            workId,
+            reason: reopenReason.trim() || undefined,
+            impact: reopenImpact.trim() || undefined,
+            status: 'SUBMITTED',
+            createdBy: actorId,
+            createdAt: new Date().toISOString(),
+          }))
         }
       }
     })
@@ -229,6 +255,7 @@ export function WorkflowActions({
       step === 'approve' ? '审批回退申请' : '执行回退',
       `reopen-requests/${encodeURIComponent(reqId)}/${step}`,
       {},
+      () => setReopenRecords(updateReopenStatus(workId, reqId, step === 'approve' ? 'APPROVED' : 'EXECUTED')),
     )
   }
 
@@ -468,6 +495,24 @@ export function WorkflowActions({
               </button>
             </div>
           </form>}
+          {reopenRecords.length > 0 && (
+            <div className="reopen-records">
+              <h3 className="sub-heading">本工作项回退申请（本机记录）</h3>
+              <ul className="reopen-list">
+                {reopenRecords.map((record) => (
+                  <li key={record.requestId}>
+                    <div>
+                      <code>{record.requestId}</code>
+                      <span className="badge badge-muted">{REOPEN_STATUS_LABELS[record.status]}</span>
+                      {record.reason && <span className="muted"> · {record.reason}</span>}
+                    </div>
+                    <button type="button" className="btn btn-ghost btn-sm"
+                      onClick={() => setReopenReqId(record.requestId)}>填入编号</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {rights.ra && reopenReqId && <p role="status">申请编号 <code>{reopenReqId}</code>，请交给任务创建者审批。</p>}
           {(rights.owner || rights.pa) && <div className="form-grid">
             <label className="field field-wide">

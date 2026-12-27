@@ -102,6 +102,9 @@ export function AccountsPage() {
   const [message, setMessage] = useState<string | null>(null)
   const [resetFor, setResetFor] = useState<AccountView | null>(null)
   const [newPassword, setNewPassword] = useState('')
+  const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
 
   useEffect(() => {
     let activeRequest = true
@@ -137,6 +140,21 @@ export function AccountsPage() {
   const accounts = view.data.accounts
   const loading = view.loading
   const error = view.error
+  const keyword = query.trim().toLowerCase()
+  const filtered = accounts.filter((account) => {
+    if (roleFilter && !account.roles.includes(roleFilter)) return false
+    if (statusFilter === 'active' && !account.active) return false
+    if (statusFilter === 'inactive' && account.active) return false
+    if (!keyword) return true
+    const haystack = [
+      account.userId,
+      account.classId ?? '',
+      ...account.roles,
+      ...account.systemPermissions,
+    ].join(' ').toLowerCase()
+    return haystack.includes(keyword)
+  })
+  const hasFilters = !!keyword || !!roleFilter || statusFilter !== 'all'
 
   const beginCreate = () => {
     setEditing(null)
@@ -402,11 +420,58 @@ export function AccountsPage() {
       <section className="panel">
         <div className="section-head">
           <h2>账号列表</h2>
-          <span className="muted">共 {view.data.total} 个账号</span>
+          <span className="muted">
+            共 {view.data.total} 个账号{hasFilters ? ` · 筛选后 ${filtered.length} 个` : ''}
+          </span>
+        </div>
+        <div className="filter-grid">
+          <label className="field">
+            <span>搜索账号 / 班级 / 角色</span>
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="输入账号、班级或角色关键字"
+              aria-label="搜索账号"
+            />
+          </label>
+          <label className="field">
+            <span>按角色筛选</span>
+            <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+              <option value="">全部角色</option>
+              {ROLE_OPTIONS.map((role) => (
+                <option key={role.code} value={role.code}>{role.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>按状态筛选</span>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as 'all' | 'active' | 'inactive')}
+            >
+              <option value="all">全部状态</option>
+              <option value="active">启用</option>
+              <option value="inactive">停用</option>
+            </select>
+          </label>
+          {hasFilters && (
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => { setQuery(''); setRoleFilter(''); setStatusFilter('all') }}
+              >
+                清空筛选
+              </button>
+            </div>
+          )}
         </div>
         {loading && <LoadingLine />}
         {!loading && !error && accounts.length === 0 && <EmptyLine label="暂无账号" />}
-        {!loading && accounts.length > 0 && (
+        {!loading && !error && accounts.length > 0 && filtered.length === 0 && (
+          <EmptyLine label="没有符合筛选条件的账号" />
+        )}
+        {!loading && accounts.length > 0 && filtered.length > 0 && (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -421,7 +486,7 @@ export function AccountsPage() {
                 </tr>
               </thead>
               <tbody>
-                {accounts.map((account) => (
+                {filtered.map((account) => (
                   <tr key={account.userId}>
                     <td>
                       <code>{account.userId}</code>

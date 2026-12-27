@@ -24,14 +24,39 @@ export function stateLabel(state: string) {
   return stages.find(step => step[0] === state)?.[1] ?? state
 }
 
-type Round = { annotatorIds?: string[]; adjudicatorId?: string }
+type Round = { annotatorIds?: string[]; adjudicatorId?: string | null }
 type Assignment = { proposition?: Round; relation?: Round }
-type Scope = { archived: boolean; advanceMode: string; works: {workId: string; currentAssignments: Assignment}[] }
+type Scope = {
+  name?: string
+  archived: boolean
+  advanceMode: string
+  documents?: { docId: string; title?: string; caseNo?: string }[]
+  works: { workId: string; docId?: string; currentAssignments: Assignment }[]
+}
 
 export async function loadAssignment(taskId: string, workId: string) {
   const task = await apiRequest<Scope>('annotation/tasks/' + encodeURIComponent(taskId))
-  const current = task.works.find(w => w.workId === workId)?.currentAssignments
-  return { current, archived: task.archived, manual: task.advanceMode === 'MANUAL' }
+  const work = task.works.find(w => w.workId === workId)
+  const doc = task.documents?.find(d => d.docId === work?.docId)
+  return {
+    current: work?.currentAssignments,
+    archived: task.archived,
+    manual: task.advanceMode === 'MANUAL',
+    taskName: task.name?.trim() || '',
+    docTitle: doc?.title?.trim() || '',
+    docCaseNo: doc?.caseNo?.trim() || '',
+  }
+}
+
+export function shortWorkId(workId: string) {
+  return workId.length > 14 ? `…${workId.slice(-10)}` : workId
+}
+
+export function workLabel(assignment?: Awaited<ReturnType<typeof loadAssignment>>) {
+  if (!assignment) return ''
+  const names = [assignment.taskName, assignment.docTitle]
+    .filter((name, index, list): name is string => !!name && list.indexOf(name) === index)
+  return names.join(' · ')
 }
 
 export function workRights(me: MeView | null, owner: boolean, assignment?: Awaited<ReturnType<typeof loadAssignment>>) {

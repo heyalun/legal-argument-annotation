@@ -1,9 +1,10 @@
-import { lazy, useEffect, useState } from 'react'
+import { lazy, useContext, useEffect, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import type { AuthorizedComparison } from '../../relation-render/graph/projectReport'
-import { loadAuthorizedComparison } from '../authorizedComparison'
+import { canReadAuthorizedComparison, loadAuthorizedComparison } from '../authorizedComparison'
 import { PageHeader } from '../ui'
+import { WorkContext } from '../workNavigation'
 
 const WorkCutPage = lazy(() => import('../../input/WorkCutPage').then(m => ({ default: m.WorkCutPage })))
 const WorkPropositionPage = lazy(() => import('../../proposition/WorkPropositionPage').then(m => ({ default: m.WorkPropositionPage })))
@@ -15,6 +16,8 @@ const RelationAdjudicationPage = lazy(() => import('./RelationAdjudicationPage')
 
 function AuthorizedGraphPage({ workId }: { workId: string }) {
   const actorId = useActorId()
+  const navigation = useContext(WorkContext)
+  const canReadComparison = canReadAuthorizedComparison(navigation?.rights)
   const [refreshTick, setRefreshTick] = useState(0)
   const [authorizedComparison, setAuthorizedComparison] = useState<AuthorizedComparison | null>(
     null,
@@ -35,7 +38,7 @@ function AuthorizedGraphPage({ workId }: { workId: string }) {
   useEffect(() => {
     // 主体/工作项/刷新变化先清空旧对照，撤权、报告失效或切换在途回包一律不保留旧图。
     setAuthorizedComparison(null)
-    if (!actorId) return
+    if (!actorId || !canReadComparison) return
     let active = true
     loadAuthorizedComparison({ workId, requestActor: actorId }).then((outcome) => {
       if (!active) return
@@ -44,7 +47,7 @@ function AuthorizedGraphPage({ workId }: { workId: string }) {
     return () => {
       active = false
     }
-  }, [actorId, workId, refreshTick])
+  }, [actorId, workId, refreshTick, canReadComparison])
 
   return (
     <WorkGraphPage
