@@ -63,7 +63,12 @@ export type Endpoint = Pick<Operand,'kind'|'id'>
 export const keyOf = (o: Endpoint) => JSON.stringify([o.kind,o.id])
 
 // 同一组的旧成员仅限制新增的直接引用，历史树按保存的 ID 展开。
-export function choices(points: readonly Point[], rows: Row[], kind: Kind, target: boolean) {
+export function choices(
+  points: readonly Point[],
+  rows: readonly Pick<Row, 'relationId' | 'seq' | 'kind' | 'operands' | 'expression'>[],
+  kind: Kind,
+  target: boolean,
+) {
   const byId = new Map(points.map(p => [p.id,p]))
   const old = new Set<string>()
   if (kind !== 'I') for (const r of rows) {

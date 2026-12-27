@@ -28,7 +28,7 @@ export function GraphPreview({ layout }: { layout: Layout }) {
   const hasCycle = Boolean(layout.cycle)
   return <div style={{overflow:'auto', maxHeight:480}}>
     {hasCycle && <p role="status" data-cycle-warning="true" style={{margin:'0 0 6px', color:'#9a5b08'}}>
-      结构存在循环，请检查关系方向；当前预览已高亮环节点与边，不满足导出条件（FR-F8-07）。
+      结构存在循环，请检查关系方向；当前预览已高亮环节点与边，不满足导出条件。
     </p>}
     <svg role="img" aria-label="本人草稿预览" width={width} height={height}
       style={{display:'block', margin:'auto', opacity:.85}}>

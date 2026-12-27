@@ -15,6 +15,16 @@ test('输入域纯前端逻辑与唯一 15 码字典、初切、编辑预警及�
   try {
     const logic = await server.ssrLoadModule('/src/features/input/inputLogic.ts')
 
+    const range = (start, end, auto = { start16: 63, end16: 326 }) =>
+      logic.resolveReasoningRange('文'.repeat(360), auto, start, end).range
+    assert.deepEqual(range('', ''), { start16: 63, end16: 326 })
+    assert.deepEqual(range('100', ''), { start16: 100, end16: 326 })
+    assert.deepEqual(range('', '300'), { start16: 63, end16: 300 })
+    assert.deepEqual(range('100', '326'), { start16: 100, end16: 326 })
+    assert.equal(range('100', '', null), null)
+    for (const bad of ['-1', '3.2', '1e2', '330', 'abc']) assert.equal(range(bad, ''), null)
+    assert.equal(logic.resolveReasoningRange('甲😀乙', undefined, '2', '4').range, null)
+
     // 1. 标签字典闭集（15 码，无 GM-C / Non）
     assert.deepEqual(
       [...logic.VALID_LABEL_CODES].sort(),
@@ -192,8 +202,8 @@ test('InputPrepPage 与 WorkCutPage SSR 渲染结构完整且无运行时错误'
       createElement(RouterProvider, null, createElement(InputPrepPage)),
     )
     assert.ok(prepHtml.includes('data-input-page="prep"'))
-    assert.ok(prepHtml.includes('输入准备（F1 指南与文书导入）'))
-    assert.ok(prepHtml.includes('POST /guides/import'))
+    assert.ok(prepHtml.includes('输入准备 · 指南与文书导入'))
+    assert.ok(prepHtml.includes('提交指南导入'))
     assert.ok(prepHtml.includes('gRev-v1.2'))
 
     // 未鉴权/未加载成功工作项时不得渲染编辑区与可点击提交/重置按钮（PR #58 走查修复）
@@ -217,9 +227,9 @@ test('InputPrepPage 与 WorkCutPage SSR 渲染结构完整且无运行时错误'
     assert.ok(cutHtml.includes('data-input-page="work-cut"'))
     assert.ok(cutHtml.includes('data-work-id="w_demo_01"'))
     assert.ok(cutHtml.includes('data-panel="cut-editor"'))
-    assert.ok(cutHtml.includes('切分对齐（F3）'))
-    assert.ok(cutHtml.includes('SRS 差异率'))
-    assert.ok(cutHtml.includes('POST /works/{w}/cut-verify-pass'))
+    assert.ok(cutHtml.includes('切分对齐'))
+    assert.ok(cutHtml.includes('差异率阈值'))
+    assert.ok(cutHtml.includes('请求切割校验放行'))
   } finally {
     await server.close()
     if (prevWindow === undefined) {

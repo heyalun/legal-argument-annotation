@@ -53,3 +53,29 @@
 .rr-editor button.rr-node[aria-pressed=true] { background:#fff0c5; outline:2px solid #ba7500; color:#533100 }
 .rr-map-tools { margin:0 0 16px; padding:0 8px }
 .rr-map-tools strong { flex:1 1 170px }
+
+.rr-switch-dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 24px;
+  color: var(--ink, #14203c);
+  background: var(--surface, #fffaf3);
+  border: 1px solid var(--border, #ded5ca);
+  border-radius: 10px;
+  box-shadow: 0 14px 48px #14203c33;
+}
+.rr-switch-dialog::backdrop { background: #14203c66 }
+.rr-switch-dialog .rr-change-target {
+  padding: 10px 12px;
+  background: var(--apricot, #fbe6d6);
+  border-left: 3px solid var(--orange, #ff9048);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rr-change-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px }
+.rr-editor .rr-change-actions button:last-child {
+  color: var(--ink, #14203c);
+  background: var(--orange, #ff9048);
+  border-color: transparent;
+  font-weight: 600;
+}
+.rr-switch-dialog #rr-change-info { margin: 14px 0 20px; line-height: 1.7 }

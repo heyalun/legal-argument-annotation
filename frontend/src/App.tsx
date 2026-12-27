@@ -1,20 +1,35 @@
-import type { ReactNode } from 'react'
+import { Component, lazy, Suspense, type ReactNode } from 'react'
+import { LoadingLine } from './features/platform/ui'
 import { matchRoute, Redirect, RouterProvider, useRouter } from './router'
 import { useSessionToken } from './api/useActor'
 import { PlatformLayout } from './features/platform/PlatformLayout'
-import { AccountsPage } from './features/platform/pages/AccountsPage'
-import { AuditPage } from './features/platform/pages/AuditPage'
-import { BackupPage } from './features/platform/pages/BackupPage'
 import { DashboardPage } from './features/platform/pages/DashboardPage'
-import { InputPrepPage } from './features/input'
 import { LoginPage } from './features/platform/pages/LoginPage'
 import { NotFoundPage } from './features/platform/pages/NotFoundPage'
-import { NotificationsPage } from './features/platform/pages/NotificationsPage'
-import { TaskDetailPage } from './features/platform/pages/TaskDetailPage'
-import { TasksPage } from './features/platform/pages/TasksPage'
-import { TeachingPage } from './features/platform/pages/TeachingPage'
-import { WorkDetailPage } from './features/platform/pages/WorkDetailPage'
-import { WorkSectionPage } from './features/platform/pages/WorkSectionPage'
+
+const AccountsPage = lazy(() => import('./features/platform/pages/AccountsPage').then(m => ({ default: m.AccountsPage })))
+const AuditPage = lazy(() => import('./features/platform/pages/AuditPage').then(m => ({ default: m.AuditPage })))
+const BackupPage = lazy(() => import('./features/platform/pages/BackupPage').then(m => ({ default: m.BackupPage })))
+const InputPrepPage = lazy(() => import('./features/input/InputPrepPage').then(m => ({ default: m.InputPrepPage })))
+const NotificationsPage = lazy(() => import('./features/platform/pages/NotificationsPage').then(m => ({ default: m.NotificationsPage })))
+const TaskDetailPage = lazy(() => import('./features/platform/pages/TaskDetailPage').then(m => ({ default: m.TaskDetailPage })))
+const TasksPage = lazy(() => import('./features/platform/pages/TasksPage').then(m => ({ default: m.TasksPage })))
+const TeachingPage = lazy(() => import('./features/platform/pages/TeachingPage').then(m => ({ default: m.TeachingPage })))
+const WorkDetailPage = lazy(() => import('./features/platform/pages/WorkDetailPage').then(m => ({ default: m.WorkDetailPage })))
+const WorkSectionPage = lazy(() => import('./features/platform/pages/WorkSectionPage').then(m => ({ default: m.WorkSectionPage })))
+
+class PageBoundary extends Component<{children: ReactNode}> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <section className="panel" role="alert">
+      <h2>页面加载失败</h2>
+      <p>请检查网络连接后重新加载。刷新可能丢失未保存的内容。</p>
+      <button className="btn btn-secondary" onClick={() => window.location.reload()}>重新加载</button>
+    </section>
+  }
+}
 
 type RouteDef = {
   pattern: string
@@ -69,7 +84,11 @@ function AppShell() {
   }
   return (
     <PlatformLayout>
-      <AppRoutes />
+      <PageBoundary key={location.path}>
+        <Suspense fallback={<LoadingLine label="正在打开页面…" />}>
+          <AppRoutes />
+        </Suspense>
+      </PageBoundary>
     </PlatformLayout>
   )
 }

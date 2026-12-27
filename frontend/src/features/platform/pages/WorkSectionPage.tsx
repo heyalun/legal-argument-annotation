@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
-import { WorkCutPage } from '../../input'
-import { WorkPropositionPage } from '../../proposition'
-import { WorkRelationPage } from '../../relation-render/editor/WorkRelationPage'
-import { WorkGraphPage } from '../../relation-render/graph/WorkGraphPage'
 import type { AuthorizedComparison } from '../../relation-render/graph/projectReport'
 import { loadAuthorizedComparison } from '../authorizedComparison'
 import { PageHeader } from '../ui'
-import { CompareSectionPage } from './CompareSectionPage'
-import { ExportSectionPage } from './ExportSectionPage'
-import { RelationAdjudicationPage } from './RelationAdjudicationPage'
+
+const WorkCutPage = lazy(() => import('../../input/WorkCutPage').then(m => ({ default: m.WorkCutPage })))
+const WorkPropositionPage = lazy(() => import('../../proposition/WorkPropositionPage').then(m => ({ default: m.WorkPropositionPage })))
+const WorkRelationPage = lazy(() => import('../../relation-render/editor/WorkRelationPage').then(m => ({ default: m.WorkRelationPage })))
+const WorkGraphPage = lazy(() => import('../../relation-render/graph/WorkGraphPage').then(m => ({ default: m.WorkGraphPage })))
+const CompareSectionPage = lazy(() => import('./CompareSectionPage').then(m => ({ default: m.CompareSectionPage })))
+const ExportSectionPage = lazy(() => import('./ExportSectionPage').then(m => ({ default: m.ExportSectionPage })))
+const RelationAdjudicationPage = lazy(() => import('./RelationAdjudicationPage').then(m => ({ default: m.RelationAdjudicationPage })))
 
 function AuthorizedGraphPage({ workId }: { workId: string }) {
   const actorId = useActorId()

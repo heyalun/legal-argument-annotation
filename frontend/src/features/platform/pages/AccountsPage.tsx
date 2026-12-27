@@ -47,6 +47,32 @@ function toggle(values: string[], code: string, checked: boolean): string[] {
   return values.filter((item) => item !== code)
 }
 
+function AccountChoices({ title, hint, options, selected, onChange }: {
+  title: string
+  hint: string
+  options: { code: string; label: string }[]
+  selected: string[]
+  onChange: (values: string[]) => void
+}) {
+  return (
+    <fieldset className="account-choices">
+      <legend>{title}<small>{hint}</small></legend>
+      <div>
+        {options.map(({ code, label }) => (
+          <label key={code}>
+            <input
+              type="checkbox"
+              checked={selected.includes(code)}
+              onChange={event => onChange(toggle(selected, code, event.target.checked))}
+            />
+            <span><strong>{label}</strong><small>{code}</small></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 function formatCodes(codes: string[], labels: Record<string, string>): string {
   if (codes.length === 0) return '—'
   return codes.map((code) => labels[code] ?? code).join('、')
@@ -143,12 +169,12 @@ export function AccountsPage() {
     setMessage(null)
     if (!editing) {
       if (!userId.trim()) {
-        setFormError(new Error('请填写 userId'))
+        setFormError(new Error('请填写账号'))
         return
       }
       const length = Array.from(password).length
       if (password.trim().length === 0 || length < 8 || length > 128) {
-        setFormError(new Error('密码须为非空白且长度在 8–128 个 Unicode 码点之间'))
+        setFormError(new Error('请输入 8–128 个字符，密码不能全为空格。'))
         return
       }
     }
@@ -211,7 +237,7 @@ export function AccountsPage() {
     setMessage(null)
     const length = Array.from(newPassword).length
     if (newPassword.trim().length === 0 || length < 8 || length > 128) {
-      setFormError(new Error('密码须为非空白且长度在 8–128 个 Unicode 码点之间'))
+      setFormError(new Error('请输入 8–128 个字符，密码不能全为空格。'))
       return
     }
     setSubmitting(true)
@@ -247,7 +273,7 @@ export function AccountsPage() {
     <div className="page">
       <PageHeader
         title="账号管理"
-        subtitle="管理员创建与维护账号（FR-F14-09）：不提供自助注册；创建、维护与重置密码均需系统权限 ACCOUNT_MANAGE，密码明文不回显。"
+        subtitle="创建或维护账号，分配角色和权限，或重置密码。"
         actions={
           <button
             type="button"
@@ -276,12 +302,12 @@ export function AccountsPage() {
             </button>
           )}
         </div>
-        <form onSubmit={submitAccount}>
+        <form className="account-form" onSubmit={submitAccount}>
           <div className="filter-grid">
             <label className="field">
-              <span>userId</span>
+              <span>账号</span>
               <input
-                value={userId}
+                required value={userId}
                 readOnly={Boolean(editing)}
                 onChange={(event) => setUserId(event.target.value)}
                 placeholder="例如 u_teacher_01"
@@ -290,9 +316,9 @@ export function AccountsPage() {
             </label>
             {!editing && (
               <label className="field">
-                <span>初始密码（8–128 码点）</span>
+                <span>初始密码（8–128 个字符）</span>
                 <input
-                  type="password"
+                  required type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
@@ -309,51 +335,16 @@ export function AccountsPage() {
             </label>
           </div>
 
-          <fieldset className="fieldset">
-            <legend>业务角色（七类，可兼任）</legend>
-            <div className="form-actions">
-              {ROLE_OPTIONS.map((role) => (
-                <label key={role.code}>
-                  <input
-                    type="checkbox"
-                    checked={roles.includes(role.code)}
-                    onChange={(event) =>
-                      setRoles((current) => toggle(current, role.code, event.target.checked))
-                    }
-                  />{' '}
-                  {role.label}（{role.code}）
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <AccountChoices title="业务角色" hint="可多选" options={ROLE_OPTIONS}
+            selected={roles} onChange={setRoles} />
+          <AccountChoices title="系统权限" hint="独立授权，不计入业务角色" options={PERMISSION_OPTIONS}
+            selected={systemPermissions} onChange={setSystemPermissions} />
 
-          <fieldset className="fieldset">
-            <legend>系统权限（不计入业务角色）</legend>
-            <div className="form-actions">
-              {PERMISSION_OPTIONS.map((permission) => (
-                <label key={permission.code}>
-                  <input
-                    type="checkbox"
-                    checked={systemPermissions.includes(permission.code)}
-                    onChange={(event) =>
-                      setSystemPermissions((current) =>
-                        toggle(current, permission.code, event.target.checked),
-                      )
-                    }
-                  />{' '}
-                  {permission.label}（{permission.code}）
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <label>
-            <input
-              type="checkbox"
-              checked={active}
-              onChange={(event) => setActive(event.target.checked)}
-            />{' '}
-            账号启用（停用后下一次认证即 401，角色与权限变更立即生效）
+          <label className="account-status">
+            <input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} />
+            <span><strong>账号启用</strong>
+              <small>停用后，下次登录将被拒绝（401）。角色和权限变更立即生效。</small>
+            </span>
           </label>
 
           <ErrorNotice error={formError} />
@@ -393,9 +384,9 @@ export function AccountsPage() {
           </div>
           <form onSubmit={submitReset} className="form-actions">
             <label className="field">
-              <span>新密码（8–128 码点）</span>
+              <span>新密码（8–128 个字符）</span>
               <input
-                type="password"
+                required type="password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
                 autoComplete="new-password"
@@ -420,7 +411,7 @@ export function AccountsPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>userId</th>
+                  <th>账号</th>
                   <th>角色</th>
                   <th>班级</th>
                   <th>系统权限</th>

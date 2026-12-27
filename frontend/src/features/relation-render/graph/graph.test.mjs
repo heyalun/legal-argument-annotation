@@ -686,7 +686,8 @@ test('F8 对照视图组件：并排通道、红色虚线差异边、环高亮�
 
     const unavailable = renderToStaticMarkup(createElement(viewModule.ComparisonUnavailable, { workId: 'w_t_1_doc_001' }))
     assert.ok(unavailable.includes('data-comparison-unavailable="true"'))
-    assert.ok(unavailable.includes('缺少甲侧授权对照接口'))
+    assert.ok(unavailable.includes('未取得当前有效的授权对照报告'))
+    assert.equal(unavailable.includes('缺少甲侧授权对照接口'), false)
     assert.ok(unavailable.includes('RELATION_TYPE_MISMATCH'))
     assert.ok(unavailable.includes('lanes[].differences'))
     assert.ok(unavailable.includes('不补造差异'))

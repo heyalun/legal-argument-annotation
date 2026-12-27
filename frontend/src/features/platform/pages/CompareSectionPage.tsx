@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react'
-import { apiRequest, getActorId } from '../../../api/client'
+import { useContext, useEffect, useState } from 'react'
+import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
-import { actorScopedView, type ActorScopedLoad } from '../actorScoped'
+import { WorkContext } from '../workNavigation'
 import {
   loadCompareReports,
   submitCompareAction,
   type CompareRound,
 } from '../compareActions'
-import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
-
-type WorkSummary = {
-  workId: string
-  taskId?: string
-  docId?: string
-  dRev?: string
-  gRev?: string
-  state: string
-  stateName?: string
-  activePRev?: string | null
-  submissionDigest?: string | null
-  revision?: number
-  etag?: string
-}
+import { ErrorNotice, JsonDetails, LoadingLine, LocalTime, PageHeader } from '../ui'
 
 type ElementView = {
   elementId?: string
@@ -413,9 +399,9 @@ function RelationResult({ report }: { report: CompareReport }) {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>elementId</th>
-                  <th>displayNo</th>
-                  <th>typeCode</th>
+                  <th>要素编号</th>
+                  <th>显示序号</th>
+                  <th>类型编码</th>
                 </tr>
               </thead>
               <tbody>
@@ -446,6 +432,7 @@ function ReportBody({ report }: { report: CompareReport }) {
           <p>{report.message || '存在上游差异提示'}</p>
         </div>
       )}
+      <details className="json-details"><summary>报告版本与技术详情</summary>
       <dl className="meta-grid">
         {report.reportId && (
           <div>
@@ -457,7 +444,7 @@ function ReportBody({ report }: { report: CompareReport }) {
         )}
         <div>
           <dt>轮次</dt>
-          <dd>{report.round || '—'}</dd>
+          <dd>{report.round === 'PROPOSITION' ? '命题轮' : report.round === 'RELATION' ? '关系轮' : '—'}</dd>
         </div>
         <div>
           <dt>算法</dt>
@@ -489,6 +476,7 @@ function ReportBody({ report }: { report: CompareReport }) {
           </div>
         )}
       </dl>
+      </details>
       {report.round === 'RELATION' ? (
         <RelationResult report={report} />
       ) : (
@@ -502,13 +490,12 @@ function ReportBody({ report }: { report: CompareReport }) {
 export function CompareSectionPage({ workId }: { workId: string }) {
   const actorId = useActorId()
   const [round, setRound] = useState<CompareRound>('PROPOSITION')
-  const [workState, setWorkState] = useState<ActorScopedLoad<WorkSummary | null>>({
-    actorId: null,
-    data: null,
-    loading: false,
-    error: null,
-  })
-  const [reloadToken, setReloadToken] = useState(0)
+  const workView = useContext(WorkContext)
+  const work = workView?.work
+  const rights = workView?.rights
+  const permitted = round === 'PROPOSITION' ? rights?.pa : rights?.ra
+  const atStage = work?.state === (round === 'PROPOSITION' ? 'PENDING_PROPOSITION_ADJUDICATION' : 'PENDING_RELATION_ADJUDICATION')
+  const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [result, setResult] = useState<CompareReport | null>(null)
@@ -518,30 +505,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
   const [reportsError, setReportsError] = useState<unknown>(null)
 
   useEffect(() => {
-    let active = true
-    const requestActor = actorId
-    setWorkState((prev) =>
-      prev.actorId === requestActor && prev.data?.workId === workId
-        ? { ...prev, loading: true, error: null }
-        : { actorId: requestActor, data: null, loading: true, error: null },
-    )
-    apiRequest<WorkSummary>(`annotation/works/${encodeURIComponent(workId)}`)
-      .then((data) => {
-        if (active) {
-          setWorkState({ actorId: requestActor, data, loading: false, error: null })
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setWorkState({ actorId: requestActor, data: null, loading: false, error: err })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [workId, actorId, reloadToken])
-
-  useEffect(() => {
+    setLoaded(false)
     setBusy(null)
     setActionError(null)
     setResult(null)
@@ -551,19 +515,11 @@ export function CompareSectionPage({ workId }: { workId: string }) {
     setReportsError(null)
   }, [actorId, workId, round])
 
-  const workView = actorScopedView(actorId, workState, null)
-  const work = workView.data
-
   useEffect(() => {
-    if (!work) {
-      return
-    }
-    if (work.state === 'PENDING_RELATION_ADJUDICATION') {
-      setRound('RELATION')
-    } else if (work.state === 'PENDING_PROPOSITION_ADJUDICATION') {
-      setRound('PROPOSITION')
-    }
-  }, [actorId, workId, work?.state])
+    if (!rights || busy) return
+    if (rights.ra && (!rights.pa || work?.state === 'PENDING_RELATION_ADJUDICATION')) setRound('RELATION')
+    else if (rights.pa) setRound('PROPOSITION')
+  }, [rights?.pa, rights?.ra, work?.state])
 
   const runCompare = async (action: 'compare' | 'save-report') => {
     const requestActor = actorId
@@ -592,6 +548,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
             setReportsError(listOutcome.error)
           } else {
             const list = listOutcome.data as ReportListResponse
+            setLoaded(true)
             setReports(list.reports ?? [])
             setReportsTotal(list.total ?? list.reports?.length ?? 0)
           }
@@ -623,6 +580,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
         return
       }
       const list = outcome.data as ReportListResponse
+      setLoaded(true)
       setReports(list.reports ?? [])
       setReportsTotal(list.total ?? list.reports?.length ?? 0)
     } finally {
@@ -634,7 +592,8 @@ export function CompareSectionPage({ workId }: { workId: string }) {
   }
 
   const base = `/platform/works/${encodeURIComponent(workId)}`
-  const disabled = busy !== null
+  if (!workView) return <LoadingLine />
+  const disabled = busy !== null || workView.loading
 
   return (
     <div className="page">
@@ -653,7 +612,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
             type="button"
             className="btn btn-ghost"
             disabled={workView.loading}
-            onClick={() => setReloadToken((value) => value + 1)}
+            onClick={workView.refresh}
           >
             刷新
           </button>
@@ -667,21 +626,23 @@ export function CompareSectionPage({ workId }: { workId: string }) {
         <section className="panel">
           <div className="badge-row">
             <span className="badge badge-ok">
-              {work.state}
-              {work.stateName ? ` · ${work.stateName}` : ''}
+              {work.stateName || work.state}
             </span>
-            {work.activePRev && <span className="badge badge-muted">pRev {work.activePRev}</span>}
+            {work.activePRev && <span className="badge badge-muted">命题版本 {work.activePRev}</span>}
           </div>
           <p className="hint">
-            正式比对只读派生，不要求 If-Match 或 Idempotency-Key；仅待命题裁定 / 待关系裁定状态可运行。
-            当前提交摘要：<code>{work.submissionDigest ?? '—'}</code>
+            {!permitted ? '仅当前轮次的裁定者可操作。' : !rights?.writable || !atStage
+              ? '当前仅可查阅历史报告。' : '可以先查看差异，再保存正式报告。'}
           </p>
+          <details className="json-details"><summary>技术详情</summary>
+            当前提交摘要：<code>{work.submissionDigest ?? '—'}</code>
+          </details>
           <div className="form-actions">
             <button
               type="button"
               className={round === 'PROPOSITION' ? 'btn btn-primary' : 'btn btn-secondary'}
               onClick={() => setRound('PROPOSITION')}
-              disabled={disabled}
+              disabled={disabled || !rights?.pa}
             >
               命题轮比对
             </button>
@@ -689,7 +650,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
               type="button"
               className={round === 'RELATION' ? 'btn btn-primary' : 'btn btn-secondary'}
               onClick={() => setRound('RELATION')}
-              disabled={disabled}
+              disabled={disabled || !rights?.ra}
             >
               关系轮比对
             </button>
@@ -701,15 +662,14 @@ export function CompareSectionPage({ workId }: { workId: string }) {
         <div className="section-head">
           <h2>正式比对与报告</h2>
           <span className="muted">
-            {round === 'PROPOSITION' ? 'proposition-compare' : 'relation-compare'}
-            {busy ? ` · ${busy}中…` : ''}
+            {round === 'PROPOSITION' ? '命题轮' : '关系轮'}
           </span>
         </div>
         <div className="form-actions">
           <button
             type="button"
             className="btn btn-primary"
-            disabled={disabled}
+            disabled={disabled || !permitted || !atStage || !rights?.writable}
             onClick={() => void runCompare('compare')}
           >
             {busy === 'compare' ? '比对中…' : '运行只读比对'}
@@ -717,13 +677,13 @@ export function CompareSectionPage({ workId }: { workId: string }) {
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={disabled}
+            disabled={disabled || !permitted || !atStage || !rights?.writable}
             onClick={() => void runCompare('save-report')}
           >
             {busy === 'save-report' ? '保存中…' : '保存不可变比对报告'}
           </button>
           <span className="hint">
-            保存报告自动生成 Idempotency-Key，写审计但不改工作项状态与版本。
+            保存报告不会改变工作项状态。
           </span>
         </div>
         {actionError ? (
@@ -736,7 +696,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
           <div className="workflow-result">
             <div className="badge-row">
               <span className="badge badge-ok">{result.reportId ? '已保存的比对报告' : '只读比对结果'}</span>
-              {result.current && <span className="badge badge-ok">current</span>}
+              {result.current && <span className="badge badge-ok">当前有效</span>}
             </div>
             <ReportBody report={result} />
           </div>
@@ -747,14 +707,14 @@ export function CompareSectionPage({ workId }: { workId: string }) {
         <div className="section-head">
           <h2>历史比对报告</h2>
           <span className="muted">
-            共 {reportsTotal} 份 · 仅当前有效裁定者可回读
+            {loaded && <>共 {reportsTotal} 份 · </>}仅当前裁定者可查看
           </span>
         </div>
         <div className="form-actions">
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={disabled}
+            disabled={disabled || !permitted}
             onClick={() => void loadReports()}
           >
             {busy === 'reports' ? '加载中…' : '加载历史报告'}
@@ -763,15 +723,15 @@ export function CompareSectionPage({ workId }: { workId: string }) {
         </div>
         {reportsError ? <ErrorNotice error={reportsError} /> : null}
         {reports.length === 0 ? (
-          <p className="muted empty-line">暂无已保存报告</p>
+          !reportsLoading && !reportsError && loaded && <p role="status" className="muted empty-line">暂无已保存报告</p>
         ) : (
           <div className="workflow-stack">
             {reports.map((report) => (
               <details key={report.reportId} className="json-details">
                 <summary>
-                  {report.reportId || '未命名报告'} · {report.round || '—'} ·{' '}
-                  {report.current ? '当前有效' : '历史（current=false）'} ·{' '}
-                  {report.createdAt || '—'}
+                  {report.reportId || '未命名报告'} · {report.round === 'PROPOSITION' ? '命题轮' : report.round === 'RELATION' ? '关系轮' : '—'} ·{' '}
+                  {report.current ? '当前有效' : '历史版本'} ·{' '}
+                  <LocalTime value={report.createdAt}/>
                 </summary>
                 <ReportBody report={report} />
               </details>

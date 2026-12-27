@@ -13,6 +13,18 @@ const colors = {S:'#04765c', A:'#b3263d', J:'#215fc4', M:'#215fc4', I:'#904b12'}
 
 export function DraftMap({points,rows,levels,selected,available,pick,prompt,disabled}:Props) {
   const marker = useId()
+  const canvas = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  const related = new Set(selected)
+  const highlighted = new Set<string>()
+  for (const row of rows) {
+    const key = keyOf({kind:'RELATION',id:row.relationId})
+    const keys = [key, ...row.operands.map(keyOf)]
+    if (keys.some(k => selected.includes(k))) {
+      highlighted.add(key)
+      keys.forEach(k => related.add(k))
+    }
+  }
   const [positions, move] = useState<Map<string,Position>>(new Map())
   const drag = useRef<{key:string; pointer:number; start:Position; origin:Position; moved:boolean} | null>(null)
   const slots = new Map<number,number>()
@@ -49,7 +61,18 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
     <header><strong>草稿图 · {prompt}</strong>
       <button type="button" onClick={()=>move(new Map())}>还原布局</button></header>
     <small>点选节点与下方表单同步，拖动仅调整本页位置。保存后更新连线，提交前仍需刷新并核查。</small>
-    <div className="rr-canvas"><div style={{position:'relative',width,height}}>
+    <div className="paper-tools" role="toolbar" aria-label="草稿图视图">
+      <button type="button" onClick={()=>setZoom(Math.max(.2, zoom-.1))} aria-label="缩小草稿图">−</button>
+      <button type="button" onClick={()=>setZoom(1)}>{Math.round(zoom*100)}%</button>
+      <button type="button" onClick={()=>setZoom(Math.min(2, zoom+.1))} aria-label="放大草稿图">＋</button>
+      <button type="button" onClick={()=>setZoom(Math.min(1,(canvas.current!.clientWidth-4)/width,352/height))}>适应窗口</button>
+      <button type="button" disabled={!selected.length} onClick={()=>{
+        const node = nodes.get(selected[selected.length-1]), el = canvas.current
+        if (el && node) el.scrollTo({left:node.x*zoom-el.clientWidth/2,top:node.y*zoom-el.clientHeight/2,
+          behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+      }}>定位选中</button>
+    </div>
+    <div ref={canvas} className="rr-canvas"><div style={{zoom,position:'relative',width,height}}>
       <svg aria-hidden="true" width={width} height={height}>
         <defs>{Object.entries(colors).map(([k,color])=><marker key={k} id={marker+k}
           markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
@@ -63,7 +86,7 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
             const [a,b]=directed?[rel,other]:[other,rel]
             const dx=a.x-b.x,dy=a.y-b.y
             const scale=b.kind && b.kind!=='I' ? Math.hypot(dx,dy)/20 : Math.max(Math.abs(dx)/61,Math.abs(dy)/20)
-            return <line key={rel.key+other.key} x1={a.x} y1={a.y} x2={b.x+dx/Math.max(1,scale)}
+            return <line data-lit={highlighted.has(rel.key)} data-muted={!!selected.length && !highlighted.has(rel.key)} key={rel.key+other.key} x1={a.x} y1={a.y} x2={b.x+dx/Math.max(1,scale)}
               y2={b.y+dy/Math.max(1,scale)} stroke={colors[r.kind]} strokeWidth="2"
               markerEnd={directed?'url(#'+marker+r.kind+')':undefined}/>
           })
@@ -73,7 +96,7 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
         const option=candidates.get(n.key)
         const canPick=!disabled && !!option
         const circle=n.kind && n.kind!=='I'
-        return <button key={n.key} type="button" className="rr-node" title={n.title}
+        return <button key={n.key} type="button" className="rr-node" data-muted={!!selected.length && !related.has(n.key)} title={n.title}
           style={{left:n.x,top:n.y,color:n.kind?colors[n.kind]:undefined}}
           aria-label={n.label} aria-pressed={selected.includes(n.key)} aria-disabled={!canPick}
           data-circle={!!circle} onPointerDown={e=>{
@@ -86,7 +109,7 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
             const dx=e.clientX-d.start.x,dy=e.clientY-d.start.y
             if (!d.moved && Math.hypot(dx,dy)<5) return
             d.moved=true
-            move(prev=>new Map(prev).set(n.key,{x:Math.max(66,d.origin.x+dx),y:Math.max(25,d.origin.y+dy)}))
+            move(prev=>new Map(prev).set(n.key,{x:Math.max(66,d.origin.x+dx/zoom),y:Math.max(25,d.origin.y+dy/zoom)}))
           }} onPointerCancel={()=>{drag.current=null}} onClick={e=>{
             const moved=e.detail!==0 && drag.current?.moved
             drag.current=null

@@ -153,7 +153,7 @@ export function BackupPage() {
     <div className="page">
       <PageHeader
         title="整场备份与恢复"
-        subtitle="FR-F16-08 / UC31：导出整场运行态快照，或在显式确认且当前状态摘要匹配时恢复；须系统权限 BACKUP_RESTORE，失败保留原状态并记录审计。"
+        subtitle="下载完整备份。恢复将替换当前数据，请先核对备份文件和状态摘要。"
         actions={
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={handleRefresh}>
             读取当前状态摘要

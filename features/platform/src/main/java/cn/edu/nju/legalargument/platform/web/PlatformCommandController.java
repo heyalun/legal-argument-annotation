@@ -2290,6 +2290,19 @@ public class PlatformCommandController {
     return kernel.jsonOk(resp);
   }
 
+  @org.springframework.web.bind.annotation.GetMapping("/works/{workId}/exports")
+  public ResponseEntity<?> personalExports(
+      @PathVariable String workId,
+      @RequestHeader(value = "X-Actor-Id", required = false) String actorHeader) {
+    Actor actor = kernel.authenticate(actorHeader);
+    WorkItem work = kernel.visibleWork(actor, workId);
+    kernel.requireWriteScope(actor, work, "EXPORT");
+    List<Map<String, Object>> jobs = store.personalExports(actor.id(), workId).stream()
+        .map(this::exportResponse).toList();
+    return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(Map.of("jobs", jobs));
+  }
+
   private List<Map<String, Object>> exportFiles(ExportJob job) {
     List<Map<String, Object>> files = new ArrayList<>();
     for (ExportJob.FilePart part : job.files) {
@@ -2312,6 +2325,7 @@ public class PlatformCommandController {
   private Map<String, Object> exportResponse(ExportJob job) {
     Map<String, Object> resp = new LinkedHashMap<>();
     resp.put("jobId", job.jobId);
+    resp.put("guideIncluded", job.guideSnapshotJson != null);
     resp.put("status", "COMPLETED");
     resp.put("workId", job.workId);
     resp.put("taskId", job.taskId);
@@ -3336,6 +3350,28 @@ public class PlatformCommandController {
 
     List<String> propAnnotators = Task.distinct(task.proposition.annotatorIds());
     List<String> relAnnotators = Task.distinct(task.relation.annotatorIds());
+    InputPlatformFacade input = inputFacadeProvider.getIfAvailable();
+    if (input != null) {
+      input.findGuide(task.guideRevisionId).ifPresent(guide -> {
+        if (guide.status() != InputPlatformFacade.GuideStatus.BOUND) {
+          throw new ApiException("VALIDATION_FAILED", List.of(), "指南尚未确认绑定");
+        }
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("gRev", guide.gRev());
+        snapshot.put("title", guide.title());
+        snapshot.put("versionNumber", guide.versionNumber());
+        snapshot.put("fileFingerprint", guide.fileFingerprint());
+        snapshot.put("fileFormat", guide.fileFormat());
+        snapshot.put("extractionMode", guide.extractionMode());
+        snapshot.put("sections", guide.sections());
+        input.boundGuideText(guide.gRev()).ifPresent(text -> {
+          snapshot.put("coverText", text.coverText());
+          snapshot.put("headerText", text.headerText());
+          snapshot.put("bodyText", text.bodyText());
+        });
+        task.publishedGuideJson = kernel.toJson(snapshot);
+      });
+    }
     task.status = "PUBLISHED";
     task.publishedAt = java.time.Instant.now().toString();
     task.configLocked = true;

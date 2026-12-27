@@ -242,6 +242,14 @@ public class PlatformStore {
     exportJobs.put(job.jobId, job);
   }
 
+  public List<ExportJob> personalExports(String actorId, String workId) {
+    return exportJobs.values().stream()
+        .filter(j -> actorId.equals(j.actorId) && workId.equals(j.workId))
+        .sorted(Comparator.comparing((ExportJob j) -> java.time.Instant.parse(j.exportedAt))
+            .thenComparing(j -> j.jobId).reversed())
+        .toList();
+  }
+
   public ExportJob exportJob(String jobId) {
     return jobId == null ? null : exportJobs.get(jobId);
   }

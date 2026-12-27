@@ -49,6 +49,33 @@ export interface DocumentLocateResult {
   message: string
 }
 
+export function resolveReasoningRange(
+  text: string,
+  automatic: TextInterval | undefined,
+  startInput: string,
+  endInput: string,
+): { range: TextInterval | null; error?: string } {
+  const start = startInput.trim()
+  const end = endInput.trim()
+  if (!start && !end) return { range: automatic ?? null }
+  if (!automatic && (!start || !end)) {
+    return { range: null, error: '没有唯一的自动定位结果，请填写起点和终点。' }
+  }
+  const start16 = start ? Number(start) : automatic?.start16 ?? NaN
+  const end16 = end ? Number(end) : automatic?.end16 ?? NaN
+  if (!/^\d*$/.test(start) || !/^\d*$/.test(end) ||
+      !(0 <= start16 && start16 < end16 && end16 <= text.length)) {
+    return { range: null, error: `请填写整数，满足 0 ≤ 起点 < 终点 ≤ ${text.length}。` }
+  }
+  const splitsCharacter = (at: number) =>
+    text.charCodeAt(at - 1) >= 0xd800 && text.charCodeAt(at - 1) <= 0xdbff &&
+    text.charCodeAt(at) >= 0xdc00 && text.charCodeAt(at) <= 0xdfff
+  if (splitsCharacter(start16) || splitsCharacter(end16)) {
+    return { range: null, error: '区间边界截断了一个字符，请调整起点或终点。' }
+  }
+  return { range: { start16, end16 } }
+}
+
 export interface DocumentMetadataInput {
   documentType: DocumentType
   caseNo: string

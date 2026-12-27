@@ -1,3 +1,4 @@
+import { Count } from '../../relation-render/paper/Count'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiRequest, getActorId } from '../../../api/client'
 import { TeachingLearningPanel, TeachingReportPanel } from '../../proposition/TeachingResults'
@@ -106,15 +107,20 @@ export type KnowledgePointHrefFor = (
 ) => ((knowledgePointId: string) => string | undefined) | undefined
 
 export function TeachingResultsSection({
+  selectedReleaseId,
+  onSelectRelease,
+  switchingDisabled,
   actorId,
   knowledgePointHrefFor,
 }: {
   actorId: string
+  selectedReleaseId: string
+  onSelectRelease: (id: string) => void
+  switchingDisabled: boolean
   knowledgePointHrefFor?: KnowledgePointHrefFor
 }) {
   const [classes, setClasses] = useState<VisibleClass[]>([])
   const [releases, setReleases] = useState<ReleaseSummary[]>([])
-  const [selectedReleaseId, setSelectedReleaseId] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [refreshToken, setRefreshToken] = useState(0)
@@ -123,7 +129,6 @@ export function TeachingResultsSection({
     if (!actorId) {
       setClasses([])
       setReleases([])
-      setSelectedReleaseId('')
       setLoading(false)
       return
     }
@@ -140,11 +145,6 @@ export function TeachingResultsSection({
       const nextReleases = relRes.releases ?? []
       setClasses(nextClasses)
       setReleases(nextReleases)
-      setSelectedReleaseId((prev) =>
-        nextReleases.some((r) => r.releaseId === prev)
-          ? prev
-          : nextReleases[0]?.releaseId ?? '',
-      )
     } catch (err) {
       if (getActorId() !== reqActor) return
       setError(err)
@@ -174,10 +174,10 @@ export function TeachingResultsSection({
   return (
     <div data-teaching-section="f12-f13-results" style={{ marginTop: 20 }}>
       <section className="panel">
-        <h2>4. 教学结果（F12 比对报告与差异讲解 · F13 班级学情）</h2>
+        <h2>教学结果 · 比对报告与班级学情</h2>
         {!actorId ? (
           <p className="hint">
-            请先在页面右上角选择操作主体，再查看已提交作答的比对报告、已发布差异讲解与班级学情。
+            请先登录，再查看已提交作答的比对报告、已发布差异讲解与班级学情。
           </p>
         ) : (
           <>
@@ -187,10 +187,12 @@ export function TeachingResultsSection({
                   选择练习
                   <select
                     aria-label="选择练习查看教学结果"
-                    value={selectedReleaseId}
-                    onChange={(e) => setSelectedReleaseId(e.target.value)}
+                    disabled={switchingDisabled || loading}
+                    value={selectedRelease?.releaseId ?? ''}
+                    onChange={(e) => onSelectRelease(e.target.value)}
                     style={{ marginLeft: 6 }}
                   >
+                    {!selectedRelease && <option value="" disabled>请选择可见练习</option>}
                     {releases.map((release) => (
                       <option key={release.releaseId} value={release.releaseId}>
                         {release.title}（{release.releaseId} · {release.classId} ·{' '}
@@ -640,11 +642,11 @@ function AttemptQuestionResult({
   return (
     <div data-teaching-question={questionId} style={{ marginTop: 12 }}>
       <h3>题目 {questionId} 比对结果</h3>
-      <p className="hint">
-        标准集 <code>{history.standardSetId}</code> · 标准版 <code>{history.sRev}</code> ·
-        现行参数摘要 <code>{history.currentParamsDigest.slice(0, 12)}…</code> · 报告版本{' '}
-        {history.reports.length} 个
-      </p>
+      <p className="hint">报告版本 <Count value={history.reports.length}/> 个</p>
+      <details className="json-details">
+        <summary>技术详情</summary>
+        标准集 {history.standardSetId} · 标准版 {history.sRev} · 参数摘要 {history.currentParamsDigest}
+      </details>
       <div className="btn-row" style={{ alignItems: 'center', marginBottom: 8 }}>
         <label>
           报告版本

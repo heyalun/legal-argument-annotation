@@ -18,6 +18,7 @@ type Props = {
 
 export function PropositionWritePanel({ source, actorId, operation, onSubmitted, onDirtyChange, onBusyChange }: Props) {
   const [draft, setDraft] = useState<DraftDetail | null>(null)
+  const [editorGeneration, setEditorGeneration] = useState(0)
   const [content, setContent] = useState<DraftContent>({ elements: [], reason: '', guideClauses: [] })
   const [dirty, setDirty] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
@@ -69,6 +70,8 @@ export function PropositionWritePanel({ source, actorId, operation, onSubmitted,
       const saved = await readContent(source, opened.content)
       if (!current()) return
       setDraft(opened); setContent(saved); markDirty(false); setConfirmed(false)
+      // 重读同一修订也要清除临时拆分点、选区和编辑提示。
+      setEditorGeneration(previous => previous + 1)
       keys.current.delete('open')
       setNotice('已读取最新草稿修订。')
     })
@@ -118,7 +121,7 @@ export function PropositionWritePanel({ source, actorId, operation, onSubmitted,
       </>}
     </div>
     {draft && <>
-      <PropositionEditor source={source} elements={content.elements} readOnly={!!busy}
+      <PropositionEditor key={editorGeneration} source={source} elements={content.elements} readOnly={!!busy}
         onChange={elements => edit({ ...content, elements })} />
       <section className="panel">
         {adjudicating && <>
@@ -129,18 +132,20 @@ export function PropositionWritePanel({ source, actorId, operation, onSubmitted,
             onChange={event => edit({ ...content, guideClauses: event.target.value.split('\n') })} /></label>
           <p className="muted">统一裁定草稿与裁定依据保存后，在工作项流程面板执行命题冻结。未决疑难须先处理。</p>
         </>}
-        <button type="button" className="btn btn-primary" disabled={!!busy || !dirty}
+        <button type="button" className="btn btn-primary proposition-save" disabled={!!busy || !dirty}
           onClick={() => void save()}>{busy === 'save' ? '保存中…' : '保存草稿'}</button>
         {!adjudicating && <>
           <h3>提交个人草稿</h3>
           {problems.length > 0 && <ul className="notice notice-warn">
             {problems.map((problem, index) => <li key={index}>{problem}</li>)}
           </ul>}
-          <label><input type="checkbox" checked={confirmed}
-            disabled={!!busy || dirty || !!problems.length || !draft.content}
-            onChange={event => setConfirmed(event.target.checked)} />我已核对全部要素，确认提交并锁定本人草稿</label>
-          <button type="button" className="btn btn-primary" disabled={!!busy || dirty || !!problems.length || !confirmed || !draft.content}
-            onClick={() => void submit()}>{busy === 'submit' ? '提交中…' : '确认提交'}</button>
+          <div className="proposition-submit">
+            <label><input type="checkbox" checked={confirmed}
+              disabled={!!busy || dirty || !!problems.length || !draft.content}
+              onChange={event => setConfirmed(event.target.checked)} />我已核对全部要素，确认提交并锁定本人草稿</label>
+            <button type="button" className="btn btn-primary" disabled={!!busy || dirty || !!problems.length || !confirmed || !draft.content}
+              onClick={() => void submit()}>{busy === 'submit' ? '提交中…' : '确认提交'}</button>
+          </div>
         </>}
       </section>
     </>}

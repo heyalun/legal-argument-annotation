@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream } from 'react-dom/server'
 
 function sig(type, operands) {
   return { type, operands }
@@ -261,7 +261,9 @@ test('工作项路由挂载关系裁定与定稿页面', async () => {
   })
   try {
     const { default: App } = await server.ssrLoadModule('/src/App.tsx')
-    const html = renderToStaticMarkup(createElement(App))
+    const stream = await renderToReadableStream(createElement(App))
+    await stream.allReady
+    const html = await new Response(stream).text()
     assert.ok(html.includes('data-relation-adjudication-page="work"'))
     assert.ok(html.includes('data-work-id="w_demo_01"'))
     assert.equal(html.includes('页面占位'), false)

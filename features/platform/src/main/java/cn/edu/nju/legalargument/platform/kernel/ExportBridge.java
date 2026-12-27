@@ -80,7 +80,8 @@ public final class ExportBridge {
       String finalId,
       String exportedAt,
       Set<String> skipped,
-      String message) {}
+      String message,
+      String guideJson) {}
 
   public record ResumeResult(int reusedParts, List<String> rebuiltParts) {}
 
@@ -277,6 +278,12 @@ public final class ExportBridge {
     for (Rendered r : rendered) {
       named.add(withFilename(r, uniqueName(usedNames, r.filename())));
     }
+    Task task = store.task(current.taskId);
+    String guideJson = task == null ? null : task.publishedGuideJson;
+    if (guideJson != null && (!Objects.equals(task.guideRevisionId, gRev)
+        || targets.stream().anyMatch(w -> !Objects.equals(w.gRev, gRev)))) {
+      throw new ApiException("BASE_CHANGED", List.of(), "工作项与任务指南版本不一致");
+    }
     TaskExportMeta meta =
         new TaskExportMeta(
             current.taskId,
@@ -290,7 +297,8 @@ public final class ExportBridge {
             finalId,
             exportedAt,
             skipped,
-            message);
+            message,
+            guideJson);
     List<List<Rendered>> groups = groupVolumes(kernel, meta, named, volumeMaxBytes);
     String base =
         sanitizeFilename(
@@ -316,6 +324,7 @@ public final class ExportBridge {
             message,
             taskName == null ? "" : taskName,
             volumeMaxBytes);
+    job.guideSnapshotJson = guideJson;
     job.skipped.addAll(skipped);
     for (int i = 0; i < groups.size(); i++) {
       List<Rendered> group = groups.get(i);
@@ -439,6 +448,15 @@ public final class ExportBridge {
       fileEntries.add(entry);
     }
     manifest.put("files", fileEntries);
+    byte[] guide = meta.guideJson() == null ? null : meta.guideJson().getBytes(StandardCharsets.UTF_8);
+    if (guide != null) {
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("filename", "guide.json");
+      info.put("gRev", meta.gRev());
+      info.put("sizeBytes", guide.length);
+      info.put("sha256", sha256Hex(guide));
+      manifest.put("guide", info);
+    }
     byte[] manifestBytes = kernel.toJson(manifest).getBytes(StandardCharsets.UTF_8);
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -448,6 +466,13 @@ public final class ExportBridge {
           ze.setTime(0L);
           zip.putNextEntry(ze);
           zip.write(r.content());
+          zip.closeEntry();
+        }
+        if (guide != null) {
+          ZipEntry ge = new ZipEntry("guide.json");
+          ge.setTime(0L);
+          zip.putNextEntry(ge);
+          zip.write(guide);
           zip.closeEntry();
         }
         ZipEntry me = new ZipEntry("manifest.json");
@@ -513,7 +538,8 @@ public final class ExportBridge {
             job.finalId,
             job.exportedAt,
             new LinkedHashSet<>(job.skipped),
-            job.message);
+            job.message,
+            job.guideSnapshotJson);
     List<ExportJob.FilePart> repaired = new ArrayList<>();
     int reused = 0;
     List<String> rebuiltParts = new ArrayList<>();

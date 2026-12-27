@@ -1,16 +1,17 @@
+import type { workRights } from '../stages'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
-import { submitDraftAction, submitWorkflowAction } from '../workflowActions'
+import { submitWorkflowAction } from '../workflowActions'
 import { ErrorNotice, JsonDetails } from '../ui'
 
 type WorkflowActionsProps = {
+  rights: ReturnType<typeof workRights>
   workId: string
   state: string
   stateName?: string
   etag?: string
-  activePRev?: string | null
   submissionDigest?: string | null
   relationSubmissionDigest?: string | null
   onChanged: () => void
@@ -34,11 +35,11 @@ function parseClauses(raw: string): string[] {
 }
 
 export function WorkflowActions({
+  rights,
   workId,
   state,
   stateName,
   etag,
-  activePRev,
   submissionDigest,
   relationSubmissionDigest,
   onChanged,
@@ -53,9 +54,6 @@ export function WorkflowActions({
   const [adjudicatorId, setAdjudicatorId] = useState('')
   const [coAssignmentAcknowledged, setCoAssignmentAcknowledged] = useState(false)
   const [assignmentReason, setAssignmentReason] = useState('')
-
-  const [draftId, setDraftId] = useState('')
-  const [noRelationConfirmed, setNoRelationConfirmed] = useState(false)
 
   const [freezeConfirm, setFreezeConfirm] = useState(false)
   const [freezeDigest, setFreezeDigest] = useState(submissionDigest ?? '')
@@ -147,39 +145,6 @@ export function WorkflowActions({
       body.reason = assignmentReason.trim()
     }
     void act('人员分配', 'assignments', body)
-  }
-
-  const submitDraft = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!draftId.trim()) {
-      failLocal('提交草稿', '请填写草稿编号')
-      return
-    }
-    const requestActor = actorId
-    setBusy('提交草稿')
-    setActionError(null)
-    setActionResult(null)
-    try {
-      const outcome = await submitDraftAction({
-        workId,
-        draftId: draftId.trim(),
-        requestActor,
-        body: noRelationConfirmed ? { noRelationConfirmed: true } : undefined,
-      })
-      if (outcome.kind === 'stale') {
-        return
-      }
-      if (outcome.kind === 'error') {
-        setActionError({ label: '提交草稿', error: outcome.error })
-        return
-      }
-      setActionResult({ label: '提交草稿', data: outcome.data })
-      onChanged()
-    } finally {
-      if (requestActor === getActorId()) {
-        setBusy(null)
-      }
-    }
   }
 
   const confirmAdvance = () => {
@@ -276,18 +241,25 @@ export function WorkflowActions({
   const propositionAdjudication = state === 'PENDING_PROPOSITION_ADJUDICATION'
   const propositionPagePath = `/platform/works/${encodeURIComponent(workId)}/proposition`
 
+  const freeze = propositionAdjudication && rights.pa
+  const finalize = relationAdjudication && rights.ra
+  const reopen = (rights.ra || rights.owner || rights.pa) && (relationSubmitRedirect || relationAdjudication)
+  const advance = rights.manual && ((propositionSubmitRedirect && rights.pa) || (relationSubmitRedirect && rights.ra))
+  const guide = freeze || finalize || advance || (relationSubmitRedirect && rights.annotateR) ||
+    (propositionSubmitRedirect && rights.annotateP)
+  const assign = rights.owner && state !== 'FINALIZED'
+  if (!rights.writable || (!assign && !guide && !reopen && !actionResult)) return null
+
   return (
     <section className="panel">
       <div className="section-head">
         <h2>流程操作</h2>
         <span className="muted">
-          当前阶段 {stateName || state} · 命题轮版本 {activePRev ?? '—'}
+          当前阶段 {stateName || state}
           {busy ? ` · ${busy}中…` : ''}
         </span>
       </div>
-      <p className="hint">
-        操作会按当前账号权限与流程阶段校验，请确认右上角登录账号正确。
-      </p>
+
 
       {actionError && (
         <>
@@ -296,7 +268,7 @@ export function WorkflowActions({
         </>
       )}
       {actionResult && (
-        <div className="workflow-result">
+        <div className="workflow-result" role="status">
           <div className="badge-row">
             <span className="badge badge-ok">操作成功：{actionResult.label}</span>
           </div>
@@ -305,7 +277,7 @@ export function WorkflowActions({
       )}
 
       <div className="workflow-stack">
-        <details className="json-details">
+        {assign && <details className="json-details">
           <summary>人员分配与补位</summary>
           <form className="form-grid" onSubmit={submitAssignment}>
             <label className="field">
@@ -359,148 +331,37 @@ export function WorkflowActions({
               </button>
             </div>
           </form>
-        </details>
+        </details>}
 
-        <details className="json-details">
+        {guide && <details className="json-details">
           <summary>草稿提交与推进阶段</summary>
-          {relationSubmitRedirect ? (
-            <>
-              <p className="hint">
-                关系标注阶段请在关系标注页完成刷新预览、确认图示与提交。
-              </p>
-              <div className="form-actions field-wide">
-                <Link to={relationPagePath} className="btn btn-primary">
-                  前往关系标注页
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={confirmAdvance}
-                >
-                  人工确认推进
-                </button>
-                <span className="hint">
-                  需本轮人员齐备且全部标注员已提交；人工确认模式下方可推进。
-                </span>
-              </div>
-            </>
-          ) : relationAdjudication ? (
-            <>
-              <p className="hint">
-                关系裁定阶段请前往“关系裁定与定稿”页完成关系比对、逐条认定与疑难处理，保存最终关系草稿后再使用下方的定稿与回退操作。定稿以当前关系裁定负责人在本命题轮保存的最终关系草稿为准。
-              </p>
-              <div className="form-actions field-wide">
-                <Link to={relationAdjudicationPagePath} className="btn btn-primary">
-                  前往关系裁定页
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={confirmAdvance}
-                >
-                  人工确认推进
-                </button>
-                <span className="hint">
-                  需本轮人员齐备且全部标注员已提交；人工确认模式下方可推进。
-                </span>
-              </div>
-            </>
-          ) : propositionSubmitRedirect ? (
-            <>
-              <p className="hint">
-                命题标注阶段请在命题标注页创建草稿、编辑要素并确认提交。
-              </p>
-              <div className="form-actions field-wide">
-                <Link to={propositionPagePath} className="btn btn-primary">
-                  前往命题标注页
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={confirmAdvance}
-                >
-                  人工确认推进
-                </button>
-                <span className="hint">
-                  需本轮人员齐备且全部标注员已提交；人工确认模式下方可推进。
-                </span>
-              </div>
-            </>
+          {relationAdjudication ? (
+            <p>先处理差异并保存最终关系草稿，再确认定稿。定稿以当前裁定者保存的草稿为准。</p>
           ) : propositionAdjudication ? (
-            <>
-              <p className="hint">
-                命题裁定阶段不提供个人草稿提交入口；请在“命题标注”页保存统一裁定草稿与裁定依据，再使用下方“命题冻结”完成冻结。
-              </p>
-              <div className="form-actions field-wide">
-                <Link to={propositionPagePath} className="btn btn-primary">
-                  前往命题标注页
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={confirmAdvance}
-                >
-                  人工确认推进
-                </button>
-                <span className="hint">
-                  需本轮人员齐备且全部标注员已提交；人工确认模式下方可推进。
-                </span>
-              </div>
-            </>
-          ) : (
-            <form className="form-grid" onSubmit={submitDraft}>
-              <label className="field field-wide">
-                <span>草稿编号</span>
-                <input
-                  value={draftId}
-                  onChange={(event) => setDraftId(event.target.value)}
-                  placeholder="如 d_prop_1"
-                  autoComplete="off"
-                />
-              </label>
-              <label className="checkbox field-wide">
-                <input
-                  type="checkbox"
-                  checked={noRelationConfirmed}
-                  onChange={(event) => setNoRelationConfirmed(event.target.checked)}
-                />
-                <span>确认本案没有关系（关系集为空时必选）</span>
-              </label>
-              <div className="form-actions field-wide">
-                <button type="submit" className="btn btn-primary" disabled={disabled}>
-                  提交草稿
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={confirmAdvance}
-                >
-                  人工确认推进
-                </button>
-                <span className="hint">
-                  需本轮人员齐备且全部标注员已提交；人工确认模式下方可推进。
-                </span>
-              </div>
-            </form>
-          )}
-        </details>
+            <p>裁定阶段不提供个人草稿提交入口。请先保存统一裁定草稿和裁定依据，再冻结命题。</p>
+          ) : <p>请在标注页提交个人草稿。{advance && '本轮全部有效标注员提交后，裁定者可确认推进。'}</p>}
+          <div className="form-actions">
+            {relationAdjudication
+              ? <Link to={relationAdjudicationPagePath} className="btn btn-primary">前往关系裁定页</Link>
+              : relationSubmitRedirect
+                ? <Link to={relationPagePath} className="btn btn-primary">前往关系标注页</Link>
+                : <Link to={propositionPagePath} className="btn btn-primary">前往命题标注页</Link>}
+            {advance && <button type="button" className="btn btn-secondary" disabled={disabled}
+              onClick={confirmAdvance}>人工确认推进</button>}
+          </div>
+        </details>}
 
-        <details className="json-details">
+        {freeze && <details className="json-details">
           <summary>命题冻结</summary>
           <form className="form-grid" onSubmit={submitFreeze}>
-            <label className="field field-wide">
+            <details className="json-details field-wide"><summary>技术详情</summary><label className="field field-wide">
               <span>提交内容指纹（已自动填入当前值）</span>
               <input
                 value={freezeDigest}
                 onChange={(event) => setFreezeDigest(event.target.value)}
                 autoComplete="off"
               />
-            </label>
+            </label></details>
             <label className="field">
               <span>裁定理由（可选）</span>
               <input
@@ -541,22 +402,22 @@ export function WorkflowActions({
               </button>
             </div>
           </form>
-        </details>
+        </details>}
 
-        <details className="json-details">
+        {finalize && <details className="json-details">
           <summary>关系定稿</summary>
           <p className="hint">
             定稿以当前关系裁定负责人保存的最终关系草稿为准。请先在“关系裁定与定稿”页保存草稿并确认图示；若没有关系，请勾选下方的“确认本次为无关系定稿”；若存在已采纳的比对差异而草稿不一致，定稿会被拒绝，需先修正。
           </p>
           <form className="form-grid" onSubmit={submitFinalize}>
-            <label className="field field-wide">
+            <details className="json-details field-wide"><summary>技术详情</summary><label className="field field-wide">
               <span>关系提交内容指纹（已自动填入当前值）</span>
               <input
                 value={finalizeDigest}
                 onChange={(event) => setFinalizeDigest(event.target.value)}
                 autoComplete="off"
               />
-            </label>
+            </label></details>
             <label className="checkbox">
               <input
                 type="checkbox"
@@ -579,11 +440,11 @@ export function WorkflowActions({
               </button>
             </div>
           </form>
-        </details>
+        </details>}
 
-        <details className="json-details">
+        {reopen && <details className="json-details">
           <summary>定稿前回退申请</summary>
-          <form className="form-grid" onSubmit={submitReopenRequest}>
+          {rights.ra && <form className="form-grid" onSubmit={submitReopenRequest}>
             <label className="field">
               <span>回退原因</span>
               <input
@@ -606,32 +467,22 @@ export function WorkflowActions({
                 第一步：提交回退申请（关系裁定者）
               </button>
             </div>
-          </form>
-          <form className="form-grid" onSubmit={(event) => runReopenStep(event, 'approve')}>
+          </form>}
+          {rights.ra && reopenReqId && <p role="status">申请编号 <code>{reopenReqId}</code>，请交给任务创建者审批。</p>}
+          {(rights.owner || rights.pa) && <div className="form-grid">
             <label className="field field-wide">
               <span>回退申请编号</span>
-              <input
-                value={reopenReqId}
-                onChange={(event) => setReopenReqId(event.target.value)}
-                placeholder="如 rr_..."
-                autoComplete="off"
-              />
+              <input required value={reopenReqId} onChange={event => setReopenReqId(event.target.value)}
+                placeholder="填写本工作项的申请编号" autoComplete="off"/>
             </label>
             <div className="form-actions field-wide">
-              <button type="submit" className="btn btn-secondary" disabled={disabled}>
-                第二步：任务创建者审批
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={disabled}
-                onClick={(event) => runReopenStep(event, 'execute')}
-              >
-                第三步：命题裁定者执行回退
-              </button>
+              {rights.owner && <button type="button" className="btn btn-secondary" disabled={disabled}
+                onClick={event => runReopenStep(event, 'approve')}>第二步：任务创建者审批</button>}
+              {rights.pa && <button type="button" className="btn btn-secondary" disabled={disabled}
+                onClick={event => runReopenStep(event, 'execute')}>第三步：命题裁定者执行回退</button>}
             </div>
-          </form>
-        </details>
+          </div>}
+        </details>}
       </div>
     </section>
   )

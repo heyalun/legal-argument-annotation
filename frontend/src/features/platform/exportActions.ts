@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, authHeaders, getActorId } from '../../api/client.ts'
+import { ApiError, apiRequest, authHeaders, getActorId, getSessionToken, newIdempotencyKey } from '../../api/client.ts'
 
 export type ExportFormat = 'JSON' | 'CSV' | 'SVG' | 'PNG' | 'PDF'
 
@@ -25,19 +25,39 @@ export async function submitExportJob(options: {
   body: Record<string, unknown>
   requestActor: string
 }): Promise<ExportOutcome> {
+  // A lost response may already have a server receipt. Retry only the same request.
+  const slot = 'la.export.pending:' + JSON.stringify([options.requestActor, options.workId, options.body])
+  let key = newIdempotencyKey()
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(slot) ?? 'null')
+    if (pending?.expires > Date.now() && typeof pending.key === 'string') key = pending.key
+  } catch { /* Storage may be unavailable. */ }
+  function finish() {
+    try { sessionStorage.removeItem(slot) } catch { /* No storage. */ }
+  }
   try {
     const data = await apiRequest<unknown>('annotation/exports', {
       method: 'POST',
-      autoIdempotency: true,
+      idempotencyKey: key,
       body: { ...options.body, workId: options.workId },
     })
+    finish()
     if (options.requestActor !== getActorId()) {
       return { kind: 'stale' }
     }
     return { kind: 'success', data }
   } catch (error) {
+    const uncertain = !(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.status === 408
+    if (uncertain) {
+      try {
+        sessionStorage.setItem(slot, JSON.stringify({key, expires: Date.now() + 15 * 60_000}))
+      } catch { /* The server history remains available. */ }
+    } else finish()
     if (options.requestActor !== getActorId()) {
       return { kind: 'stale' }
+    }
+    if (uncertain) {
+      return { kind: 'error', error: new Error('未收到导出回执，作业可能已创建。请检查连接，刷新后先查看“我的导出记录”。如未找到，可在本标签页按原参数重试。') }
     }
     return { kind: 'error', error }
   }
@@ -56,7 +76,7 @@ export async function fetchExportFile(options: {
   try {
     response = await fetch(
       `/api/v1/annotation/exports/${encodeURIComponent(options.jobId)}/files/${encodeURIComponent(options.part)}`,
-      { headers },
+      { headers, cache: 'no-store' },
     )
   } catch (error) {
     if (options.requestActor !== getActorId()) {
@@ -137,6 +157,59 @@ export function parseContentDispositionFilename(header: string | null): string |
     return null
   }
   return (plain[1] ?? plain[2] ?? '').trim() || null
+}
+
+async function fileDigest(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function saveVerifiedExport(
+  handle: FileSystemFileHandle,
+  blob: Blob,
+  actor: string,
+  expectedHash?: string,
+): Promise<{ filename: string; size: number; sha256: string } | null> {
+  const token = getSessionToken()
+  const current = () => actor === getActorId() && token === getSessionToken()
+  const sha256 = await fileDigest(blob)
+  if (expectedHash && sha256 !== expectedHash.toLowerCase()) {
+    throw new Error('下载内容与导出分卷的校验值不一致，已停止写入。')
+  }
+  if (!current()) return null
+  const stream = await handle.createWritable()
+  try {
+    if (!current()) {
+      await stream.abort()
+      return null
+    }
+    await stream.write(blob)
+    if (!current()) {
+      await stream.abort()
+      return null
+    }
+    await stream.close()
+  } catch (error) {
+    await stream.abort().catch(() => {})
+    throw error
+  }
+  const saved = await handle.getFile().catch(() => {
+    throw new Error('文件已写入，但无法重新读取。请在所选文件夹核对文件。')
+  })
+  if (saved.size !== blob.size || await fileDigest(saved) !== sha256) {
+    throw new Error('保存后的文件与下载内容不一致，请重新选择保存位置。')
+  }
+  return current() ? { filename: saved.name, size: saved.size, sha256 } : null
+}
+
+// 服务端整任务文件名按契约固定，另存时区分格式和不同批次，保留原分卷号。
+export function localExportName(
+  filename: string,
+  job: { range?: string; format?: string; jobId: string },
+): string {
+  if (job.range !== 'WHOLE_TASK' || !job.format || !/\.zip$/i.test(filename)) return filename
+  const suffix = [job.format, job.jobId].map(value => value.replace(/[^a-zA-Z0-9_-]/g, '_')).join('_')
+  return filename.slice(0, -4) + '_' + suffix + '.zip'
 }
 
 export function triggerBrowserDownload(blob: Blob, filename: string): void {

@@ -194,15 +194,19 @@ export function TeachingPage() {
 
   return (
     <>
-      <TeachingPracticePage />
-      <TeachingResultsSection
-        key={actorId || '__anon__'}
-        actorId={actorId}
-        knowledgePointHrefFor={knowledgePointHrefFor}
+      <TeachingPracticePage
+        renderResults={({ resultsRevision, ...selection }) => (
+          <TeachingResultsSection
+            key={resultsRevision}
+            {...selection}
+            actorId={actorId}
+            knowledgePointHrefFor={knowledgePointHrefFor}
+          />
+        )}
       />
       <section className="panel" data-teaching-section="f9-learning" style={{ marginTop: 20 }}>
         <div className="btn-row" style={{ alignItems: 'center' }}>
-          <h2>5. 学习中心（F9 论证框架与图例学习）</h2>
+          <h2>学习中心 · 论证框架与图例</h2>
           <button
             type="button"
             className="btn btn-secondary"
@@ -215,7 +219,7 @@ export function TeachingPage() {
           </button>
         </div>
         {!actorId ? (
-          <p className="hint">请先在页面右上角选择操作主体，再进入学习中心。</p>
+          <p className="hint">请先登录，再进入学习中心。</p>
         ) : (
           <LearningPage
             key={actorId}

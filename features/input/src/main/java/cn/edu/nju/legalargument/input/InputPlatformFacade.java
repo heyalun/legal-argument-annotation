@@ -120,6 +120,13 @@ public interface InputPlatformFacade {
   /** 按 gRev 查询指南版本记录。 */
   Optional<GuideRecord> findGuide(String gRev);
 
+  /** Internal source for the bound revision. Never expose the import request or operator. */
+  record GuideText(String coverText, String headerText, String bodyText) {}
+
+  default Optional<GuideText> boundGuideText(String gRev) {
+    return Optional.empty();
+  }
+
   /** 列出已登记的全部指南版本（只读）。 */
   List<GuideRecord> listGuides();
 

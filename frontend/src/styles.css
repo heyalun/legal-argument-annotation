@@ -76,7 +76,7 @@ pre {
   font-size: 12px;
 }
 
-input,
+input:where(:not([type="checkbox"], [type="radio"])),
 select,
 textarea {
   width: 100%;
@@ -719,8 +719,40 @@ button {
   grid-column: 1 / -1;
 }
 
-.checkbox input {
-  width: auto;
+/* Keep the native control beside its label, including multi-line confirmations. */
+label:has(> input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+label:has(> input:is([type="checkbox"], [type="radio"]):disabled) {
+  cursor: not-allowed;
+}
+
+label > input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  label:has(> input:is([type="checkbox"], [type="radio"])) { min-height: 44px }
 }
 
 .form-actions {

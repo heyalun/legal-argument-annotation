@@ -233,7 +233,7 @@ function LaneCard({ lane, laneIndex }: { lane: ComparisonLane; laneIndex: number
       </header>
       {hasCycle && (
         <p className="notice notice-warn wg-cmp-cycle" data-cycle-warning="true">
-          结构存在循环，请检查关系方向。当前通道已高亮环节点与边，不满足导出条件（FR-F8-07）。
+          结构存在循环，请检查关系方向。当前通道已高亮环节点与边，不满足导出条件。
         </p>
       )}
       <div className="wg-cmp-canvas">
@@ -325,8 +325,8 @@ function LaneCard({ lane, laneIndex }: { lane: ComparisonLane; laneIndex: number
 }
 
 export const REQUIRED_COMPARISON_PLATFORM_FIELDS = [
-  '授权只读端点：GET /api/v1/annotation/works/{workId}/graph?view=COMPARISON&rev={rRev}（或甲侧确认的等价端点；VIEW_GRAPH + 与正式图相同的可见性/定稿门禁，仅返回当前主体有权查看的版本）',
-  '顶层字段：algorithmVersion、preview、exportReady（恒为 false）、lanes（2~5 个授权版本）',
+  '当前用户可读取的关系比对报告，须与工作项及提交版本一致，且 current=true。',
+  '报告需包含算法版本和至少两个可见的标注版本。',
   'lanes[].versionId：授权版本标识（仅用于并列区分，不泄露不可见标注员身份）',
   'lanes[].renderInput：schemaVersion=1.0、view=COMPARISON、meta{workId,caseNo,pRev,rRev=null,finalId=null,gRev,dRev,exportReady=false,preview,generatedAt}、nodes[]、edges[]、cycle、warnings[]（每通道按授权快照独立投影，含冻结非命题要素但不参与连线）',
   'lanes[].layout：该通道的 ArgumentGraphLayout.LayoutResult（node/edge/cycle/fold/warnings/preview/exportReady=false）',
@@ -337,67 +337,16 @@ export const REQUIRED_COMPARISON_PLATFORM_FIELDS = [
 export function ComparisonUnavailable({ workId }: { workId: string }) {
   return (
     <section className="panel wg-cmp-unavailable" data-comparison-unavailable="true">
-      <div className="badge-row">
-        <span className="badge badge-warn">标注对照视图 · 暂不可用</span>
-        <span className="badge badge-muted">缺少甲侧授权对照接口</span>
-        <span className="badge badge-muted">不补造差异 / 不按前端隐藏过滤</span>
-      </div>
-      <h2>当前无法读取授权对照数据，页面不渲染任何替代通道或伪造差异边</h2>
-      <p className="hint">
-        工单核查结论：现有平台接口无法在“仅使用当前主体授权投影”的前提下拼出多标注员并排图示与差异叠加，因此本视图明确显示不可用；FULL 完整视图与命题轮视图不受影响。
-      </p>
-      <div className="wg-cmp-unavailable-grid">
-        <article>
-          <h3>现状与授权边界</h3>
-          <ul>
-            <li>
-              <code>GET /api/v1/annotation/works/{workId}/graph?rev=formal</code>{' '}
-              仅返回定稿后的 <code>FULL</code> 单份正式快照（<code>RenderInputProjection</code>{' '}
-              原仅接受 FULL，现已在丁域扩展命题轮与对照投影，但平台端点仍未暴露对照）。
-            </li>
-            <li>
-              <code>POST /api/v1/annotation/works/{workId}/relation-compare</code>{' '}
-              仅 <code>ADJUDICATE_RELATION</code> 且仅 <code>PENDING_RELATION_ADJUDICATION</code>{' '}
-              可调用；其 <code>versions[].relations[]</code> 只有{' '}
-              <code>relationId / expression / signature</code>，缺少操作数角色与绘图所需节点，不能还原各通道图示；且同轮标注员互不可见，不能借前端隐藏绕过授权。
-            </li>
-            <li>
-              <code>adjudication-records/&#123;round&#125;</code>{' '}
-              仅返回裁定者本人的记录，不能补齐其他标注员版本；页面不调用任何裁定写接口或比对接口来凑数据。
-            </li>
-          </ul>
-        </article>
-        <article>
-          <h3>甲侧接口需补齐字段（联调清单）</h3>
-          <ul>
-            {REQUIRED_COMPARISON_PLATFORM_FIELDS.map((field) => (
-              <li key={field}>{field}</li>
-            ))}
-          </ul>
-        </article>
-        <article>
-          <h3>丙侧差异口径（contracts/proposition/difference-rules.json）</h3>
-          <ul>
-            <li>
-              <code>RELATION_TYPE_MISMATCH</code> · {relationDiffLabel('RELATION_TYPE_MISMATCH')}：操作数集合相同、类型不同，两侧分别指向不同版本的已存在关系。
-            </li>
-            <li>
-              <code>DIRECTION_OR_TARGET_MISMATCH</code> · {relationDiffLabel('DIRECTION_OR_TARGET_MISMATCH')}：类型相同但方向/目标不同，两侧分别指向不同版本的已存在关系。
-            </li>
-            <li>
-              <code>RELATION_MISSING_OR_EXTRA</code> · {relationDiffLabel('RELATION_MISSING_OR_EXTRA')}：仅部分版本存在，仅 1 个存在侧；多方按 presence 严格多数，平票交裁定。
-            </li>
-            <li>
-              对照仅支持 2~5 个版本（multiPartyRule）；差异叠加属于视图派生，不写入正式{' '}
-              <code>rRev</code>；前端只消费授权差异，不重算、不推断。
-            </li>
-          </ul>
-        </article>
-      </div>
-      <p className="hint" data-comparison-fixture-note="true">
-        丁域去敏夹具预览（仅开发走查对照渲染，不连接业务服务）：开发服务器路径{' '}
-        <code>/src/features/relation-render/graph/comparison-preview.html</code>；正式联调仍以甲侧授权对照接口为准。
-      </p>
+      <span className="badge badge-warn">标注对照视图 · 暂不可用</span>
+      <h2>未取得当前有效的授权对照报告</h2>
+      <p>请确认当前账号具有查看权限，且该工作项有与当前版本匹配的有效关系比对报告。可切换到完整视图或命题轮视图。</p>
+      <details>
+        <summary>查看对照条件</summary>
+        <p>工作项 <code>{workId}</code> 仅展示通过校验的授权版本，不补造差异。</p>
+        <ul>
+          {REQUIRED_COMPARISON_PLATFORM_FIELDS.map((field) => <li key={field}>{field}</li>)}
+        </ul>
+      </details>
     </section>
   )
 }
@@ -420,7 +369,7 @@ export function ComparisonView({
         <div>
           <strong>标注对照视图（非正式 · 不可导出）</strong>
           <p className="hint">
-            并列展示 {comparison.lanes.length} 个授权提交版本；红色虚线标出差异边（FR-F8-06），差异码仅来自
+            并列展示 {comparison.lanes.length} 个授权提交版本；红色虚线标出差异边，差异码仅来自
             proposition/difference-rules.json relationDiff 三类，不写入正式 rRev，不重算差异。
           </p>
         </div>
@@ -433,11 +382,11 @@ export function ComparisonView({
           </div>
           <div>
             <dt>通道线型</dt>
-            <dd>≤5 名标注员以不同线型区分（FR-F7-03）；对照仅支持 2~5 个版本</dd>
+            <dd>≤5 名标注员以不同线型区分；对照仅支持 2~5 个版本</dd>
           </div>
           <div>
             <dt>结构循环</dt>
-            <dd>琥珀色高亮环节点与边，提示“结构存在循环，请检查关系方向”（FR-F8-07）</dd>
+            <dd>琥珀色高亮环节点与边，提示“结构存在循环，请检查关系方向”</dd>
           </div>
           <div>
             <dt>版本标识</dt>

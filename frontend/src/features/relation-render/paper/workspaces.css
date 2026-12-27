@@ -1,0 +1,228 @@
+/* Editing surfaces share the same paper, rules and ink as the library. */
+:is(.proposition-editor, .rr-cols, .rr45-grid, .wg-layout) > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.proposition-editor, .rr-editor, .rr45, .wg-page, [data-relation-adjudication-record], [data-proposition-adjudication]) {
+  accent-color: var(--accent);
+  scroll-margin-top: 110px;
+}
+:is(.proposition-editor, .rr45, .wg-page, .rr-editor) :is(select, input, textarea) {
+  max-width: 100%;
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+:is(.rr-editor > header:first-child, .rr45 > header) h2 {
+  color: var(--ink);
+  font: bold clamp(27px, 3vw, 38px)/1.35 var(--song);
+  margin: 6px 0;
+}
+:is(.rr-editor > header:first-child, .rr45 > header) h2::before {
+  content: '';
+  display: inline-block;
+  width: .32em;
+  height: .88em;
+  margin: 0 .5em 0 .2em;
+  background: var(--orange);
+  transform: skew(-24deg);
+}
+
+/* The source stays selectable in its native textarea, including UTF-16 offsets. */
+.proposition-editor > .panel:first-child {
+  box-shadow: 3px 4px #e3dace, 6px 8px #eee6db;
+  background: linear-gradient(-45deg, #d6c9ba 17px, transparent 18px), var(--surface);
+}
+.proposition-editor > .panel:first-child h2 {
+  font: bold 26px/1.45 var(--song);
+  text-align: center;
+  letter-spacing: .15em;
+}
+.proposition-editor > .panel:first-child .muted { text-align: center }
+.proposition-editor textarea.proposition-original {
+  background: repeating-linear-gradient(transparent 0 35px, #ece4d9 35px 36px) local;
+  background-origin: content-box;
+  border: 0;
+  border-block: 1px solid var(--border);
+  padding: 12px 6px;
+  min-height: 18rem;
+  height: 43vh;
+  line-height: 36px;
+}
+.proposition-original::selection { color: var(--ink); background: #ffd0a9 }
+.proposition-editor > .panel:first-child > button { background: var(--accent); color: white }
+.proposition-editor > .panel:last-child { padding: 0; gap: 0 }
+.proposition-editor > .panel:last-child > :not(article, h2) { margin: 14px }
+.proposition-editor .proposition-element { padding: 16px 20px; border-color: var(--border) }
+.proposition-element-header strong {
+  font: italic bold 23px Georgia, serif;
+  color: #a4491f;
+  min-width: 1.5em;
+}
+.proposition-element-header .btn { margin-left: auto }
+.proposition-element-header + p {
+  font: 17px/1.75 var(--song);
+  background: var(--accent-soft);
+  border-left: 4px solid #928ccb;
+  padding: 9px 14px;
+  margin: 8px 0;
+}
+.proposition-element:nth-of-type(even) .proposition-element-header + p {
+  background: var(--sage);
+  border-color: #81957d;
+}
+.proposition-editor .proposition-element:focus-within { background: #fff6eb }
+.proposition-element-actions .btn-ghost { color: var(--danger) }
+@media (min-width: 981px) and (min-height: 800px) {
+  .app-shell .proposition-editor > .panel:first-child {
+    position: sticky;
+    top: 106px;
+    max-height: calc(100vh - 130px);
+    overflow: auto;
+  }
+}
+
+/* Relation type, draft, and expression form */
+.rr-editor .rr-kinds { gap: 0; margin: 12px 0; background: var(--surface) }
+.rr-editor .rr-kinds button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid var(--border);
+  padding: 11px 2px;
+  font-size: clamp(14px, 1.3vw, 18px);
+  background: transparent;
+  color: var(--ink);
+}
+.rr-editor .rr-kinds button[aria-pressed=true] {
+  font-weight: bold;
+  background: var(--apricot);
+  border-color: var(--orange);
+}
+.rr-editor .rr-kinds button:hover:enabled { border-color: var(--orange) }
+.rr-editor label:has(> input[type=checkbox]) {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.rr-editor label:has(> input:checked) { background: var(--apricot) }
+.rr-editor input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0 }
+.rr-editor .rr-canvas {
+  background: radial-gradient(#d8d0c6 1px, transparent 1px) 0 0 / 18px 18px, #fcf9f3;
+  border: 1px solid var(--border);
+}
+.rr-canvas > div { margin: auto }
+.rr-editor .rr-map header strong { font: bold 19px var(--song) }
+.rr-editor article.rr-map { margin-bottom: 0; border-radius: 5px 5px 0 0 }
+.rr-editor .rr-map-tools {
+  background: var(--accent-strong);
+  color: var(--surface);
+  padding: 10px 16px;
+  border-radius: 0 0 5px 5px;
+}
+.rr-editor .rr-map-tools strong { font: italic bold 20px Georgia, var(--song) }
+.rr-editor .rr-map-tools button:last-child { color: var(--ink); background: var(--orange); border: 0 }
+.rr-cols .rr-row { border-color: var(--border); scroll-margin: 100px }
+.rr-editor .rr-row strong, .rr-editor .rr-template b { color: var(--ink); font: bold 18px/1.6 Georgia, var(--song) }
+.rr-editor .rr-tree summary, .rr-editor .rr-template { color: var(--accent) }
+.rr-editor .rr-cols .rr-template { background: var(--surface-soft); border-left: 3px solid var(--orange) }
+.rr-editor .rr-row button { border-color: var(--border) }
+.rr-editor .rr-node:not([data-circle=true]), .wg-svg [data-kind=PROPOSITION] rect {
+  filter: drop-shadow(0 3px 0 #918ba86b);
+}
+
+/* Comparison and editable decisions are intentionally separate. */
+main.rr45 { padding: 0; background: transparent; color: var(--ink) }
+.rr45 :is(section, aside, select) {
+  background: var(--surface);
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+.app-shell .rr45 aside { top: 102px }
+.rr45 aside h3, .wg-locator-panel h2 { font: bold 20px var(--song) }
+.rr45 aside button { background: transparent }
+.rr45 aside button[aria-pressed=true], .rr45 article .rr45-hit {
+  background: var(--apricot);
+  box-shadow: inset 4px 0 var(--orange);
+  color: var(--ink);
+}
+.rr45 article .rr45-focus { background: var(--accent-strong); padding: 18px }
+.rr45 .rr45-pager { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px }
+.rr45-pager b { margin-right: auto; color: #ffc08a }
+.rr45 .rr45-pager button { width: auto; padding: 5px 12px; background: var(--surface); color: var(--ink) }
+.rr45 .rr45-pager button:disabled { opacity: .55; cursor: default }
+.rr45 .rr45-pager button:hover:enabled { background: var(--apricot) }
+.rr45-pair > div { background: var(--accent-soft); color: var(--ink); padding: 14px; border-radius: 3px }
+.rr45-pair > div + div { background: var(--sage) }
+.rr45-pair strong { color: var(--ink); font: bold 20px/1.7 Georgia, var(--song) }
+.rr45-pair small { color: var(--ink-soft) }
+.rr45 .rr45-row { background: var(--surface-soft) }
+.rr45-columns .rr45-active { border-top: 4px solid #a5a0c6 }
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) .proposition-element {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+  align-items: end;
+  padding: 16px;
+  background: var(--surface-soft);
+  border: 0;
+  border-left: 4px solid var(--orange);
+  overflow-wrap: anywhere;
+}
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) .proposition-element > label:first-of-type {
+  grid-column: 1 / -1;
+}
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) > h2 {
+  background: var(--cover);
+  color: var(--surface);
+  font: bold 21px/1.4 var(--song);
+  padding: 14px 90px 14px 18px;
+}
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) .proposition-element > :is(p,button) {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) :is(label,select,textarea) {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+:is([data-relation-adjudication-record], [data-proposition-adjudication]) textarea { min-height: 6em }
+
+/* Preserve the server's shapes, hue, arrows, and viewBox. */
+.wg-page .wg-view-tabs { padding: 0; background: transparent; border: 0; box-shadow: none }
+.wg-page .wg-view-tab { padding: 12px 16px; border-radius: 4px; color: var(--ink) }
+.wg-page .wg-view-tab strong { font: bold 19px/1.5 var(--song); color: var(--ink) }
+.wg-page .wg-view-tab small { font-size: 13px }
+.wg-page .wg-meta { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between }
+.wg-meta .notice { flex-basis: 100% }
+.wg-provenance { max-width: 100%; overflow-wrap: anywhere }
+.wg-provenance[open] { flex-basis: 100% }
+.wg-provenance summary { cursor: pointer; color: var(--accent); font-weight: bold }
+.wg-page .wg-toolbar { padding-bottom: 10px; border-bottom: 1px solid var(--border) }
+.wg-page .wg-zoom-label { color: var(--ink); font: bold 18px Georgia, serif }
+.wg-sidebar details > summary { cursor: pointer; font: bold 17px/1.7 var(--song) }
+.wg-sidebar details[open] > summary { margin-bottom: 10px }
+.wg-sidebar details.panel { display: block }
+.wg-page .wg-sidebar { gap: 12px }
+.wg-page .wg-detail-title { font: italic bold 26px Georgia, var(--song); color: #a4491f }
+.wg-page .wg-quote-text { margin: 0; padding: 12px; background: var(--sage); border-left: 3px solid #81957d }
+@media (max-width: 760px) {
+  :is([data-relation-adjudication-record], [data-proposition-adjudication]) > h2 {
+    background-size: 68px auto, auto;
+    padding: 12px 70px 12px 12px;
+    font-size: 17px;
+  }
+  :is([data-relation-adjudication-record], [data-proposition-adjudication]) .proposition-element {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .rr45 .rr45-pair { grid-template-columns: minmax(0, 1fr) }
+  .app-shell .rr45 aside { top: auto }
+  .wg-page .wg-canvas { height: clamp(300px, 45vh, 400px) }
+  .rr-editor .rr-map-tools strong { flex-basis: 100% }
+  .rr-editor .rr-kinds button { min-height: 44px; font-size: 13px }
+  .proposition-editor .proposition-element { padding: 12px }
+  .wg-page .wg-view-tab { padding: 7px 10px }
+  .wg-page .wg-view-tab strong { font-size: 16px }
+}

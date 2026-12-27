@@ -26,9 +26,20 @@ const { setActorId } = await import('../../../api/client.ts')
 const { loadCompareReports, submitCompareAction } = await import('../compareActions.ts')
 const {
   fetchExportFile,
+  localExportName,
   parseContentDispositionFilename,
   submitExportJob,
 } = await import('../exportActions.ts')
+
+test('整任务本地文件名区分格式、批次并保留分卷，单文书名称不变', () => {
+  const job = { range: 'WHOLE_TASK', format: 'CSV', jobId: 'exp_400' }
+  const name = '演示_R-01_TASK.zip'
+  assert.equal(localExportName(name, job), '演示_R-01_TASK_CSV_exp_400.zip')
+  assert.equal(localExportName(name, { ...job, format: 'PDF', jobId: 'exp_414' }), '演示_R-01_TASK_PDF_exp_414.zip')
+  assert.equal(localExportName('任务_part02.zip', job), '任务_part02_CSV_exp_400.zip')
+  assert.equal(localExportName(name, { ...job, range: 'SINGLE_DOCUMENT' }), name)
+  assert.equal(localExportName('摘要.pdf', job), '摘要.pdf')
+})
 
 function jsonResponse(status, payload) {
   const text = JSON.stringify(payload)
@@ -331,5 +342,50 @@ test('下载导出分卷：在途切主体时旧成功/失败响应均丢弃', a
     assert.deepEqual(await pendingFailure, { kind: 'stale' })
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('保存分卷需回读文件，拒绝错误摘要和等长内容损坏', async () => {
+  const { saveVerifiedExport } = await import('../exportActions.ts')
+  setActorId('u_creator')
+  const source = new Blob(['abc'])
+  const sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  let opened = 0
+  let saved
+  const handle = {
+    async createWritable() {
+      opened++
+      return {
+        async write(blob) { saved = blob },
+        async close() {},
+      }
+    },
+    async getFile() { return new File([saved], 'sample.json') },
+  }
+  await assert.rejects(saveVerifiedExport(handle, source, 'u_creator', '0'.repeat(64)), /停止写入/)
+  assert.equal(opened, 0)
+  assert.deepEqual(await saveVerifiedExport(handle, source, 'u_creator', sha),
+    { filename: 'sample.json', size: 3, sha256: sha })
+  handle.getFile = async () => new File(['xyz'], 'sample.json')
+  await assert.rejects(saveVerifiedExport(handle, source, 'u_creator', sha), /内容不一致/)
+})
+
+test('同一账号重登后旧会话不能提交文件写入', async () => {
+  const { setSession, clearSession } = await import('../../../api/client.ts')
+  const { saveVerifiedExport } = await import('../exportActions.ts')
+  const events = []
+  try {
+    setSession('before', 'u_creator')
+    const handle = { async createWritable() {
+      return {
+        async write() { events.push('write'); setSession('after', 'u_creator') },
+        async abort() { events.push('abort') },
+        async close() { events.push('close') },
+      }
+    } }
+    assert.equal(await saveVerifiedExport(handle, new Blob(['abc']), 'u_creator'), null)
+    assert.deepEqual(events, ['write', 'abort'])
+  } finally {
+    clearSession()
   }
 })

@@ -1,4 +1,6 @@
+import { stateLabel } from './stages'
 import { useEffect, useState } from 'react'
+import { useUnsavedChanges } from '../../router'
 import { getActorId } from '../../api/client'
 import { GraphPreview } from '../relation-render/editor/GraphPreview'
 import type { Layout } from '../relation-render/editor/workflow'
@@ -80,6 +82,8 @@ function Session({
   const [reason, setReason] = useState('')
   const [kind, setKind] = useState<RelationKind>('S')
   const [manualIds, setManualIds] = useState<string[]>([])
+  useUnsavedChanges(!readOnly && (manualIds.some(Boolean) || !!reason.trim()),
+    '裁定草稿还有未保存的端点或理由，确定离开吗？', () => getActorId() === actorId)
 
   useEffect(() => {
     let active = true
@@ -204,6 +208,7 @@ function Session({
       setDraft(fresh)
       setLayout(null)
       setCandidateKey('')
+      setReason('')
       return result.added > 0
         ? '已写入权威关系草稿 ' + result.added + ' 条（含必要嵌套内层）'
         : '该关系签名已存在于权威草稿，未重复写入'
@@ -237,6 +242,7 @@ function Session({
       setDraft(fresh)
       setLayout(null)
       setManualIds([])
+      setReason('')
       const added = fresh.relations.find((relation) => relation.relationId === result.relationId)
       return '已新增关系 ' + (added?.expression ?? result.relationId)
     })
@@ -276,10 +282,10 @@ function Session({
     && draft.graphReviewedBy === actorId
 
   return <section className="panel" data-relation-draft-panel data-work-id={workId}>
-    <h2>权威关系草稿（T08 定稿依据）</h2>
+    <h2>最终关系草稿</h2>
     <p className="muted">
-      逐条差异认定记录只保存裁定依据；T08 定稿从本人当前 pRev 的权威关系草稿读取最终关系集。
-      未开通或草稿为空时按合法零关系处理，T08 仍需显式确认零关系。
+      认定记录只保存裁定依据。定稿使用你在当前命题版本下保存的最终关系草稿。
+      未开通草稿或草稿为空时，须明确确认本案无关系。
     </p>
     <ErrorNotice error={error} />
     {loading && <LoadingLine label="正在读取权威关系草稿…" />}
@@ -291,8 +297,8 @@ function Session({
     {!loading && !loadFailed && !activePRev && <p className="muted">当前工作项尚无活跃冻结命题版本。</p>}
     {!loading && !loadFailed && activePRev && frozen && <>
       <div className="badge-row">
-        <span className="badge">{work?.state ?? '—'}</span>
-        <span className="badge">pRev {activePRev}</span>
+        <span className="badge">{work?.state ? stateLabel(work.state) : '—'}</span>
+        <span className="badge">命题版本 {activePRev}</span>
         {draft && <span className="badge">草稿 {draft.draftId}</span>}
         {draft && <span className="badge">修订 {draft.revision}</span>}
         {draft && <span className={draft.graphDirty ? 'badge badge-warn' : 'badge badge-ok'}>
@@ -327,7 +333,7 @@ function Session({
 
         <h3>当前权威关系（{draft.relations.length}）</h3>
         {draft.relations.length === 0 && <p className="muted">
-          权威草稿为空：当前为合法零关系；T08 定稿仍需显式确认零关系。
+          权威草稿为空：当前为合法零关系；定稿仍需显式确认零关系。
         </p>}
         {draft.relations.map((relation) => <article
           className="proposition-element"
@@ -394,6 +400,7 @@ function Session({
                 value={kind}
                 disabled={!editable}
                 onChange={(event) => {
+                  if (manualIds.some(Boolean) && !window.confirm('切换类型会清空已选端点，确定继续吗？')) return
                   setKind(event.target.value as RelationKind)
                   setManualIds([])
                 }}
@@ -469,7 +476,7 @@ function Session({
           </div>
           {layout ? <GraphPreview layout={layout}/> : <p className="muted">
             {draft.relations.length
-              ? '请刷新预览图示并核查后再执行 T08 定稿。'
+              ? '请刷新预览图示并核查后再执行 定稿。'
               : '草稿为空时不生成非空关系图；仍可在定稿页显式确认零关系。'}
           </p>}
           {draft.graphDirty && <p className="notice notice-warn">关系已变更，图示待刷新；请刷新并重新核查。</p>}
