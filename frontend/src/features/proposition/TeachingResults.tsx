@@ -1,3 +1,4 @@
+import { Count } from '../relation-render/paper/Count'
 import { useState } from 'react'
 
 type Interval = { start16: number; end16: number }
@@ -122,7 +123,7 @@ export function TeachingReportPanel({ report, explanations = [], knowledgePointH
           <thead><tr><th scope="col">维度</th><th scope="col">一致 / 可比</th>
             <th scope="col">一致率</th><th scope="col">排除数</th></tr></thead>
           <tbody>{overview.dimensions.map(row => <tr key={row.dimension}>
-            <th scope="row">{dimensionNames[row.dimension]}</th><td>{row.consistent} / {row.comparable}</td>
+            <th scope="row">{dimensionNames[row.dimension]}</th><td><Count value={row.consistent}/> / <Count value={row.comparable}/></td>
             <td>{row.score === null ? '不适用' : percent(row.score)}</td><td>{row.excluded}</td>
           </tr>)}</tbody>
         </table>
@@ -215,7 +216,7 @@ export function TeachingLearningPanel({ summary }: { summary: TeachingClassSumma
         {' · 配置权重 '}{percent(summary.cohort.weights.element)} / {percent(summary.cohort.weights.relation)}</p>
       <dl>
         <dt>布置人数</dt><dd>{summary.assigned}</dd>
-        <dt>提交人数及提交率</dt><dd>{summary.submitted} · {percent(summary.submissionRate)}</dd>
+        <dt>提交人数及提交率</dt><dd><Count value={summary.submitted}/> · {percent(summary.submissionRate)}</dd>
         <dt>已取得报告 / 纳入当前一致率</dt><dd>{summary.reported} / {summary.comparable}</dd>
         <dt>已提交但无报告 / 有报告但未纳入</dt><dd>{summary.submittedWithoutReport} / {summary.reportedWithoutComparableResult}</dd>
         {summary.pendingComparison != null && <><dt>待比对人数</dt><dd>{summary.pendingComparison}</dd></>}

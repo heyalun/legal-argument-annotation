@@ -25,6 +25,15 @@ public final class InMemoryInputPlatformFacade implements InputPlatformFacade {
   private static final Set<String> GUIDE_FORMATS = Set.of("PDF", "DOCX", "MD");
   private static final Set<String> DOCUMENT_FORMATS = Set.of("PDF", "DOCX", "TXT");
 
+  private final Map<String, GuideText> guideTexts = new LinkedHashMap<>();
+
+  @Override
+  public synchronized Optional<GuideText> boundGuideText(String gRev) {
+    GuideRecord guide = guidesByRev.get(gRev);
+    return guide != null && guide.status() == GuideStatus.BOUND
+        ? Optional.ofNullable(guideTexts.get(gRev)) : Optional.empty();
+  }
+
   private final Map<String, GuideRecord> guidesByRev = new LinkedHashMap<>();
   private final Map<String, GuideRecord> guidesByVersion = new LinkedHashMap<>();
 
@@ -207,6 +216,7 @@ public final class InMemoryInputPlatformFacade implements InputPlatformFacade {
             false,
             false);
 
+    guideTexts.put(targetGRev, new GuideText(req.coverText(), req.headerText(), req.bodyText()));
     guidesByRev.put(targetGRev, record);
     if (existing == null || policy == DuplicatePolicy.OVERWRITE) {
       guidesByVersion.put(record.versionNumber(), record);

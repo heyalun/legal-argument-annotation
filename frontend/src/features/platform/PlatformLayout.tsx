@@ -1,10 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useWorkNavigation, WorkContext } from './workNavigation'
+import { AccountContext, hasRole, showEntry, type MeView } from './access'
+import { usePaperMotion } from '../relation-render/paper/usePaperMotion'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { apiRequest, clearSession } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useRouter } from '../../router'
 
 type Health = { status: string; components?: Record<string, string> }
-type MeView = { userId: string; roles?: string[]; systemPermissions?: string[] }
+
 
 const PLATFORM_NAV = [
   { to: '/platform', label: '平台总览', exact: true },
@@ -42,6 +45,7 @@ const WORK_TABS = [
   { suffix: '/proposition', label: '命题标注' },
   { suffix: '/compare', label: '比对裁定' },
   { suffix: '/relation', label: '关系标注' },
+  { suffix: '/relation-adjudication', label: '关系裁定' },
   { suffix: '/graph', label: '图示' },
   { suffix: '/export', label: '导出' },
 ]
@@ -112,9 +116,15 @@ function HealthFooter() {
 }
 
 export function PlatformLayout({ children }: { children: ReactNode }) {
-  const { location, navigate } = useRouter()
+  const { location, navigate, canLeave } = useRouter()
+  usePaperMotion(location.path)
   const actorId = useActorId()
-  const [me, setMe] = useState<MeView | null>(null)
+  const [account, setMe] = useState<MeView | null>(null)
+  const me = account?.userId === actorId ? account : null
+  const teaching = showEntry(me, '/teaching')
+  const tasks = showEntry(me, '/platform/tasks')
+  const [accessFailed, setAccessFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [loggingOut, setLoggingOut] = useState(false)
 
   useEffect(() => {
@@ -123,21 +133,22 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
       return
     }
     let active = true
-    apiRequest<MeView>('auth/me')
-      .then((value) => {
-        if (active) {
-          setMe(value)
-        }
+    let sequence = 0
+    const refresh = () => {
+      const current = ++sequence
+      apiRequest<MeView>('auth/me').then(value => {
+        if (active && sequence === current) { setMe(value); setAccessFailed(false) }
+      }).catch(() => {
+        if (active && sequence === current) { setMe(null); setAccessFailed(true) }
       })
-      .catch(() => {
-        if (active) {
-          setMe(null)
-        }
-      })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
     return () => {
       active = false
+      window.removeEventListener('focus', refresh)
     }
-  }, [actorId])
+  }, [actorId,retry])
 
   const workMatch = location.path.match(/^\/platform\/works\/([^/]+)/)
   let workId: string | null = null
@@ -149,7 +160,18 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
     }
   }
 
+  const workNav = useWorkNavigation(workId, me, !!workId && location.path === workMatch?.[0])
+  // Permission checks can add the active tab after the route transition.
+  const tabs = WORK_TABS.filter(tab => workNav.visible(tab.suffix.slice(1)))
+  const tabKey = tabs.map(tab => tab.suffix).join('|')
+  useLayoutEffect(() => {
+    const link = document.querySelector<HTMLElement>('.work-id-chip ~ .nav-link.active')
+    const row = link?.parentElement
+    if (link && row && row.scrollWidth > row.clientWidth)
+      row.scrollLeft += link.getBoundingClientRect().left - row.getBoundingClientRect().left - 8
+  },[tabKey])
   const logout = async () => {
+    if (!canLeave()) return
     setLoggingOut(true)
     try {
       await apiRequest('auth/logout', { method: 'POST' })
@@ -182,9 +204,9 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
             标注模式
           </Link>
-          <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
+          {(teaching || teachingMode) && <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
             教学支持
-          </Link>
+          </Link>}
         </nav>
 
         <div className="session-box">
@@ -207,26 +229,16 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
         <aside className="sidebar">
           <div className="nav-group">
             <span className="nav-title">平台支撑</span>
-            {PLATFORM_NAV.map((item) => (
+            {PLATFORM_NAV.filter(item => showEntry(me, item.to)).map((item) => (
               <ActiveLink key={item.to} {...item} />
             ))}
           </div>
 
-          <div className="nav-group">
-            <span className="nav-title">流程入口</span>
-            <Link
-              to="/platform/tasks"
-              className="nav-link nav-link-accent"
-            >
-              建任务 / 打开工作项
+          {tasks && <div className="nav-group">
+            <Link to="/platform/tasks" className="nav-link nav-link-accent">
+              {hasRole(me, 'TASK_CREATOR') ? '建任务 / 打开工作项' : '打开工作项'}
             </Link>
-            <Link
-              to="/teaching"
-              className={teachingMode ? 'nav-link active' : 'nav-link'}
-            >
-              教学支持
-            </Link>
-          </div>
+          </div>}
 
           {workId && (
             <div className="nav-group">
@@ -234,7 +246,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
               <p className="work-id-chip" title={workId}>
                 {workId}
               </p>
-              {WORK_TABS.map((tab) => {
+              {tabs.map((tab) => {
                 const to = `/platform/works/${encodeURIComponent(workId)}${tab.suffix}`
                 const active = location.path === to
                 return (
@@ -247,12 +259,20 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           )}
 
           <div className="nav-note">
-            可从左侧菜单进入平台功能，并在工作项内按阶段完成标注。
+            选择工作项后可按阶段切换页面。
           </div>
         </aside>
 
         <div className="main-column">
-          <main className="main-content">{children}</main>
+          <main className="main-content">
+            {accessFailed && <div role="alert" className="notice notice-error">
+              暂时无法读取账号权限，部分入口已隐藏。
+              <button type="button" className="btn btn-secondary" onClick={()=>setRetry(value=>value+1)}>重试</button>
+            </div>}
+            <AccountContext.Provider value={me}>
+              <WorkContext.Provider value={workNav}>{children}</WorkContext.Provider>
+            </AccountContext.Provider>
+          </main>
           <HealthFooter />
         </div>
       </div>

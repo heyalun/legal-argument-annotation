@@ -1,3 +1,4 @@
+import { Count } from '../paper/Count'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import dictionary from '../../../../../contracts/input/label-dictionary.json'
 import { ElementGuide } from '../element-guide/ElementGuide'
@@ -32,7 +33,11 @@ export function LearningPage(props: Props) {
 }
 
 function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
+  const cover = useRef<DOMRect | null>(null)
+  const reading = useRef<HTMLElement>(null)
+  const shelfY = useRef<number | null>(null)
   const guideRoot = useRef<HTMLDivElement>(null)
+  const hitList = useRef<HTMLElement>(null)
   const [point, setPoint] = useState<KnowledgePoint>()
   const [directory, setDirectory] = useState<Directory>()
   const [last, setLast] = useState<Progress>()
@@ -42,6 +47,19 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
   const [code, setCode] = useState('')
   const [hits, setHits] = useState<Hit[]>([])
   const [doc, setDoc] = useState<Detail>()
+  useEffect(() => {
+    const page = reading.current
+    if (!page || !doc || code || shelfY.current === null) return
+    page.scrollIntoView?.({block:'start'})
+    const from = cover.current
+    cover.current = null
+    if (!from || !page.animate || !window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return
+    const to = page.getBoundingClientRect()
+    page.animate([{opacity:.4,transformOrigin:'top left',
+      transform:'translate('+(from.left-to.left)+'px,'+(from.top-to.top)+'px) scale('+Math.min(1,from.width/to.width)+')'},
+      {opacity:1,transformOrigin:'top left',transform:'none'}],
+      {duration:310,easing:'cubic-bezier(.2,.8,.3,1)'})
+  },[doc,code])
   const [anchor, setAnchor] = useState('')
   const [selected, select] = useState('')
   const [failure, fail] = useState('')
@@ -125,6 +143,10 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     setPoint(undefined)
   }, [point, directory, busy])
 
+  useEffect(() => {
+    if (code && !busy && !doc) hitList.current?.scrollIntoView({ block: 'start' })
+  }, [code, busy, doc])
+
   async function detail(row: Summary, signal: AbortSignal) {
     const id = encodeURIComponent(row.version.exampleId)
     const d = await get<Detail>('examples/' + id, signal)
@@ -194,7 +216,6 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
       }))
       signal.throwIfAborted()
       setHits(groups.flat()); setRows(list)
-      window.scrollTo(0,0)
     })
   }
   function open(d: Detail, id = '') {
@@ -203,6 +224,16 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
   function jump(i: number) { setAnchor(hits[i].item.id); open(hits[i].doc, hits[i].item.id) }
   const index = hits.findIndex(h => h.doc === doc && h.item.id === anchor)
   if (!directory) return <p role="status">{failure || '正在读取学习目录…'}</p>
+  function readExample(row: Summary, card: HTMLElement) {
+    cover.current = card.getBoundingClientRect()
+    shelfY.current = window.scrollY
+    load(async signal => {
+      const d = await detail(row, signal)
+      signal.throwIfAborted()
+      setRows(rows)
+      open(d)
+    })
+  }
   const canExplore = directory.entries.includes(exampleTab)
   const guide = !tab || tab === exampleTab || code ? null : renderGuide ? renderGuide(directory, tab, canExplore ? explore : undefined)
     : directory.guideVersion !== 'v1.2' || directory.dictionaryVersion !== dictionary.contractVersion
@@ -212,29 +243,45 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     <nav aria-label="学习中心">{directory.entries.map(t =>
       <button key={t} aria-pressed={tab === t} onClick={() => change(t)}>{t}</button>)}</nav>
     <p>指南 {directory.guideVersion} · {gRev}{last && <>　上次浏览 · {last.entryKey}　<button disabled={busy} onClick={()=>resume(last)}>继续上次学习</button></>}</p>
-    {busy ? <p role="status">正在读取授权示例…</p> : doc ? <section className="study-results">
-      <button onClick={() => { setDoc(undefined); select('') }}>← 返回{code ? '命中列表' : '示例目录'}</button>
+    {busy ? <p role="status">正在读取授权示例…</p> : doc ? <section ref={reading} className="study-results paper-reading">
+      <button onClick={() => { setDoc(undefined); select('')
+        if (!code && shelfY.current !== null) {
+          const top = shelfY.current
+          requestAnimationFrame(()=>window.scrollTo({top,behavior:'instant'}))
+        }
+      }}>← 返回{code ? '命中列表' : '示例目录'}</button>
       {code && <div className="study-step">
         <button disabled={index <= 0} onClick={() => jump(index-1)}>上一处</button>
         <strong>{code}　{index+1} / {hits.length}</strong>
         <button disabled={index === hits.length-1} onClick={() => jump(index+1)}>下一处</button>
       </div>}
       <Reading doc={doc} selected={selected} choose={id => open(doc,id)} />
-    </section> : code ? <section className="study-results">
+    </section> : code ? <section className="study-results" ref={hitList}>
       <button onClick={() => setCode('')}>← 返回类型详情</button>
       <h2>{code} · {rows.length} 篇授权示例中共 {hits.length} 处</h2>
       <div className="study-list">{hits.map(({doc:d,item:i},n) =>
         <button key={n} onClick={() => jump(n)}>{d.title} · {i.id}　[{i.start16}, {i.end16})　{d.reasoningText.slice(i.start16,i.end16)}</button>)}</div>
     </section> : tab === exampleTab ? <section className="study-results">
-      <form onSubmit={e => { e.preventDefault(); browse(query.trim()) }}>
-        <input aria-label="搜索授权示例" value={query} onChange={e => setQuery(e.target.value)}/>
-        <button>搜索</button>
-      </form>
-      <div className="study-list">{rows.map(row =>
-        <button key={row.version.exampleId} onClick={() => load(async signal => {
-          const d = await detail(row, signal)
-          signal.throwIfAborted(); setRows(rows); open(d)
-        })}>{row.title} · {row.count} 个要素</button>)}</div>
+      <div className="case-heading">
+        <h2>示例文书</h2>
+        <span>案例库 / <em>{String(rows.length).padStart(2, '0')}</em></span>
+        <form onSubmit={e => { e.preventDefault(); browse(query.trim()) }}>
+          <input type="search" placeholder="搜索授权示例" aria-label="搜索授权示例" value={query} onChange={e => setQuery(e.target.value)}/>
+          <button>搜索</button>
+        </form>
+      </div>
+      {rows.length > 0 && <article className="case-cover">
+        <span>裁判理由研读</span>
+        <h3>{rows[0].title}</h3>
+        <p>共 <Count value={rows[0].count}/>  个要素</p>
+        <button onClick={e => readExample(rows[0],e.currentTarget.closest('article')!)}>开始阅读　→</button>
+      </article>}
+      {rows.length > 1 && <div className="case-shelf">{rows.map((row, index) =>
+        <button key={row.version.exampleId} onClick={e => readExample(row,e.currentTarget)}>
+          <em>{String(index + 1).padStart(2, '0')}</em>
+          <strong>{row.title}</strong>
+          <span>{row.count} 个要素　·　阅读案例 →</span>
+        </button>)}</div>}
       {!rows.length && <p>没有符合条件的授权示例。</p>}
     </section> : tab && <div ref={guideRoot} className={tab === '关系类型' ? 'relations' : 'symbols'}>{guide}</div>}
   </div>
@@ -250,10 +297,15 @@ function Reading({ doc, selected, choose }: { doc: Detail, selected: string, cho
   const boxes = Array.from(source.querySelectorAll('[data-node] rect'))
   const viewBox = source.documentElement.getAttribute('viewBox') ?? ''
   const current = doc.items.find(i => i.id === selected)
+  const position = current ? doc.items.indexOf(current)+1 : 0
   const mark = useRef<HTMLButtonElement>(null)
   useEffect(() => { mark.current?.scrollIntoView({ block:'nearest' }) }, [doc, selected])
   return <>
     <h2>{doc.title}</h2>
+    {doc.items.length > 0 && <div className="paper-progress" role="progressbar" aria-label="当前要素位置"
+      aria-valuenow={position} aria-valuemin={0} aria-valuemax={doc.items.length}>
+      <span style={{width:100*(position)/doc.items.length+'%'}}/>
+    </div>}
     <p>{doc.version.standardSetId} · {doc.version.sRev} · {doc.version.cRev}
       {current && '　' + current.id + ' · ' + current.typeCode + ' · UTF-16 [' + current.start16 + ', ' + current.end16 + ')'}</p>
     <div className="compare">

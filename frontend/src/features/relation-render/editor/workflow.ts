@@ -1,7 +1,8 @@
 import { apiRequest, getActorId } from '../../../api/client.ts'
+import { readFrozenPropositions, readReasoningContext, verifyPropositionQuotes } from '../graph/graphModel.ts'
 import { locked, type Draft, type Scope } from './model.ts'
 
-type Work = { workId: string; taskId: string; state: string; activePRev: string }
+type Work = { dRev: string; gRev: string; workId: string; taskId: string; state: string; activePRev: string }
 type Assignment = Work & { currentAssignments: { relation: { annotatorIds: string[] } } }
 type Frozen = {
   workId: string; pRev: string; status: string
@@ -52,9 +53,21 @@ export async function discover(actor: string, workId: string): Promise<Scope> {
   const draft = own.find(d => !d.submitted) ?? own[0]
   if (assigned.state !== w.state || (!draft && w.state !== 'PENDING_RELATION_ANNOTATION'))
     throw Error('工作项阶段已变化，当前不可开通草稿')
+  const quotes = new Map<string, string>()
+  try {
+    const frozen = readFrozenPropositions(f, { workId, pRev: w.activePRev, gRev: w.gRev, dRev: w.dRev })
+    const context = readReasoningContext(await apiRequest<unknown>(url + '/reasoning-context'), frozen)
+    for (const check of await verifyPropositionQuotes(frozen, context)) {
+      if (check.verified && check.quote) quotes.set(check.elementId, check.quote)
+    }
+  } catch {
+    // 引文不可读或版本不符时，保留冻结快照的原文坐标。
+  }
+  base({actor, workId})
   return { actor, workId, activePRev: f.pRev, state: w.state, canAnnotate: true, draftId: draft?.draftId,
     frozen: { workId, pRev: f.pRev, status: f.status, points: f.elements.map(p => ({
-      id: p.elementId, seq: p.displayNo, type: p.typeCode, text: '原文区间 [' + p.start16 + ', ' + p.end16 + ')'
+      id: p.elementId, seq: p.displayNo, type: p.typeCode,
+      text: (quotes.has(p.elementId) ? quotes.get(p.elementId) + '　' : '') + '原文区间 [' + p.start16 + ', ' + p.end16 + ')'
     })) } }
 }
 

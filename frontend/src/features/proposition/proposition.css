@@ -7,3 +7,24 @@
 .proposition-element input, .proposition-element select { min-width: 0; padding: .45rem; }
 .proposition-element-actions input { width: 10rem; }
 @media (max-width: 850px) { .proposition-editor { grid-template-columns: 1fr; } }
+
+.proposition-save { justify-self: start; align-self: flex-start; }
+.proposition-submit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.proposition-submit label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 1.6;
+}
+.proposition-submit input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}

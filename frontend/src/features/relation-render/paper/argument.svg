@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380">
+  <defs>
+    <filter id="shadow" x="-40%" y="-40%" width="200%" height="220%">
+      <feDropShadow dx="7" dy="14" stdDeviation="9" flood-color="#05091e" flood-opacity=".6"/>
+    </filter>
+    <linearGradient id="page" x2=".9" y2="1">
+      <stop stop-color="#fffaf1"/><stop offset="1" stop-color="#e7d4c6"/>
+    </linearGradient>
+    <linearGradient id="board" x2=".7" y2="1">
+      <stop stop-color="#b4b2d7"/><stop offset="1" stop-color="#4d5276"/>
+    </linearGradient>
+    <g id="note">
+      <path fill="currentColor" d="M0 93 35 0h166l10 21-35 94H12z"/>
+      <path fill="#0a102a" opacity=".22" d="m0 93 12 22h164l-10-22z"/>
+      <path fill="url(#page)" d="M0 93 35 0h166l-35 93z"/>
+      <path fill="none" stroke="#afa097" stroke-width="6" d="M58 48h95M50 68h76"/>
+      <path fill="#ec894f" d="M65 15h45l-5 13H60z"/>
+    </g>
+  </defs>
+  <path fill="#212c47" d="M0 380 145 0h575v380z"/>
+  <path fill="#914f35" d="M0 380 98 119l142 261zm367-380h196l-68 103z"/>
+  <path fill="#a59891" d="M48 253 145 0h223l-87 156z"/>
+  <path fill="url(#board)" d="m86 380 188-221 446-19v97L330 380z" filter="url(#shadow)"/>
+  <circle cx="492" cy="170" r="147" stroke="#fff6eb" stroke-dasharray="4 5" fill="none"/>
+  <g filter="url(#shadow)">
+    <use href="#note" x="80" y="34" color="#aba7da"/>
+    <use href="#note" x="251" y="193" color="#a1af99"/>
+    <use href="#note" x="473" y="87" color="#f58c42"/>
+  </g>
+  <g fill="none" stroke="#fff6e9" stroke-width="5">
+    <path d="M164 133v77q0 30 30 30h66m177 12h94q26 0 26-26v-36"/>
+    <path d="m248 229 14 11-14 11m297-49 12-14 12 14"/>
+  </g>
+  <g fill="#fff6e9"><circle cx="164" cy="130" r="8"/><circle cx="437" cy="252" r="8"/></g>
+  <path d="M545 347h140v-26m-20 26v-13m-20 13v-13m-20 13v-13m-20 13v-13m-20 13v-13" stroke="#fff6e9" fill="none"/>
+</svg>

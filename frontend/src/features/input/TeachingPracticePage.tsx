@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link } from '../../router'
 import { ErrorNotice, LoadingLine, PageHeader } from '../platform/ui'
 import { LABEL_DICTIONARY } from './inputLogic'
+import { choices, keyOf, type Endpoint } from '../relation-render/editor/model'
 import './input.css'
 
 type VisibleClass = {
@@ -174,13 +175,23 @@ const NON_PROP_CODES = new Set(
   LABEL_DICTIONARY.labels.filter((l) => l.kind === 'NON_PROPOSITION').map((l) => l.code),
 )
 
-export function TeachingPracticePage() {
-  const actorId = useActorId()
-  // 切主体立即整页重挂载：杜绝旧班级的练习、标准或他人作答残留
-  return <ScopedTeachingPracticePage key={actorId || '__anon__'} actorId={actorId} />
+type PracticeProps = {
+  renderResults: (selection: {
+    selectedReleaseId: string
+    onSelectRelease: (id: string) => void
+    switchingDisabled: boolean
+    resultsRevision: number
+  }) => ReactNode
 }
 
-function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
+export function TeachingPracticePage({ renderResults }: PracticeProps) {
+  const actorId = useActorId()
+  // 切主体立即整页重挂载：杜绝旧班级的练习、标准或他人作答残留
+  return <ScopedTeachingPracticePage key={actorId || '__anon__'} actorId={actorId} renderResults={renderResults} />
+}
+
+function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & { actorId: string }) {
+  const [resultsRevision, setResultsRevision] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -216,6 +227,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
   const [studentNotInAudience, setStudentNotInAudience] = useState<boolean>(false)
   const [activeAttempt, setActiveAttempt] = useState<AttemptView | null>(null)
   const [draftElements, setDraftElements] = useState<PracticeElement[]>([])
+  const [draftDirty, setDraftDirty] = useState(false)
   const [draftRelations, setDraftRelations] = useState<PracticeRelation[]>([])
   const [newStart16, setNewStart16] = useState<string>('0')
   const [newEnd16, setNewEnd16] = useState<string>('20')
@@ -300,10 +312,16 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
 
   // 加载选中练习的本人布置（学生）或全班布置汇总（教师）
   useEffect(() => {
+    setSubmitChanceConfirmed(false)
+    setNewRelSrc('')
+    setNewRelDst('')
+    setDraftDirty(false)
+    setMyAssignment(null)
+    setActiveAttempt(null)
+    setDraftElements([])
+    setDraftRelations([])
     if (!actorId || !selectedRelease) {
-      setMyAssignment(null)
       setStudentNotInAudience(false)
-      setActiveAttempt(null)
       setTeacherSummary(null)
       setViewedStandard(null)
       return
@@ -365,7 +383,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     if (!formClassId) return
     if (formAttemptPolicy === 'MULTI_LATEST' && !multiLatestConfirmed) {
       setError(
-        new Error('FR-F10-04：选择「多次取最后一次」可能覆盖学生更好的版本，请先勾选二次确认。'),
+        new Error('选择「多次取最后一次」可能覆盖学生更好的版本，请先勾选二次确认。'),
       )
       return
     }
@@ -448,6 +466,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       )
       await loadAll()
       setSelectedReleaseId(releaseId)
+      setResultsRevision(v => v + 1)
     } catch (err) {
       setError(err)
     } finally {
@@ -471,6 +490,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       )
       setNotice(`已公开标准集 ${std.standardSetId}，本班有效学生现可只读对照。`)
       await loadAll()
+      setResultsRevision(v => v + 1)
     } catch (err) {
       setError(err)
     } finally {
@@ -494,7 +514,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
         { method: 'POST', autoIdempotency: true, body: {} },
       )
       setActiveAttempt(attRes)
-      setNotice(`已领取练习并开通作答草稿 ${attRes.attemptId}（ETag ${attRes.etag}）。`)
+      setNotice(`练习已领取，可以开始作答。`)
     } catch (err) {
       setError(err)
     } finally {
@@ -512,6 +532,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       return
     }
     const nextNo = draftElements.length + 1
+    setDraftDirty(true)
     setDraftElements((prev) => [
       ...prev,
       {
@@ -526,18 +547,28 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     setError(null)
   }
 
+  const points = draftElements.map(e => ({ id: e.elementId, seq: e.displayNo, type: e.typeCode, text: '' }))
+  const rows = draftRelations.map(r => ({ ...r, expression: r.expression || '#' + r.seq }))
+  const sources = choices(points, rows, newRelKind, false)
+  const targets = choices(points, rows, newRelKind, true)
+
+  function notation(endpoint: Endpoint) {
+    return endpoint.kind === 'RELATION'
+      ? rows.find(r => r.relationId === endpoint.id)?.expression
+      : 'p' + points.find(p => p.id === endpoint.id)?.seq
+  }
+
   function handleAddDraftRelation() {
-    if (!newRelSrc || !newRelDst || newRelSrc === newRelDst) {
-      setError(new Error('请选择两个不同的命题要素作为关系端点'))
+    const src = sources.find(o => keyOf(o) === newRelSrc)
+    const dst = targets.find(o => keyOf(o) === newRelDst)
+    if (!src || !dst || newRelSrc === newRelDst) {
+      setError(new Error('请选择两个不同的有效端点'))
       return
     }
     const nextSeq = draftRelations.length + 1
-    const srcEl = draftElements.find((x) => x.elementId === newRelSrc)
-    const dstEl = draftElements.find((x) => x.elementId === newRelDst)
-    if (!srcEl || !dstEl || NON_PROP_CODES.has(srcEl.typeCode) || NON_PROP_CODES.has(dstEl.typeCode)) {
-      setError(new Error('六类非命题要素禁止作为关系端点'))
-      return
-    }
+    setDraftDirty(true)
+    setNewRelSrc('')
+    setNewRelDst('')
     const roles: ['SOURCE' | 'MEMBER', 'TARGET' | 'MEMBER'] =
       newRelKind === 'J' || newRelKind === 'I' ? ['MEMBER', 'MEMBER'] : ['SOURCE', 'TARGET']
     setDraftRelations((prev) => [
@@ -546,34 +577,40 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
         relationId: `r_${nextSeq}`,
         kind: newRelKind,
         seq: nextSeq,
-        expression: `${newRelKind}(p${srcEl.displayNo}, p${dstEl.displayNo})`,
+        expression: `${newRelKind}(${notation(src)}, ${notation(dst)})`,
         operands: [
-          { role: roles[0], kind: 'PROPOSITION', id: srcEl.elementId, ordinal: 1 },
-          { role: roles[1], kind: 'PROPOSITION', id: dstEl.elementId, ordinal: 2 },
+          { role: roles[0], kind: src.kind, id: src.id, ordinal: 1 },
+          { role: roles[1], kind: dst.kind, id: dst.id, ordinal: 2 },
         ],
       },
     ])
     setError(null)
   }
 
+  async function persistDraft(attempt: AttemptView, release: ReleaseView) {
+    const qId = release.questions[0]?.questionId ?? 'q_1'
+    const saved = await apiRequest<AttemptView>(
+      `teaching/attempts/${encodeURIComponent(attempt.attemptId)}/answers/${encodeURIComponent(qId)}`,
+      {
+        method: 'PUT',
+        ifMatch: attempt.etag,
+        autoIdempotency: true,
+        body: { elements: draftElements, relations: draftRelations },
+      },
+    )
+    setActiveAttempt(saved)
+    setDraftDirty(false)
+    return saved
+  }
+
   async function handleSaveDraft() {
-    if (!selectedRelease || !activeAttempt) return
-    const qId = selectedRelease.questions[0]?.questionId ?? 'q_1'
+    if (!selectedRelease || !activeAttempt || activeAttempt.releaseId !== selectedRelease.releaseId) return
     setSubmitting(true)
     setError(null)
     setNotice(null)
     try {
-      const res = await apiRequest<AttemptView>(
-        `teaching/attempts/${encodeURIComponent(activeAttempt.attemptId)}/answers/${encodeURIComponent(qId)}`,
-        {
-          method: 'PUT',
-          ifMatch: activeAttempt.etag,
-          autoIdempotency: true,
-          body: { elements: draftElements, relations: draftRelations },
-        },
-      )
-      setActiveAttempt(res)
-      setNotice(`作答草稿已保存（新版本 ETag ${res.etag}）。`)
+      await persistDraft(activeAttempt, selectedRelease)
+      setNotice(`作答草稿已保存。`)
     } catch (err) {
       setError(err)
     } finally {
@@ -582,22 +619,32 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
   }
 
   async function handleSubmitAttempt() {
-    if (!activeAttempt) return
+    if (!selectedRelease || !activeAttempt || activeAttempt.locked || !submitChanceConfirmed ||
+        activeAttempt.releaseId !== selectedRelease.releaseId) return
     setSubmitting(true)
     setError(null)
     setNotice(null)
     try {
+      const saved = draftDirty ? await persistDraft(activeAttempt, selectedRelease) : activeAttempt
+      if (getActorId() !== actorId) return
       const res = await apiRequest<AttemptView>(
         `teaching/attempts/${encodeURIComponent(activeAttempt.attemptId)}/submit`,
         {
           method: 'POST',
-          ifMatch: activeAttempt.etag,
+          ifMatch: saved.etag,
           autoIdempotency: true,
           body: {},
         },
       )
+      if (getActorId() !== actorId) return
+      if (!res.locked || res.draft || res.studentId !== actorId ||
+          res.releaseId !== selectedRelease.releaseId || res.attemptId !== activeAttempt.attemptId) {
+        throw new Error('未能确认作答锁定状态，请刷新核对。')
+      }
       setActiveAttempt(res)
-      setNotice(`作答 ${res.attemptId} 已提交并永久锁定（submittedAt: ${res.submittedAt}）。`)
+      setSubmitChanceConfirmed(false)
+      setResultsRevision(v => v + 1)
+      setNotice(`作答已提交并永久锁定。`)
       await loadAll()
     } catch (err) {
       setError(err)
@@ -619,13 +666,25 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
     }
   }
 
+  function selectRelease(id: string) {
+    if (submitting || loading || id === selectedReleaseId) return
+    if (draftDirty && !window.confirm('切换练习会丢失未保存的作答。确定切换吗？')) return
+    setError(null)
+    setNotice(null)
+    setViewedStandard(null)
+    setActiveAttempt(null)
+    setMyAssignment(null)
+    setSelectedReleaseId(id)
+  }
+
   const propositionDraftElements = draftElements.filter((e) => !NON_PROP_CODES.has(e.typeCode))
 
   return (
+    <>
     <div className="page" data-teaching-page="f10-f11">
       <PageHeader
-        title="教学支持（F10 练习发布与标准标注 · F11 学生领取作答）"
-        subtitle="教学侧独立对象授权（有效授予 / 本班 / 本人，兼任不扩权）；同班学生作答互不可见；提交后永久锁定。"
+        title="教学支持 · 练习与作答"
+        subtitle="学生只能查看自己的作答，提交后将永久锁定。"
         actions={
           <Link to="/platform" className="btn btn-secondary">
             返回标注模式
@@ -636,12 +695,12 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
       {!actorId ? (
         <section className="panel">
           <p className="lead">
-            请先在页面右上角填写操作人 ID（例如 <code>u_teacher</code> 或 <code>u_student</code>）以加载本人教学权限范围。
+            请先登录以查看班级和练习。
           </p>
         </section>
       ) : (
         <>
-          {loading && <LoadingLine label="正在加载本主体可见的班级、练习与标准集…" />}
+          {loading && <LoadingLine label="正在加载班级和练习…" />}
           {Boolean(error) && (
             <>
               <ErrorNotice error={error} />
@@ -653,16 +712,16 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
             </>
           )}
           {notice && (
-            <section className="panel" role="status">
+            <section className="notice notice-ok" role="status">
               <p>{notice}</p>
             </section>
           )}
 
           {/* 1. 可见班级与练习目录 */}
           <section className="panel" data-teaching-section="catalog">
-            <h2>1. 我的有效班级与练习目录（{actorId}）</h2>
+            <h2>我的班级与练习</h2>
             <p className="hint">
-              可见班级：{classes.length === 0 ? '无（请由任课教师授予或切换有效主体）' : classes.map((c) => `${c.name}(${c.groupId}·${c.roleInClass})`).join('、')}
+              可见班级：{classes.length === 0 ? '暂无，请联系任课教师确认班级分配' : classes.map((c) => `${c.name}(${c.groupId}·${c.roleInClass === 'TEACHER' ? '教师' : '学生'})`).join('、')}
             </p>
             {releases.length === 0 ? (
               <p className="hint">当前可见范围内尚无已发布练习。</p>
@@ -675,7 +734,9 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                     className={
                       rel.releaseId === selectedReleaseId ? 'btn btn-primary' : 'btn btn-secondary'
                     }
-                    onClick={() => setSelectedReleaseId(rel.releaseId)}
+                    disabled={submitting || loading}
+                    aria-pressed={rel.releaseId === selectedReleaseId}
+                    onClick={() => selectRelease(rel.releaseId)}
                   >
                     {rel.title}（{rel.classId} · {rel.standardPublic ? '标准已公开' : '标准未公开'}）
                   </button>
@@ -687,7 +748,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
           {/* 2. F10 教师工作区 */}
           {teacherClasses.length > 0 && (
             <section className="panel" data-teaching-section="f10-teacher">
-              <h2>2. F10 教师端：发布练习与标准标注</h2>
+              <h2>教师端 · 发布练习与标准标注</h2>
               <div className="form-grid">
                 <label>
                   目标班级
@@ -715,7 +776,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                   <input value={formPrompt} onChange={(e) => setFormPrompt(e.target.value)} />
                 </label>
                 <label>
-                  标注范围（FR-F10-02）
+                  标注范围
                   <select
                     value={formAnnotationScope}
                     onChange={(e) =>
@@ -724,12 +785,12 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                       )
                     }
                   >
-                    <option value="ELEMENTS_AND_RELATIONS">要素 + 关系（ELEMENTS_AND_RELATIONS）</option>
-                    <option value="ELEMENTS_ONLY">仅标要素（ELEMENTS_ONLY）</option>
+                    <option value="ELEMENTS_AND_RELATIONS">要素 + 关系</option>
+                    <option value="ELEMENTS_ONLY">仅标要素</option>
                   </select>
                 </label>
                 <label>
-                  提交次数策略（FR-F10-03）
+                  提交次数策略
                   <select
                     value={formAttemptPolicy}
                     onChange={(e) => {
@@ -740,9 +801,9 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                       else if (formMaxAttempts === '1') setFormMaxAttempts('3')
                     }}
                   >
-                    <option value="SINGLE">仅一次（SINGLE）</option>
-                    <option value="MULTI_BEST">多次取最高（MULTI_BEST）</option>
-                    <option value="MULTI_LATEST">多次取最后一次（MULTI_LATEST）</option>
+                    <option value="SINGLE">仅一次</option>
+                    <option value="MULTI_BEST">多次取最高</option>
+                    <option value="MULTI_LATEST">多次取最后一次</option>
                   </select>
                 </label>
                 <label>
@@ -774,11 +835,11 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                     checked={multiLatestConfirmed}
                     onChange={(e) => setMultiLatestConfirmed(e.target.checked)}
                   />
-                  FR-F10-04 确认：学生后续提交可能覆盖掉更好的版本，我已知晓并确认采用「多次取最后一次」
+                  学生后续提交可能覆盖掉更好的版本，我已知晓并确认采用「多次取最后一次」
                 </label>
               )}
               <label style={{ display: 'block', marginTop: 10 }}>
-                裁判理由文本（REASONING_LOCAL UTF-16 基准）
+                裁判理由文本
                 <textarea
                   rows={3}
                   style={{ width: '100%' }}
@@ -801,7 +862,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                   disabled={submitting}
                   onClick={() => void handlePublishPracticeAndStandard()}
                 >
-                  {submitting ? '提交中…' : '创建标准集并发布本班练习（F10）'}
+                  {submitting ? '提交中…' : '创建标准集并发布本班练习'}
                 </button>
               </div>
 
@@ -863,7 +924,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
           {/* 3. F11 学生工作区 */}
           {selectedRelease && isStudentForSelected && (
             <section className="panel" data-teaching-section="f11-student">
-              <h2>3. F11 学生端：领取、独立作答与标准对照（{selectedRelease.title}）</h2>
+              <h2>学生端 · 领取与作答（{selectedRelease.title}）</h2>
               {selectedRelease.questions[0] && (
                 <div style={{ marginBottom: 12 }}>
                   <p className="hint">
@@ -872,10 +933,10 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                   <pre className="reasoning-box" style={{ whiteSpace: 'pre-wrap' }}>
                     {selectedRelease.questions[0].reasoningText}
                   </pre>
-                  <p className="hint">
+                  <details className="json-details"><summary>文本坐标详情</summary>
                     长度：{selectedRelease.questions[0].reasoningText.length} UTF-16 代码单元（坐标基准：
                     <code>REASONING_LOCAL</code>）
-                  </p>
+                  </details>
                 </div>
               )}
 
@@ -890,15 +951,16 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                   disabled={submitting}
                   onClick={() => void handleClaimAndOpen()}
                 >
-                  {myAssignment ? '开通本人作答草稿' : '领取练习并开始作答（F11）'}
+                  {myAssignment ? '开通本人作答草稿' : '领取练习并开始作答'}
                 </button>
               ) : (
                 <div>
                   <p>
-                    当前作答：<code>{activeAttempt.attemptId}</code>（第 {activeAttempt.ordinal} 次，ETag{' '}
-                    <code>{activeAttempt.etag}</code>，状态：
-                    <strong>{activeAttempt.locked ? '已提交锁定（只读）' : '草稿可编辑'}</strong>）
+                    第 {activeAttempt.ordinal} 次作答 · <strong>{activeAttempt.locked ? '已提交锁定（只读）' : '草稿可编辑'}</strong>
                   </p>
+                  <details className="json-details"><summary>技术详情</summary>
+                    作答编号 {activeAttempt.attemptId} · ETag {activeAttempt.etag}
+                  </details>
 
                   {!activeAttempt.locked && (
                     <div style={{ marginTop: 10 }}>
@@ -936,6 +998,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                         <button
                           type="button"
                           className="btn btn-secondary"
+                          disabled={submitting}
                           onClick={handleAddDraftElement}
                         >
                           添加要素
@@ -944,16 +1007,19 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
 
                       {selectedRelease.annotationScope === 'ELEMENTS_ONLY' ? (
                         <p className="hint" style={{ marginTop: 8 }}>
-                          FR-F11-03：本练习仅要求标注要素（ELEMENTS_ONLY），关系编辑区已置灰禁用。
+                          本练习仅要求标注要素。
                         </p>
                       ) : (
                         propositionDraftElements.length >= 2 && (
                           <div className="btn-row" style={{ marginTop: 8 }}>
                             <select
+                              aria-label="关系类型"
                               value={newRelKind}
-                              onChange={(e) =>
-                                setNewRelKind(e.target.value as 'S' | 'A' | 'J' | 'M' | 'I')
-                              }
+                              onChange={(e) => {
+                                setNewRelKind(e.target.value as PracticeRelation['kind'])
+                                setNewRelSrc('')
+                                setNewRelDst('')
+                              }}
                             >
                               <option value="S">S（支持）</option>
                               <option value="A">A（反对）</option>
@@ -961,29 +1027,23 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                               <option value="M">M（匹配）</option>
                               <option value="I">I（同一）</option>
                             </select>
-                            <select value={newRelSrc} onChange={(e) => setNewRelSrc(e.target.value)}>
-                              <option value="">选择源命题</option>
-                              {propositionDraftElements.map((e) => (
-                                <option key={e.elementId} value={e.elementId}>
-                                  p{e.displayNo} ({e.typeCode})
-                                </option>
-                              ))}
+                            <select aria-label="关系起点" value={newRelSrc} onChange={(e) => setNewRelSrc(e.target.value)}>
+                              <option value="">选择起点</option>
+                              {sources.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
                             </select>
-                            <select value={newRelDst} onChange={(e) => setNewRelDst(e.target.value)}>
-                              <option value="">选择目标命题</option>
-                              {propositionDraftElements.map((e) => (
-                                <option key={e.elementId} value={e.elementId}>
-                                  p{e.displayNo} ({e.typeCode})
-                                </option>
-                              ))}
+                            <select aria-label="关系终点" value={newRelDst} onChange={(e) => setNewRelDst(e.target.value)}>
+                              <option value="">选择终点</option>
+                              {targets.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
                             </select>
                             <button
                               type="button"
                               className="btn btn-secondary"
+                              disabled={submitting}
                               onClick={handleAddDraftRelation}
                             >
                               添加关系
                             </button>
+                            <small className="hint">嵌套关系请先添加内层关系，再在允许的起点或终点选择带 # 的关系。</small>
                           </div>
                         )
                       )}
@@ -1016,13 +1076,15 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
 
                   {!activeAttempt.locked && (
                     <div style={{ marginTop: 12 }}>
+                      {draftDirty && <p className="hint">提交时会先保存当前作答。</p>}
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                         <input
                           type="checkbox"
+                          disabled={submitting}
                           checked={submitChanceConfirmed}
                           onChange={(e) => setSubmitChanceConfirmed(e.target.checked)}
                         />
-                        FR-F11-05 确认：提交后将消耗一次机会且本次作答将被锁定，不可再修改
+                        提交后将消耗一次机会且本次作答将被锁定，不可再修改
                       </label>
                       <div className="btn-row">
                         <button
@@ -1031,7 +1093,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                           disabled={submitting || draftElements.length === 0}
                           onClick={() => void handleSaveDraft()}
                         >
-                          保存作答草稿（If-Match）
+                          保存作答草稿
                         </button>
                         <button
                           type="button"
@@ -1062,7 +1124,7 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
                         : '须先提交本人作答后方可查看'}
                     ）
                   </button>
-                  {viewedStandard && (
+                  {viewedStandard && viewedStandard.standardSetId === selectedRelease.standardSetId && (
                     <div style={{ marginTop: 8 }} data-teaching-section="published-standard">
                       <h4>
                         已公开标准：{viewedStandard.title}（<code>{viewedStandard.standardSetId}</code>）
@@ -1090,5 +1152,12 @@ function ScopedTeachingPracticePage({ actorId }: { actorId: string }) {
         </>
       )}
     </div>
+    {renderResults({
+      selectedReleaseId,
+      onSelectRelease: selectRelease,
+      switchingDisabled: submitting || loading,
+      resultsRevision,
+    })}
+    </>
   )
 }

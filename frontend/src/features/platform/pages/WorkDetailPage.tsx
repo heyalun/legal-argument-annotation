@@ -1,33 +1,9 @@
-import { useEffect, useState } from 'react'
-import { apiRequest } from '../../../api/client'
-import { useActorId } from '../../../api/useActor'
+import { useContext } from 'react'
 import { Link } from '../../../router'
-import { actorScopedView, beginSameEntityReload, type ActorScopedLoad } from '../actorScoped'
+import { WorkContext } from '../workNavigation'
+import { stages, flagLabel } from '../stages'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../ui'
 import { WorkflowActions } from './WorkflowActions'
-
-type WorkDetail = {
-  workId: string
-  taskId?: string
-  docId?: string
-  dRev?: string
-  gRev?: string
-  state: string
-  stateName?: string
-  subFlags?: string[]
-  activePRev?: string | null
-  rRev?: string | null
-  finalId?: string | null
-  requiredProposition?: number
-  submittedProposition?: number
-  requiredRelation?: number
-  submittedRelation?: number
-  submissionDigest?: string | null
-  relationSubmissionDigest?: string | null
-  pRevHistory?: unknown[]
-  revision?: number
-  etag?: string
-}
 
 export const WORK_SECTIONS = [
   { suffix: 'input', title: '切分对齐', description: '切割校验与统一切割版' },
@@ -40,41 +16,13 @@ export const WORK_SECTIONS = [
 ]
 
 export function WorkDetailPage({ workId }: { workId: string }) {
-  const actorId = useActorId()
-  const [workState, setWorkState] = useState<ActorScopedLoad<WorkDetail | null>>({
-    actorId: null,
-    data: null,
-    loading: false,
-    error: null,
-  })
-  const [reloadToken, setReloadToken] = useState(0)
-
-  useEffect(() => {
-    let active = true
-    const requestActor = actorId
-    setWorkState((prev) =>
-      beginSameEntityReload(prev, requestActor, (data) => data.workId === workId),
-    )
-    apiRequest<WorkDetail>(`annotation/works/${encodeURIComponent(workId)}`)
-      .then((data) => {
-        if (active) {
-          setWorkState({ actorId: requestActor, data, loading: false, error: null })
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setWorkState({ actorId: requestActor, data: null, loading: false, error: err })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [workId, actorId, reloadToken])
-
-  const view = actorScopedView(actorId, workState, null)
-  const work = view.data
-  const loading = view.loading
-  const error = view.error
+  const navigation = useContext(WorkContext)
+  if (!navigation) return <LoadingLine />
+  const {work, rights, step, visible, loading, error, refresh} = navigation
+  const stage = stages[step]
+  const responsible = [rights.annotateP, rights.pa, rights.pa || rights.annotateP, rights.annotateP,
+    rights.pa, rights.annotateR, rights.ra, true][step]
+  const sections = WORK_SECTIONS.filter(section => visible(section.suffix))
 
   const base = `/platform/works/${encodeURIComponent(workId)}`
 
@@ -100,7 +48,7 @@ export function WorkDetailPage({ workId }: { workId: string }) {
             type="button"
             className="btn btn-ghost"
             disabled={loading}
-            onClick={() => setReloadToken((value) => value + 1)}
+            onClick={refresh}
           >
             刷新
           </button>
@@ -113,14 +61,28 @@ export function WorkDetailPage({ workId }: { workId: string }) {
       {work && (
         <>
           <section className="panel">
-            <div className="badge-row">
-              <span className="badge badge-ok">{work.stateName || work.state}</span>
+            {stage && <div className="stage-track">
+              <ol aria-label="工作项进度">
+                {stages.map(([code, title], i) => <li key={code} aria-current={i === step ? 'step' : undefined}
+                  className={i < step ? 'passed' : undefined}>{title}</li>)}
+              </ol>
+              <div className="btn-row">
+                <strong>第 {step+1} / {stages.length} 阶段</strong>
+                {work.assignment?.archived ? <span>任务已归档，仅供查阅。</span> :
+                  !work.assignment?.current ? <span>无法确认当前分工，请刷新重试。</span> :
+                  responsible ? <Link className="btn btn-primary" to={base+'/'+stage[2]}>{stage[3]} →</Link> :
+                  <span>等待本阶段负责人处理，可在下方查看进度。</span>}
+                {step === 7 && rights.canExport && <Link className="btn btn-secondary" to={base+'/export'}>导出成果</Link>}
+              </div>
+            </div>}
+            {(!stage || !!work.subFlags?.length) && <div className="badge-row">
+              {!stage && <span className="badge badge-ok">{work.stateName || work.state}</span>}
               {work.subFlags?.map((flag) => (
                 <span key={flag} className="badge badge-warn">
-                  {flag}
+                  {flagLabel(flag)}
                 </span>
               ))}
-            </div>
+            </div>}
             <dl className="meta-grid">
               <div>
                 <dt>任务</dt>
@@ -137,61 +99,42 @@ export function WorkDetailPage({ workId }: { workId: string }) {
                 <dd>{work.gRev || '—'}</dd>
               </div>
               <div>
-                <dt>版本记录</dt>
-                <dd>
-                  命题轮版本 {work.activePRev ?? '—'} · 关系轮版本 {work.rRev ?? '—'} · 定稿编号{' '}
-                  {work.finalId ?? '—'}
-                </dd>
-              </div>
-              <div>
                 <dt>提交进度</dt>
                 <dd>
                   命题 {work.submittedProposition ?? 0}/{work.requiredProposition ?? 0} · 关系{' '}
                   {work.submittedRelation ?? 0}/{work.requiredRelation ?? 0}
                 </dd>
               </div>
-              <div>
-                <dt>数据版本</dt>
-                <dd>{work.revision ?? '—'}</dd>
-              </div>
             </dl>
-            <details className="json-details">
-              <summary>查看提交内容指纹</summary>
-              <p className="hint">
-                提交内容指纹：<code>{work.submissionDigest ?? '—'}</code>
-                <br />
-                关系内容指纹：<code>{work.relationSubmissionDigest ?? '—'}</code>
-              </p>
-            </details>
           </section>
 
-          <WorkflowActions
+          {rights.writable && <WorkflowActions
+            rights={rights}
             workId={work.workId}
             state={work.state}
             stateName={work.stateName}
             etag={work.etag}
-            activePRev={work.activePRev}
             submissionDigest={work.submissionDigest}
             relationSubmissionDigest={work.relationSubmissionDigest}
-            onChanged={() => setReloadToken((value) => value + 1)}
-          />
+            onChanged={refresh}
+          />}
 
-          <section className="panel">
+          {sections.length > 0 && <section className="panel">
             <div className="section-head">
               <h2>阶段导航</h2>
               <span className="muted">按阶段进入对应页面</span>
             </div>
             <div className="entry-grid">
-              {WORK_SECTIONS.map((section) => (
+              {sections.map((section) => (
                 <Link key={section.suffix} to={`${base}/${section.suffix}`} className="entry-card">
                   <h3>{section.title}</h3>
                   <p>{section.description}</p>
                 </Link>
               ))}
             </div>
-          </section>
+          </section>}
 
-          <JsonDetails value={work} label="查看技术详情" />
+          <JsonDetails value={{...work, assignment: undefined}} label="查看技术详情" />
         </>
       )}
     </div>

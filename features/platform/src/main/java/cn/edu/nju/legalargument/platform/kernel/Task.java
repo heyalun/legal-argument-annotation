@@ -16,6 +16,8 @@ public class Task {
   public String description = "";
   public String course = "";
   public String guideRevisionId;
+  // Captured at publication so exports never resolve a newer revision by name.
+  public String publishedGuideJson;
 
   public List<TaskConfigCodec.Doc> documents = new ArrayList<>();
 

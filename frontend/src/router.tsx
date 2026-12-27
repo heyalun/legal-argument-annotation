@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type AnchorHTMLAttributes,
   type ReactNode,
@@ -15,7 +16,11 @@ export type RouteLocation = {
   raw: string
 }
 
+type LeaveGuard = () => boolean
+
 type RouterValue = {
+  canLeave: LeaveGuard
+  registerGuard: (guard: LeaveGuard) => () => void
   location: RouteLocation
   navigate: (to: string, options?: { replace?: boolean }) => void
 }
@@ -54,31 +59,71 @@ function parseLocation(): RouteLocation {
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState<RouteLocation>(() => parseLocation())
+  const accepted = useRef(location)
+  const guards = useRef(new Set<LeaveGuard>())
+  const canLeave = useCallback(() => Array.from(guards.current).every(check => check()), [])
+  const registerGuard = useCallback((check: LeaveGuard) => {
+    guards.current.add(check)
+    return () => { guards.current.delete(check) }
+  }, [])
 
   useEffect(() => {
-    const sync = () => setLocation(parseLocation())
+    const sync = () => {
+      const next = parseLocation()
+      if (next.raw === accepted.current.raw) return
+      if (next.path !== accepted.current.path && !canLeave()) {
+        window.history.replaceState(window.history.state, '', '#' + accepted.current.raw)
+        return
+      }
+      accepted.current = next
+      setLocation(next)
+    }
     window.addEventListener('hashchange', sync)
     window.addEventListener('popstate', sync)
     return () => {
       window.removeEventListener('hashchange', sync)
       window.removeEventListener('popstate', sync)
     }
-  }, [])
+  }, [canLeave])
 
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
+    const previousPath = parseLocation().path
     const clean = to.startsWith('#') ? to.slice(1) : to
     const target = clean.startsWith('/') ? clean : `/${clean}`
+    const changingPage = normalizePath(target.split('?')[0]) !== previousPath
+    if (changingPage && !canLeave()) return
     if (options?.replace) {
       window.history.replaceState(null, '', `#${target}`)
-      setLocation(parseLocation())
     } else {
       window.location.hash = target
     }
-  }, [])
+    accepted.current = parseLocation()
+    setLocation(accepted.current)
+    // Keep in-page view changes in place, but start a new page at its heading.
+    if (parseLocation().path !== previousPath) window.scrollTo(0, 0)
+  }, [canLeave])
 
-  const value = useMemo(() => ({ location, navigate }), [location, navigate])
+  const value = useMemo(() => ({ location, navigate, registerGuard, canLeave }), [location, navigate, registerGuard, canLeave])
 
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>
+}
+
+export function useUnsavedChanges(dirty: boolean, message: string, isCurrent: () => boolean) {
+  const registerGuard = useContext(RouterContext)?.registerGuard
+  useEffect(() => {
+    if (!dirty) return
+    const unregister = registerGuard?.(() => !isCurrent() || window.confirm(message))
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isCurrent()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => {
+      unregister?.()
+      window.removeEventListener('beforeunload', beforeUnload)
+    }
+  }, [dirty, message, isCurrent, registerGuard])
 }
 
 export function useRouter(): RouterValue {

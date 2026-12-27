@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { getActorId } from '../../../api/client'
+import { useUnsavedChanges } from '../../../router'
 import { useActorId } from '../../../api/useActor'
 import { platform } from './platform'
 import { templates, templateInputs, dependencies, choices, depths, keyOf, type Endpoint, locked, matches, names, prepare } from './model'
-import type { Draft, Kind, Scope, Source } from './model'
+import type { Draft, Input, Kind, Scope, Source } from './model'
 import { GraphPreview } from './GraphPreview'
 import { advance, type Layout, type Revision } from './workflow'
 import { DraftMap } from './DraftMap'
@@ -30,11 +32,26 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const [empty, setEmpty] = useState(false)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
+  const [saveError, setSaveError] = useState('')
   const [template,setTemplate] = useState(0)
   const [kind, setKind] = useState<Kind>('S')
   const [ids, setIds] = useState<(Endpoint | undefined)[]>([undefined,undefined])
+  const [change, setChange] = useState<{
+    kind: Kind
+    values: (Endpoint | undefined)[]
+    templateLabel?: string
+  }>()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (change) dialog.current?.showModal()
+    else dialog.current?.close()
+  }, [change])
   const [exception, setException] = useState('')
   const [confirm, setConfirm] = useState('')
+  const hasReason = !!(exception.trim() || confirm.trim())
+  const unsaved = ids.some(Boolean) || hasReason
+  useUnsavedChanges(unsaved, '当前关系尚未保存。确定丢弃端点和理由并离开吗？',
+    () => source !== platform || getActorId() === s.actor)
   const generation = useRef(0)
   const group = kind === 'I' || kind === 'J'
   const block = draft ? locked(s,draft) : '请读取最新草稿'
@@ -68,13 +85,44 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const pending = selected.flatMap(o => o ? [o] : [])
   const pendingDepth = 1 + Math.max(0,...pending.map(o => o.kind === 'RELATION' ? levels.get(o.id)! : 0))
 
+  // 两个保存入口共享同一份校验结果，端点变化后立即更新。
+  let prepared: Input | undefined
+  let hint = ''
+  if (draft && !block) {
+    if (stale) hint = '所选端点已失效，请重新选择。'
+    else if (pending.length < 2) {
+      hint = group ? `已选 ${pending.length} 项，请至少选择两个不同的成员。` : '请选择起点和终点。'
+    } else {
+      try {
+        prepared = prepare(s, draft, kind, ids.map(o => o ?? ''), exception, confirm)
+      } catch (error) {
+        hint = error instanceof Error ? error.message : String(error)
+      }
+    }
+  }
+  const sameMembers = prepared && group ? rows.find(row =>
+    (row.kind === 'J' || row.kind === 'I') && row.kind !== kind &&
+    row.operands.length === keys.length && row.operands.every(op => keys.includes(keyOf(op)))
+  ) : undefined
+  const memberNote = sameMembers
+    ? `这些成员已有${names[sameMembers.kind]}关系 #${sameMembers.seq}。请核对是否还需要${names[kind]}关系。`
+    : ''
+  const saveHint = hint || saveError || memberNote
+  const version = draft as (Draft & Revision) | undefined
+  const hasReview = !!version && version.graphReviewedRevision === version.graphRevision &&
+    version.graphReviewedBy === s.actor && version.graphDirty === false &&
+    version.graphRefreshedRevision === version.graphRevision
+  const reviewed = !!layout && hasReview
+
   function invalidate() {
     setLayout(undefined)
     setEmpty(false)
   }
 
   async function graph(step: 'refresh' | 'review' | 'submit') {
-    if (!draft || busy || block || (step !== 'refresh' && !layout)) return
+    if (!draft || busy || block || (step !== 'refresh' && !layout) || (step === 'submit' && unsaved)) return
+    if (step === 'refresh' && hasReview &&
+        !window.confirm('刷新预览会清除当前图示的人工核查记录，提交前需要重新核查。确定刷新吗？')) return
     const request = generation.current
     setBusy(true)
     try {
@@ -98,7 +146,18 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     }
   }
 
-  function select(next: Kind, values: (Endpoint | undefined)[] = [undefined,undefined]) {
+  function select(next: Kind, values: (Endpoint | undefined)[] = [undefined,undefined], templateLabel?: string) {
+    const replacesSelection = templateLabel && keys.some((key, i) =>
+      key && (!values[i] || keyOf(values[i]) !== key))
+    if (hasReason || (unsaved && (next !== kind || replacesSelection))) {
+      setChange({ kind: next, values, templateLabel })
+      return
+    }
+    resetInput(next, values)
+  }
+
+  function resetInput(next: Kind, values: (Endpoint | undefined)[] = [undefined,undefined]) {
+    setSaveError('')
     setKind(next)
     setIds(next === 'J' || next === 'I' ? values.filter(Boolean) : values)
     setException('')
@@ -108,6 +167,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   // 每次成功写入后仅以 GET 的完整草稿更新列表和下一次 If-Match。
   async function reload(success = '已读取最新草稿') {
     invalidate()
+    setSaveError('')
     const request = ++generation.current
     setBusy(true)
     try {
@@ -132,20 +192,29 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   }, [])
 
   async function write(id?: string) {
-    if (!draft || busy || block) return
+    if (!draft || busy || block || (!id && !prepared)) return
+    if (!id && kind === 'I') {
+      const members = pending.map(o => o.label.split('　')[0]).join('、')
+      if (!window.confirm(`${memberNote}确认 ${members} 表达相同含义，且不存在一方是另一方具体化的情况吗？`)) return
+    }
+    setSaveError('')
     const request = generation.current
     setBusy(true)
     try {
       if (id) {
         if (!source.remove || dependencies(draft.relations,id).length) return
         await source.remove(s,draft,id)
-      } else {
-        await source.add(s,draft,prepare(s,draft,kind,ids.map(o => o ?? ''),exception,confirm))
-        select(kind)
+      } else if (prepared) {
+        await source.add(s,draft,prepared)
+        resetInput(kind)
       }
       if (generation.current === request) await reload(id ? '已删除，可重新录入' : '已保存关系')
     } catch (error) {
       const status = (error as {status?: number}).status
+      if (!id && (status === undefined || status === 422)) {
+        setSaveError(error instanceof Error ? error.message : String(error))
+        return
+      }
       if (status !== undefined && status !== 422) {
         invalidate()
         setDraft(undefined)
@@ -156,14 +225,39 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     }
   }
 
-  const version = draft as (Draft & Revision) | undefined
-  const reviewed = !!layout && version && version.graphReviewedRevision === version.graphRevision &&
-    version.graphReviewedBy === s.actor
   return <section className="rr-editor">
     <header><div><small>{source === platform ? '本人草稿 · ' + s.actor + ' · ' + s.workId : '演示夹具 · 仅当前标签页'}　/　{s.activePRev || '未冻结'}</small>
       <h2>关系标注</h2></div>
       <button disabled={busy} onClick={() => void reload()}>读取最新草稿</button></header>
     <p role="status">{busy ? '处理中…' : message} {busy ? '' : block}</p>
+    <dialog ref={dialog} className="rr-switch-dialog" aria-labelledby="rr-change-title"
+      aria-describedby="rr-change-info" onCancel={() => setChange(undefined)}>
+      {change && <>
+        <h3 id="rr-change-title">{change.templateLabel ? '应用嵌套模板' :
+          change.kind === kind ? '更改关系端点' : '切换关系类型'}</h3>
+        <p className="rr-change-target">
+          {kind} {names[kind]} → {change.kind} {names[change.kind]}
+          {change.templateLabel && <span> · {change.templateLabel}</span>}
+        </p>
+        <p id="rr-change-info">
+          {ids.some(Boolean) && `已选 ${ids.filter(Boolean).length} 个端点。`}
+          {change.kind !== kind || change.templateLabel ? '继续将替换当前端点。' : ''}
+          {hasReason && '已填的理由将被清空。'}已保存的关系不受影响。
+        </p>
+        <div className="rr-change-actions">
+          <button type="button" onClick={() => setChange(undefined)}>取消</button>
+          <button type="button" disabled={busy || !!block} onClick={() => {
+            resetInput(change.kind, change.values)
+            setChange(undefined)
+          }}>{change.templateLabel ? '应用模板' : change.kind === kind ? '确认更改' : '确认切换'}</button>
+        </div>
+      </>}
+    </dialog>
+    <nav className="rr-kinds" aria-label="关系类型">
+      {(Object.keys(names) as Kind[]).map(k =>
+        <button key={k} type="button" disabled={busy || !!block}
+          aria-pressed={k === kind} onClick={() => { if (k !== kind) select(k) }}>{k} {names[k]}</button>)}
+    </nav>
     {draft && points.length>0 && <>
     <DraftMap points={points} rows={rows} levels={levels}
       selected={keys} available={available} pick={pick} disabled={busy || !!block}
@@ -171,14 +265,13 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     {!block && <header className="rr-map-tools">
       <strong>{kind}({slots.map(o=>o?.label.split('　')[0] ?? '___').join(', ')})</strong>
       <button disabled={busy} onClick={()=>select(kind)}>清空端点</button>
-      <button disabled={busy || stale || pending.length<2} onClick={()=>void write()}>保存图中关系</button>
+      {saveHint && <span>{saveHint}</span>}
+      <button disabled={busy || !prepared} onClick={()=>void write()}>保存图中关系</button>
     </header>}
     </>}
     <div className="rr-cols">
-      <article><h3>新增关系</h3>
+      <article><h3>新增关系　·　{names[kind]}</h3>
         <fieldset disabled={busy || !!block}>
-          <nav>{(Object.keys(names) as Kind[]).map(k =>
-            <button key={k} aria-pressed={k === kind} onClick={() => select(k)}>{k} {names[k]}</button>)}</nav>
           <details className="rr-template">
             <summary>按嵌套模板填入端点</summary>
             <select aria-label="嵌套模板" value={template} onChange={e=>setTemplate(Number(e.target.value))}>
@@ -193,7 +286,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
                 return <button type="button" key={r.relationId} aria-pressed={chosen}
                   onClick={()=>select(pattern.outer,pattern.outer==='J' ?
                     chosen ? members.filter(o=>o?.id!==r.relationId) : [...members,endpoint] :
-                    pattern.outer==='A' ? [undefined,endpoint] : [endpoint,undefined])}>
+                    pattern.outer==='A' ? [undefined,endpoint] : [endpoint,undefined], pattern.label)}>
                   {chosen?'✓ ':''}#{r.seq} {r.expression}
                 </button>
               })}
@@ -207,7 +300,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
             {rows.some(r => r.kind === 'I') && kind !== 'I' && <small>同一组只列出最大序号命题。</small>}
           </div>
           {stale && <p role="alert">所选端点已失效，请重新选择。<button onClick={() => select(kind)}>清空选择</button></p>}
-          {group ? <><p>至少选两项，命题在前，关系在后</p>
+          {group ? <><p>{kind === 'I' ? '至少选择两个语义相同的命题。仅有具体化关系时，请勿标为同一。' : '至少选两项，命题在前，关系在后'}</p>
             {options[0].map(o => <label key={keyOf(o)}><input type="checkbox"
               checked={keys.includes(keyOf(o))} onChange={e => select(kind,e.target.checked ?
                 [...ids,o] : ids.filter(x => x && keyOf(x) !== keyOf(o)))}/>
@@ -222,14 +315,15 @@ function Session({ s, source }: { s: Scope; source: Source }) {
               </select>
             </label>)}
           {(kind === 'S' || kind === 'A') && <>
-            <label>例外理由 · 支持与反对并存时必填<input maxLength={500} value={exception} onChange={e => setException(e.target.value)}/></label>
-            <label>确认理由 · 跨类型反对或不典型支持时必填<input maxLength={500} value={confirm} onChange={e => setConfirm(e.target.value)}/></label>
+            <label>例外理由 · 支持与反对并存时必填<input maxLength={500} value={exception} onChange={e => { setSaveError(''); setException(e.target.value) }}/></label>
+            <label>确认理由 · 跨类型反对或不典型支持时必填<input maxLength={500} value={confirm} onChange={e => { setSaveError(''); setConfirm(e.target.value) }}/></label>
           </>}
           {!stale && pending.length >= 2 && pendingDepth > 1 && <Tree rows={rows} points={points}
             depth={pendingDepth} row={{kind,operands:pending.map(({kind,id},i) => ({
               kind,id,role:group ? 'MEMBER' : i ? 'TARGET' : 'SOURCE'
             }))}}/>}
-          <button className="rr-save" onClick={() => void write()}>保存关系</button>
+          {saveHint && <p role="status" className="rr-save-hint">{saveHint}</p>}
+          <button className="rr-save" disabled={busy || !prepared} onClick={() => void write()}>保存关系</button>
         </fieldset>
       </article>
       <article><h3>关系列表　{draft?.relations.length ?? '—'}</h3>
@@ -238,7 +332,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
           {warnings.map(({r,w}) => <button type="button" key={r.relationId+w.code} onClick={() => focusRelation(r.seq)}>#{r.seq} {w.message}　</button>)}
           {deep.filter(r => !r.warnings?.some(w => w.code === 'NESTING_TOO_DEEP')).map(r => <button type="button" key={r.relationId} onClick={() => focusRelation(r.seq)}>#{r.seq} 层级过深，建议拆分　</button>)}
         </div>}
-        {!source.remove && <small>当前组件尚未接入删除接口</small>}
+        {!source.remove && <small>当前草稿不支持删除。</small>}
         {draft?.relations.length === 0 && <p>草稿暂无关系</p>}
         {draft?.relations.map(r => {
           const refs = dependencies(draft.relations,r.relationId)
@@ -259,6 +353,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
       <header><h3>提交前核查　·　图版本 {version.graphRevision}</h3>
         <button disabled={busy || !!block} onClick={() => void graph('refresh')}>刷新预览</button>
       </header>
+      {hasReview && <p className="notice notice-ok" role="status">图版本 {version.graphRevision} 已核查。重新刷新预览或增删关系后需再次核查。</p>}
       {layout ? <>
         <GraphPreview layout={layout}/>
         <p>● 支持　○ 反对　⊕ 组合或匹配　/ 同一</p>
@@ -266,9 +361,10 @@ function Session({ s, source }: { s: Scope; source: Source }) {
           {reviewed ? '已核查当前图示' : '我已核查当前图示'}</button>
         {!version.relations.length && <label><input type="checkbox" checked={empty}
           disabled={busy || !reviewed} onChange={e => setEmpty(e.target.checked)}/>确认本案无关系</label>}
-        <button className="rr-save" disabled={busy || !!block || !reviewed || (!version.relations.length && !empty)}
+        {unsaved && <p className="notice notice-warn">有未保存的关系输入，请先保存关系或清空端点，再提交草稿。</p>}
+        <button className="rr-save" disabled={unsaved || busy || !!block || !reviewed || (!version.relations.length && !empty)}
           onClick={() => void graph('submit')}>提交并锁定草稿</button>
-      </> : <p>请刷新预览并核查。修改关系或重新读取后需再次核查。</p>}
+      </> : <p>{hasReview ? '本页未加载预览，重新生成预览后需再次核查才能提交。' : '请刷新预览并核查。'}</p>}
     </article>}
   </section>
 }

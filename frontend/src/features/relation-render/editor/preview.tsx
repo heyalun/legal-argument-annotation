@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { RelationEditor } from './Editor'
+import '../../../styles.css'
+import '../paper/theme.css'
 import { dependencies, type Draft, type Scope, type Source } from './model'
 
 const points = [

@@ -14,6 +14,8 @@ assert contract['apiPrefix'] == '/api/v1/teaching/learning'
 fixture = """
 import React from '/node_modules/.vite/deps/react.js'
 import Client from '/node_modules/.vite/deps/react-dom_client.js'
+import '/src/styles.css'
+import '/src/features/relation-render/paper/theme.css'
 import {knowledgePointHref,learningJump} from '/src/features/relation-render/learning/knowledge.ts'
 import {LearningPage} from '/src/features/relation-render/learning/LearningPage.tsx'
 import svg from '/src/features/relation-render/f9-examples/venue.svg?raw'
@@ -115,7 +117,7 @@ with sync_playwright() as api:
     click('搜索')
     see('甲篇')
     assert '乙篇' not in p.inner_text('body')
-    p.get_by_text('甲篇').click()
+    click('开始阅读　→')
     click('P-home')
     see('[7, 12)')
     click('要素类型')
@@ -153,7 +155,7 @@ with sync_playwright() as api:
     p.evaluate("mount('学员二','tampered')")
     see('要素类型知识库')
     click('示例文书')
-    p.get_by_text('甲篇').click()
+    p.locator('.case-shelf button').filter(has_text='甲篇').click()
     see('当前内容不可访问')
     assert '合同成立' not in p.inner_text('body')
     count = p.evaluate('writes.length')

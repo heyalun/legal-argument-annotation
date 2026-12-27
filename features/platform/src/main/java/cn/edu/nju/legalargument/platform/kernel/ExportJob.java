@@ -17,6 +17,7 @@ public class ExportJob {
       List<String> fileNames,
       String sha256) {}
 
+  public String guideSnapshotJson;
   public final String jobId;
   public final String workId;
   public final String taskId;

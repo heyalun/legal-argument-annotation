@@ -1,7 +1,8 @@
+import { stateLabel } from '../stages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getActorId, newIdempotencyKey } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
-import { Link } from '../../../router'
+import { Link, useUnsavedChanges } from '../../../router'
 import { submitCompareAction, type CompareOutcome } from '../compareActions'
 import { RelationDraftPanel } from '../RelationDraftPanel'
 import { RelationImpactBoard } from '../RelationImpactBoard'
@@ -64,7 +65,6 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
   const [issues, setIssues] = useState<Issue[]>([])
   const [selected, setSelected] = useState('')
   const [error, setError] = useState<unknown>(null)
-  const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -104,7 +104,6 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
       setIssues(data.record.difficultIssues)
       setReports(data.reports)
       setReportId(data.record.reportId ?? data.reports.at(-1)?.reportId ?? '')
-      setDirty(false)
       setConfirmedRecheck(false)
       setSelected('')
       setLoading(false)
@@ -132,34 +131,39 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
   const candidates = report ? candidatesFor(report, actorId) : []
   const body = toPayload(reportId, items, issues)
   const problems = report ? payloadProblems(body, candidates) : []
-  const recheckRequired = !!record?.reportId && record.reportId !== reportId && !confirmedRecheck
+  // 浏览报告不修改认定。仅在确认复核后才把新报告绑定计入待保存内容。
+  const switchingReport = !!record?.reportId && record.reportId !== reportId
+  const recheckRequired = switchingReport && !confirmedRecheck
+  const contentChanged = !!record && JSON.stringify(body) !== JSON.stringify(
+    toPayload(reportId, record.items, record.difficultIssues),
+  )
+  const dirty = contentChanged || (switchingReport && confirmedRecheck)
   const writable = !readOnly && !!record && !!report
+  useUnsavedChanges(writable && dirty, '关系认定或疑难记录尚未保存，确定离开吗？', () => getActorId() === actorId)
   const busy = saving || !writable
   const selectedTarget = candidates.find((candidate) => candidate.key === selected && !candidate.blocked)
 
-  function changed() {
-    setDirty(true)
-    setError(null)
-  }
   function editItem(index: number, value: Item) {
     setItems((previous) => previous.map((item, i) => i === index ? value : item))
-    changed()
+    setError(null)
   }
   function editIssue(index: number, value: Issue) {
     setIssues((previous) => previous.map((issue, i) => i === index ? value : issue))
-    changed()
+    setError(null)
   }
   function addItem(candidate: Candidate) {
     setItems((previous) => [...previous, { ...targetOf(candidate), method: 'REDRAW', guideClauses: [], reason: '' }])
-    changed()
+    setError(null)
   }
   function addIssue(candidate: Candidate) {
     setIssues((previous) => [...previous, {
       ...targetOf(candidate), title: '', description: '', status: 'OPEN', guideClauses: [],
     }])
-    changed()
+    setError(null)
   }
 
+  const [confirmed, setConfirmed] = useState(0)
+  const [folded, setFolded] = useState(false)
   async function save() {
     if (!record || !writable || !dirty || problems.length || recheckRequired || inFlight.current
       || getActorId() !== actorId) return
@@ -173,10 +177,10 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
     try {
       const next = await saveRelationAdjudication(context!, actorId, record.etag, retry.current.key, body)
       if (!mounted.current || getActorId() !== actorId) return
+      setConfirmed(n => n+1)
       setRecord(next)
       setItems(next.items)
       setIssues(next.difficultIssues)
-      setDirty(false)
       retry.current = null
     } catch (failure) {
       if (mounted.current && getActorId() === actorId) setError(failure)
@@ -228,16 +232,16 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
       {!loading && !loadFailed && context && <>
         <section className="panel">
           <div className="badge-row">
-            <span className="badge badge-ok">{context.state}</span>
+            <span className="badge badge-ok">{stateLabel(context.state)}</span>
             {readOnly && <span className="badge badge-warn">只读回读</span>}
           </div>
           <p className="muted">
             {readOnly
-              ? '当前轮次或任务状态只允许回读关系比对报告与认定记录；定稿后关系集只读（FR-F7-11）。'
-              : '关系裁定员在此完成关系轮正式比对、逐条差异认定与疑难承接；认定记录独立保存，定稿后只读回读（FR-F7-07/13、ADJ-07）。'}
+              ? '当前轮次或任务状态只允许回读关系比对报告与认定记录；定稿后关系集只读。'
+              : '关系裁定员在此完成关系轮正式比对、逐条差异认定与疑难承接；认定记录独立保存，定稿后只读回读。'}
           </p>
           {!context.permissions.adjudicateRelation && <p role="alert">
-            当前主体不是当前有效关系裁定者，不能读取或编辑关系裁定记录。
+            当前账号未被分配为本工作项的关系裁定者。
           </p>}
           {context.permissions.adjudicateRelation && <div className="placeholder-actions">
             <button
@@ -262,22 +266,25 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
             <label>当前正式关系比对报告
               <select
                 value={reportId}
-                disabled={saving || comparing || readOnly}
+                disabled={saving || comparing || readOnly || contentChanged}
                 onChange={(event) => {
                   setReportId(event.target.value)
                   setSelected('')
                   setConfirmedRecheck(false)
-                  changed()
+                  setError(null)
                 }}
               >
-                <option value="">请选择报告</option>
+                <option value="" disabled={contentChanged}>请选择报告</option>
                 {reportId && !report && <option value={reportId}>历史报告 {reportId}（请重新核对）</option>}
                 {reports.map((value) => <option key={value.reportId} value={value.reportId}>
                   {value.reportId} · 当前有效
                 </option>)}
               </select>
             </label>
-            {!report && !readOnly && <p className="muted">
+            {!report && !readOnly && reports.length > 0 && <p className="muted">
+              请选择已有报告查看差异和认定记录。
+            </p>}
+            {!report && !readOnly && reports.length === 0 && <p className="muted">
               请先在<Link to={`/platform/works/${encodeURIComponent(workId)}/compare`} className="text-link">比对裁定页面</Link>
               保存关系轮报告，或使用上方“生成并保存正式关系比对报告”，再逐项核对已有认定。
             </p>}
@@ -288,7 +295,7 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                 disabled={saving || comparing}
                 onChange={(event) => {
                   setConfirmedRecheck(event.target.checked)
-                  changed()
+                  setError(null)
                 }}
               />已逐项核对新报告中的既有关系认定与疑难
             </label>}
@@ -296,16 +303,20 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
           </section>
 
           {!readOnly && report && <section className="panel" data-relation-impact-panel>
-            <h2>关系差异影响度只读板</h2>
-            <p className="muted">
-              只读只展示当前正式报告的成对差异与冻结引文；影响度排名仅在该报告仍为当前有效、
-              命题轮版本与提交集合摘要均一致且排名完整无重复时应用，否则回退报告顺序。
-            </p>
+            <h2>关系差异与影响范围</h2>
+            <details className="json-details">
+              <summary>差异排序说明</summary>
+              仅展示当前正式报告的差异与冻结引文。版本、提交集合和排名均核对通过时按影响度排序，否则按报告顺序展示。
+            </details>
             <RelationImpactBoard actorId={actorId} workId={workId} ranking={impactRanking} />
           </section>}
 
           <section className="panel" data-relation-adjudication-record>
             <h2>逐条差异认定与疑难续办</h2>
+            <button type="button" className="btn btn-secondary" aria-expanded={!folded} onClick={()=>setFolded(!folded)}>
+              {folded?'展开认定面板':'收起认定面板'}
+            </button>
+            <div className="paper-fold" data-closed={folded} inert={folded}><div>
             {report && !readOnly && <>
               <p>{candidates.length
                 ? '选择关系比对差异中的具体版本与关系；兼任同轮标注员的裁定者须回避本人提交涉及的差异。'
@@ -409,7 +420,7 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                   disabled={busy || comparing}
                   onClick={() => {
                     setItems((previous) => previous.filter((_, i) => i !== index))
-                    changed()
+                    setError(null)
                   }}
                 >移除此认定</button>}
               </article>
@@ -431,7 +442,7 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                 disabled={busy || comparing}
                 onClick={() => {
                   setIssues((previous) => [...previous, { ...issue }])
-                  changed()
+                  setError(null)
                 }}
               >承接此疑难</button>}
             </article>)}
@@ -486,7 +497,7 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                   disabled={busy || comparing}
                   onClick={() => {
                     setIssues((previous) => previous.filter((_, i) => i !== index))
-                    changed()
+                    setError(null)
                   }}
                 >移除尚未保存的疑难</button>}
                 {issue.issueId && <p className="muted">{issue.issueId} · 未决项需明确解决后才能冻结。</p>}
@@ -504,11 +515,13 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                 onClick={() => void save()}
               >{saving ? '保存中…' : '保存关系认定和疑难'}</button>
               <p role="status" className="muted">
+                {!!confirmed && !dirty && !saving && !error && <span key={confirmed} className="paper-check" aria-hidden="true">✓ </span>}
                 {saving ? '保存中…' : dirty
                   ? '待保存（完整记录将自动保存）'
                   : record.savedAt ? '已保存 · ' + record.savedAt : '尚未保存关系认定记录'}
               </p>
             </>}
+          </div></div>
           </section>
 
           <RelationDraftPanel

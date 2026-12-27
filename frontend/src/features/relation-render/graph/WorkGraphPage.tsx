@@ -1,6 +1,8 @@
+import { Count } from '../paper/Count'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -207,7 +209,7 @@ function PropositionDistributionPanel({ data }: { data: GraphResponse }) {
     >
       <h2>命题类型分布</h2>
       <p className="hint">
-        命题轮视图只显示冻结命题与类型分布，不显示关系（FR-F8-06）；命题框只显示序号（p1…），类型不进入框内（LAY-01）。
+        命题轮视图只显示冻结命题与类型分布，不显示关系；命题框只显示序号（p1…），类型不进入框内。
       </p>
       {total === 0 ? (
         <p className="muted">冻结命题为空（0 项）。</p>
@@ -225,7 +227,7 @@ function PropositionDistributionPanel({ data }: { data: GraphResponse }) {
                     <span className="badge badge-ok">{row.typeCode}</span>
                     <span className="wg-dist-name">{row.name}</span>
                     <span className="wg-dist-count">
-                      {row.count} 项 · {percent}%
+                      <Count value={row.count}/>  项 · {percent}%
                     </span>
                   </div>
                   <div
@@ -267,7 +269,7 @@ function errorGuidance(error: unknown): string | null {
   }
   if (error instanceof ApiError) {
     if (error.status === 409 && error.code === 'STAGE_CLOSED') {
-      return '正式图示仅在关系轮定稿后生成（FR-F8-01 / NC-R-15）；未定稿不展示图示，旧图已清空。未定稿预览请使用关系标注或关系裁定中的预览图示。'
+      return '正式图示仅在关系轮定稿后生成；未定稿不展示图示，旧图已清空。未定稿预览请使用关系标注或关系裁定中的预览图示。'
     }
     if (error.status === 404 || error.code === 'NOT_VISIBLE') {
       return '当前主体不可见该工作项（不存在与无权统一返回 404 NOT_VISIBLE，不泄露存在性）；请确认已分配且当前操作人正确。'
@@ -496,6 +498,22 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     })
   }, [activeGraph, activeView, foldExpanded, collapsedRoots, nodeOffsets])
 
+  const adjacent = useMemo(() => {
+    const nodes = new Set<string>(), edges = new Set<string>()
+    if (selectedId && drawing) {
+      nodes.add(selectedId)
+      const relations = new Set(drawing.routes.filter(({edge:e}) =>
+        [e.from,e.to,e.relationNodeId,...e.relationIds].includes(selectedId)).map(({edge})=>edge.relationNodeId).filter(Boolean))
+      for (const {edge:e} of drawing.routes) {
+        if (relations.has(e.relationNodeId) || e.from === selectedId || e.to === selectedId) {
+          edges.add(e.id)
+          nodes.add(e.from); nodes.add(e.to); nodes.add(e.relationNodeId)
+        }
+      }
+    }
+    return { nodes, edges }
+  }, [drawing, selectedId])
+
   const computedFit = useMemo<ViewTransform>(() => {
     if (!drawing) return { scale: 1, tx: 0, ty: 0 }
     return fitTransform(viewport.width, viewport.height, drawing.width, drawing.height)
@@ -532,8 +550,9 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     setStatusMessage('')
   }
 
-  useEffect(() => {
-    const element = canvasRef.current
+  useLayoutEffect(() => {
+    // 视图切换及异步加载会替换画布，按实际 SVG 可视区重新测量。
+    const element = svgRef.current
     if (!element) return
     const update = () => {
       const rect = element.getBoundingClientRect()
@@ -551,7 +570,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     const observer = new ResizeObserver(update)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [load.status])
+  }, [activeGraph, activeView])
 
   useEffect(() => {
     const element = canvasRef.current
@@ -568,7 +587,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
-  }, [load.status, computedFit])
+  }, [activeGraph, activeView, computedFit])
 
   const applyZoom = useCallback(
     (factor: number) => {
@@ -580,12 +599,22 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     [computedFit, viewport.width, viewport.height],
   )
 
+  const revealCanvas = useCallback(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      canvas.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  }, [])
+
   const fitView = useCallback(() => {
     if (!drawing) return
     adjustedRef.current = false
     setTransform(fitTransform(viewport.width, viewport.height, drawing.width, drawing.height))
+    revealCanvas()
     setStatusMessage('已适应窗口（仅本地视图）')
-  }, [drawing, viewport.width, viewport.height])
+  }, [drawing, viewport.width, viewport.height, revealCanvas])
 
   const resetView = useCallback(() => {
     adjustedRef.current = false
@@ -686,11 +715,13 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
       )
       adjustedRef.current = true
       setTransform(centered)
+      revealCanvas()
       const detail = nodeDetail(activeGraph.renderInput, activeGraph.layout, nodeId)
       setStatusMessage(`已定位到 ${detail?.node.label ?? nodeId}`)
     },
     [
       activeGraph,
+      revealCanvas,
       drawing,
       foldExpanded,
       collapsedRoots,
@@ -872,7 +903,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
               ← 返回工作项概览
             </Link>
             {' · '}
-            只读图示（默认 GET graph?rev=formal · FULL；命题轮视图读取授权冻结命题）
+            只读图示 · 命题轮仅展示已授权的冻结命题
           </>
         }
         actions={
@@ -1083,7 +1114,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
               <p className="wg-status" role="status" aria-live="polite">
                 {statusMessage ||
                   (activeView === 'FULL'
-                    ? '就绪：命题框只显示序号，类型与详情在右侧栏。'
+                    ? '选择命题框可查看类型与详情。'
                     : '就绪：命题轮视图只显示冻结命题与类型分布，不显示关系（非正式，不可导出）。')}
               </p>
               <div
@@ -1129,6 +1160,8 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                           <g
                             key={`${edge.id}-${routeIndex}`}
                             data-edge={edge.id}
+                            data-lit={adjacent.edges.has(edge.id)}
+                            data-muted={adjacent.edges.size > 0 && !isCycleEdge && !adjacent.edges.has(edge.id)}
                             data-route-index={routeIndex}
                             data-origin={edge.originEdgeIds.join(' ')}
                             data-relation={edge.relationIds.join(' ')}
@@ -1178,7 +1211,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                         return (
                           <g
                             key={node.id}
-                            data-node={node.id}
+                            data-node={node.id} data-muted={adjacent.edges.size > 0 && !adjacent.nodes.has(node.id) && !cycleNodeIds.has(node.id)}
                             data-origin={node.originNodeIds.join(' ')}
                             data-kind={node.kind}
                             data-category={node.style.category}
@@ -1414,7 +1447,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                   </g>
                 </svg>
               </div>
-              <p className="hint wg-source" data-graph-source="true">
+              <details className="hint wg-source" data-graph-source="true"><summary>数据来源与技术详情</summary>
                 {activeView === 'FULL' ? (
                   <>
                     数据来源：GET /api/v1/annotation/works/{workId}/graph?rev=formal · 布局算法 v
@@ -1431,7 +1464,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                     本页只发起只读 GET 请求。
                   </>
                 )}
-              </p>
+              </details>
             </section>
 
             <aside className="wg-sidebar" aria-label="图示侧栏">
@@ -1458,7 +1491,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                 </label>
               </section>
 
-              <section className="panel wg-detail-panel" data-node-detail-panel="true">
+              <section key={selectedId} className="panel wg-detail-panel" data-node-detail-panel="true">
                 <h2>节点详情</h2>
                 {selectedDetail ? (
                   <div data-node-detail={selectedDetail.node.id}>
@@ -1596,7 +1629,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                     )}
                     {selectedDetail.node.kind === 'NON_PROPOSITION' && (
                       <p className="hint">
-                        非命题要素仅呈现（浅灰虚线），不参与任何关系连线（FR-F8-04 / LAY-02）。
+                        非命题要素仅呈现（浅灰虚线），不参与任何关系连线。
                       </p>
                     )}
                     {activeView === 'FULL' &&
@@ -1630,10 +1663,10 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
 
               {activeView === 'FULL' ? (
                 <>
-                  <section className="panel wg-types-panel">
-                    <h2>要素类型（侧栏）</h2>
+                  <details className="panel wg-types-panel">
+                    <summary>要素类型 · {elementNodes.length}</summary>
                     <p className="hint">
-                      命题框内只放序号（p1…），类型不进入框内（LAY-01）；点击条目可定位。
+                      选择下方条目，在图中定位对应要素。
                     </p>
                     {elementNodes.length === 0 ? (
                       <p className="muted">响应中没有命题或非命题要素。</p>
@@ -1668,10 +1701,10 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                         ))}
                       </ul>
                     )}
-                  </section>
+                  </details>
 
-                  <section className="panel wg-legend-panel">
-                    <h2>关系表达式（图例对照）</h2>
+                  <details className="panel wg-legend-panel">
+                    <summary>关系表达式 · 图例对照</summary>
                     {drawing.legend.length === 0 ? (
                       <p className="muted">当前可见关系为空（无关系连线或关系已被折叠）。</p>
                     ) : (
@@ -1694,7 +1727,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                         ))}
                       </dl>
                     )}
-                  </section>
+                  </details>
                 </>
               ) : (
                 <PropositionDistributionPanel data={activeGraph} />
@@ -1750,7 +1783,9 @@ function VersionPanel({
         </span>
         <span className="badge badge-muted">布局算法 v{layout.algorithmVersion}</span>
       </div>
-      <dl className="meta-grid">
+      <details className="wg-provenance">
+        <summary>{meta.caseNo || '案号未提供'}　·　版本与来源</summary>
+        <dl className="meta-grid">
         <div>
           <dt>案号</dt>
           <dd>{meta.caseNo || '—'}</dd>
@@ -1815,7 +1850,8 @@ function VersionPanel({
             )}
           </dd>
         </div>
-      </dl>
+        </dl>
+      </details>
       {isRound ? (
         <p className="notice notice-warn" data-round-nonformal-notice="true">
           命题轮视图为非正式派生视图：只显示冻结命题与类型分布，不显示关系，不携带关系轮版本 rRev /

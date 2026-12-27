@@ -1,0 +1,68 @@
+/* Material highlights only. Typography, colour, artwork and geometry stay in theme.css. */
+@media screen and (forced-colors: none) {
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+      .topbar, .sidebar, .health-footer {
+        -webkit-backdrop-filter: blur(16px) saturate(116%);
+        backdrop-filter: blur(16px) saturate(116%);
+        box-shadow: inset 0 1px #fff9, inset 0 -1px #fff7, 0 3px 12px #34241906;
+      }
+      .topbar, .health-footer { background-color: rgb(248 243 236 / 84%); }
+      .sidebar { background-color: rgb(255 250 244 / 82%); }
+      .login-card {
+        background-color: rgb(248 243 236 / 94%);
+        -webkit-backdrop-filter: blur(18px);
+        backdrop-filter: blur(18px);
+      }
+    }
+  }
+
+  :where(.btn, .mode-tab, .nav-link, .flow-card, .entry-card, .case-shelf button,
+         .rr-editor button, .rr45 button, .learning > nav button, .learning .case-cover button, .wg-page button) {
+    position: relative;
+    isolation: isolate;
+    --rim: inset 0 1px 1px #ffffffe0, inset 1px 0 1px #fff8,
+           inset -1px 0 1px #fff5, inset 0 -1px 2px #44220e17;
+  }
+
+  :where(.btn, .flow-card, .entry-card, .case-shelf button, .mode-tab.active, .nav-link.active,
+      .rr-editor button, .rr45 button, .learning > nav button, .learning .case-cover button,
+      .wg-page button, .mode-tab:hover, .nav-link:hover):not(:disabled)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: var(--rim);
+    background: linear-gradient(165deg, #fff4, transparent 44%, transparent 72%, #fff2);
+  }
+
+  :is(.btn-primary, .rr-editor .rr-save, .learning .case-cover button):enabled {
+    box-shadow: 0 2px 5px #8c3e151c;
+  }
+  :is(.flow-card, .entry-card, .case-shelf button):hover {
+    box-shadow: 0 5px 14px #49281116, 0 2px 3px #49281109;
+  }
+
+  @media (hover: hover) {
+    [data-glint]:hover:not(:disabled)::after {
+      background: radial-gradient(ellipse 110px 64px at var(--gx) var(--gy), #ffffff60, transparent),
+                  linear-gradient(165deg, #fff4, transparent 48%, #fff1);
+      box-shadow: var(--rim), 0 2px 7px #59301313;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.btn, .mode-tab, .nav-link, .flow-card, .entry-card, .case-shelf button,
+        .rr-editor button, .rr45 button, .learning > nav button, .learning .case-cover button, .wg-page button) {
+      transition: scale .18s ease-out, box-shadow .2s, border-color .2s, background-color .18s, transform .18s;
+    }
+    :is(.btn, .mode-tab, .nav-link, .rr-editor button, .rr45 button,
+        .learning > nav button, .learning .case-cover button, .wg-page button):enabled:active,
+    :is(a.btn, a.mode-tab, a.nav-link):active { scale: .974; }
+    :is(.flow-card, .entry-card, .case-shelf button):active { scale: .993; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .entry-card:hover { transform: none; }
+  }
+}

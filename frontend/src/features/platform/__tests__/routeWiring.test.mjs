@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 
 function installWindow(hash) {
   const prevWindow = globalThis.window
@@ -37,10 +37,21 @@ test('平台路由将各域真实页面接入工作项路由，未知 section �
   try {
     const { default: App } = await server.ssrLoadModule('/src/App.tsx')
 
-    const dashboardHtml = renderToStaticMarkup(createElement(App))
+    const renderRoute = async () => {
+      const stream = await renderToReadableStream(createElement(App))
+      await stream.allReady
+      return new Response(stream).text()
+    }
+    assert.ok((await renderRoute()).includes('平台总览'))
+    const { AccountContext } = await server.ssrLoadModule('/src/features/platform/access.ts')
+    const { DashboardPage } = await server.ssrLoadModule('/src/features/platform/pages/DashboardPage.tsx')
+    const { RouterProvider } = await server.ssrLoadModule('/src/router.tsx')
+    const dashboardHtml = renderToStaticMarkup(createElement(RouterProvider, null,
+      createElement(AccountContext.Provider, { value: { roles: ['TASK_CREATOR'] } }, createElement(DashboardPage))))
+    assert.equal(dashboardHtml.includes('账号管理'), false)
     assert.ok(dashboardHtml.includes('平台总览'))
     assert.ok(dashboardHtml.includes('标注流程'))
-    assert.ok(dashboardHtml.includes('>可用<'))
+    assert.equal(dashboardHtml.includes('>可用<'), false)
     assert.ok(dashboardHtml.includes('>部分可用<'))
     assert.ok(dashboardHtml.includes('导入指南与裁判文书'))
     assert.equal(dashboardHtml.includes('已接入真实页面'), false)
@@ -51,49 +62,49 @@ test('平台路由将各域真实页面接入工作项路由，未知 section �
     assert.equal(dashboardHtml.includes('平台骨架已接'), false)
 
     globalThis.window.location.hash = '#/platform/input'
-    const prepHtml = renderToStaticMarkup(createElement(App))
+    const prepHtml = await renderRoute()
     assert.ok(prepHtml.includes('data-input-page="prep"'))
-    assert.ok(prepHtml.includes('输入准备（F1 指南与文书导入）'))
+    assert.ok(prepHtml.includes('输入准备 · 指南与文书导入'))
     assert.equal(prepHtml.includes('页面占位'), false)
 
     globalThis.window.location.hash = '#/platform/works/w_demo_01/input'
-    const cutHtml = renderToStaticMarkup(createElement(App))
+    const cutHtml = await renderRoute()
     assert.ok(cutHtml.includes('data-input-page="work-cut"'))
     assert.ok(cutHtml.includes('data-work-id="w_demo_01"'))
-    assert.ok(cutHtml.includes('切分对齐（F3）'))
+    assert.ok(cutHtml.includes('切分对齐'))
     assert.equal(cutHtml.includes('页面占位'), false)
 
     globalThis.window.location.hash = '#/platform/works/w_demo_01/proposition'
-    const propositionHtml = renderToStaticMarkup(createElement(App))
+    const propositionHtml = await renderRoute()
     assert.ok(propositionHtml.includes('data-proposition-page="work"'))
     assert.ok(propositionHtml.includes('data-work-id="w_demo_01"'))
     assert.ok(propositionHtml.includes('命题标注'))
     assert.equal(propositionHtml.includes('页面占位'), false)
 
     globalThis.window.location.hash = '#/platform/works/w_demo_01/relation'
-    const relationHtml = renderToStaticMarkup(createElement(App))
+    const relationHtml = await renderRoute()
     assert.ok(relationHtml.includes('请先选择主体和工作项'))
     assert.equal(relationHtml.includes('页面占位'), false)
 
     globalThis.window.location.hash = '#/platform/accounts'
-    const accountsHtml = renderToStaticMarkup(createElement(App))
+    const accountsHtml = await renderRoute()
     assert.ok(accountsHtml.includes('账号管理'))
     assert.ok(accountsHtml.includes('创建账号'))
     assert.ok(accountsHtml.includes('ACCOUNT_MANAGE'))
 
     globalThis.window.location.hash = '#/platform/backup'
-    const backupHtml = renderToStaticMarkup(createElement(App))
+    const backupHtml = await renderRoute()
     assert.ok(backupHtml.includes('整场备份与恢复'))
     assert.ok(backupHtml.includes('下载完整备份 JSON'))
 
     globalThis.window.location.hash = '#/platform/works/w_demo_01/graph'
-    const graphHtml = renderToStaticMarkup(createElement(App))
+    const graphHtml = await renderRoute()
     assert.ok(graphHtml.includes('data-graph-page="work"'))
     assert.ok(graphHtml.includes('data-work-id="w_demo_01"'))
     assert.equal(graphHtml.includes('页面占位'), false)
 
     globalThis.window.location.hash = '#/platform/works/w_demo_01/unknown'
-    const unknownHtml = renderToStaticMarkup(createElement(App))
+    const unknownHtml = await renderRoute()
     assert.ok(unknownHtml.includes('未知工作项页面'))
     assert.ok(unknownHtml.includes('section=unknown'))
     assert.ok(unknownHtml.includes('#/platform/works/w_demo_01'))
@@ -128,12 +139,13 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
     const { WorkflowActions } = await server.ssrLoadModule(
       '/src/features/platform/pages/WorkflowActions.tsx',
     )
-    const render = (state) =>
+    const render = (state, roleOverrides = {}) =>
       renderToStaticMarkup(
         createElement(
           RouterProvider,
           null,
           createElement(WorkflowActions, {
+            rights: { writable: true, pa: true, ra: true, manual: true, annotateP: true, annotateR: true, ...roleOverrides },
             workId: 'w_demo_01',
             state,
             etag: '"work-1"',
@@ -141,6 +153,16 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
           }),
         ),
       )
+
+    for (const role of ['ra','owner','pa']) {
+      const html = render('PENDING_RELATION_ADJUDICATION', {ra:false,owner:false,pa:false,[role]:true})
+      assert.equal(html.includes('第一步：提交回退申请'),role === 'ra')
+      assert.equal(html.includes('第二步：任务创建者审批'),role === 'owner')
+      assert.equal(html.includes('第三步：命题裁定者执行回退'),role === 'pa')
+      assert.equal(html.includes('确认关系定稿'),role === 'ra')
+    }
+    assert.equal(render('FINALIZED').includes('回退申请'),false)
+    assert.equal(render('PENDING_RELATION_ANNOTATION',{manual:false}).includes('人工确认推进'),false)
 
     const annotateHtml = render('PENDING_RELATION_ANNOTATION')
     assert.ok(annotateHtml.includes('前往关系标注页'))
@@ -157,7 +179,7 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
     assert.equal(adjudicateHtml.includes('个人草稿 ID draftId'), false)
     assert.equal(adjudicateHtml.includes('提交草稿'), false)
     assert.ok(adjudicateHtml.includes('保存最终关系草稿'))
-    assert.ok(adjudicateHtml.includes('人工确认推进'))
+    assert.equal(adjudicateHtml.includes('人工确认推进'), false)
     assert.ok(adjudicateHtml.includes('确认关系定稿'))
 
     const propositionHtml = render('PENDING_ELEMENT_ANNOTATION')
@@ -172,7 +194,7 @@ test('关系与命题标注轮旧草稿提交入口改为引导至各自标注�
     assert.ok(propositionAdjudicationHtml.includes('前往命题标注页'))
     assert.ok(propositionAdjudicationHtml.includes('#/platform/works/w_demo_01/proposition'))
     assert.ok(propositionAdjudicationHtml.includes('不提供个人草稿提交入口'))
-    assert.ok(propositionAdjudicationHtml.includes('人工确认推进'))
+    assert.equal(propositionAdjudicationHtml.includes('人工确认推进'), false)
     assert.equal(propositionAdjudicationHtml.includes('个人草稿 ID draftId'), false)
     assert.equal(propositionAdjudicationHtml.includes('提交草稿'), false)
   } finally {

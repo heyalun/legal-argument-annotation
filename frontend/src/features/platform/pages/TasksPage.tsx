@@ -1,3 +1,7 @@
+import { LocalTime } from '../ui'
+import { stateLabel } from '../stages'
+import { DocumentFields, parseDocuments } from './DocumentFields'
+import { hasRole, useAccount } from '../access'
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -67,6 +71,7 @@ function buildRound(
 export function TasksPage() {
   const { navigate } = useRouter()
   const actorId = useActorId()
+  const canCreate = hasRole(useAccount(), 'TASK_CREATOR')
   const [lookupId, setLookupId] = useState('')
   const [listState, setListState] = useState<ActorScopedLoad<{ tasks: TaskSummary[] }>>({
     actorId: null,
@@ -166,43 +171,17 @@ export function TasksPage() {
     event.preventDefault()
     setError(null)
 
-    let documents: DocumentEntry[] = []
-    if (documentsText.trim()) {
-      try {
-        const parsed = JSON.parse(documentsText) as unknown
-        if (!Array.isArray(parsed)) {
-          throw new Error('documents 应为 JSON 数组，元素包含 docId 与 dRev')
-        }
-        documents = parsed
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item) => {
-            const docId = typeof item.docId === 'string' ? item.docId.trim() : ''
-            const dRev = typeof item.dRev === 'string' ? item.dRev.trim() : ''
-            if (!docId || !dRev) {
-              throw new Error('documents 每项必须包含非空 docId 与 dRev')
-            }
-            const entry: DocumentEntry = { docId, dRev }
-            if (typeof item.title === 'string' && item.title.trim()) {
-              entry.title = item.title.trim()
-            }
-            if (typeof item.caseNo === 'string' && item.caseNo.trim()) {
-              entry.caseNo = item.caseNo.trim()
-            }
-            return entry
-          })
-      } catch (parseError) {
-        setError(parseError)
-        return
-      }
-    }
+    let documents: DocumentEntry[]
+    try { documents = parseDocuments(documentsText) }
+    catch (err) { setError(err); return }
 
     const threshold = Number(diffThreshold)
-    if (!Number.isFinite(threshold)) {
+    if (!Number.isFinite(threshold) || threshold < 0.05 || threshold > 0.3) {
       setError(new Error('差异阈值应为 0.05~0.30 之间的数值'))
       return
     }
     const tolerance = Number(cutToleranceChars)
-    if (!Number.isInteger(tolerance)) {
+    if (!Number.isInteger(tolerance) || tolerance < 0 || tolerance > 10) {
       setError(new Error('切点容差应为 0~10 之间的整数'))
       return
     }
@@ -258,12 +237,12 @@ export function TasksPage() {
     <div className="page">
       <PageHeader
         title="任务列表"
-        subtitle="列出当前操作人可见的服务端任务，或新建任务草稿（草稿允许缺项，发布前补齐）。"
+        subtitle="打开任务，查看文书、人员分配和工作进度。"
       />
 
       <section className="panel">
         <div className="section-head">
-          <h2>服务端任务列表</h2>
+          <h2>我的任务</h2>
           <button
             type="button"
             className="btn btn-ghost"
@@ -274,13 +253,13 @@ export function TasksPage() {
           </button>
         </div>
         {!actorId ? (
-          <p className="hint">先在右上角设置操作人，再查看其可见任务。</p>
+          <p className="hint">请先登录。</p>
         ) : (
           <>
             <ErrorNotice error={listError} />
             {listLoading && serverTasks.length === 0 && <LoadingLine />}
             {!listLoading && !listError && serverTasks.length === 0 && (
-              <EmptyLine label="当前操作人暂无可见任务（创建者或已分配人员可见）。" />
+              <EmptyLine label="暂无任务。任务创建或分配后会在这里显示。" />
             )}
             {serverTasks.length > 0 && (
               <div className="table-wrap">
@@ -315,7 +294,7 @@ export function TasksPage() {
                                   : 'badge badge-warn'
                               }
                             >
-                              {task.taskStatus}
+                              {stateLabel(task.taskStatus)}
                             </span>
                             {task.archived && <span className="badge badge-muted">已归档</span>}
                             {task.configLocked && (
@@ -332,7 +311,7 @@ export function TasksPage() {
                             ? `${task.missingForPublish?.length ?? 0} 项`
                             : '—'}
                         </td>
-                        <td>{task.deadlineAt || '—'}</td>
+                        <td><LocalTime value={task.deadlineAt}/></td>
                         <td>
                           <Link
                             to={`/platform/tasks/${encodeURIComponent(task.taskId)}`}
@@ -351,12 +330,12 @@ export function TasksPage() {
         )}
       </section>
 
-      <div className="two-column">
+      <div className={canCreate ? 'two-column' : ''}>
         <section className="panel">
           <h2>按任务 ID 打开</h2>
           <form className="inline-form" onSubmit={openTask}>
             <input
-              value={lookupId}
+              required value={lookupId}
               onChange={(event) => setLookupId(event.target.value)}
               placeholder="任务 ID，例如 t_1"
               aria-label="任务 ID"
@@ -366,7 +345,7 @@ export function TasksPage() {
             </button>
           </form>
           <p className="hint">
-            服务端列表只返回当前操作人可见的任务；若列表暂无目标任务，可按任务 ID 直接打开。
+            知道任务编号时，可以直接打开有权查看的任务。
           </p>
 
           <h3 className="sub-heading">最近打开（本机记录）</h3>
@@ -390,7 +369,7 @@ export function TasksPage() {
           )}
         </section>
 
-        <section className="panel">
+        {canCreate && <section className="panel">
           <h2>新建任务草稿</h2>
           <ErrorNotice error={error} />
           <form className="form-grid" onSubmit={createTask}>
@@ -423,7 +402,7 @@ export function TasksPage() {
               />
             </label>
             <label className="field">
-              <span>指南版本（guideRevisionId）</span>
+              <span>指南版本</span>
               <input
                 value={guideRevisionId}
                 onChange={(event) => setGuideRevisionId(event.target.value)}
@@ -439,19 +418,11 @@ export function TasksPage() {
                 placeholder="2026-12-31T23:59:59Z"
               />
             </label>
-            <label className="field field-wide">
-              <span>选入文书（JSON 数组：docId / dRev，可附 title / caseNo）</span>
-              <textarea
-                value={documentsText}
-                onChange={(event) => setDocumentsText(event.target.value)}
-                rows={3}
-                placeholder='[{"docId":"doc_1","dRev":"d1","title":"示例文书"}]'
-              />
-            </label>
+            <DocumentFields value={documentsText} onChange={setDocumentsText} />
             <label className="field">
               <span>差异阈值（0.05~0.30）</span>
               <input
-                value={diffThreshold}
+                required value={diffThreshold}
                 onChange={(event) => setDiffThreshold(event.target.value)}
                 inputMode="decimal"
               />
@@ -459,7 +430,7 @@ export function TasksPage() {
             <label className="field">
               <span>切点容差（0~10 字符）</span>
               <input
-                value={cutToleranceChars}
+                required value={cutToleranceChars}
                 onChange={(event) => setCutToleranceChars(event.target.value)}
                 inputMode="numeric"
               />
@@ -470,8 +441,8 @@ export function TasksPage() {
                 value={advanceMode}
                 onChange={(event) => setAdvanceMode(event.target.value as 'MANUAL' | 'AUTO')}
               >
-                <option value="MANUAL">MANUAL（人工确认推进）</option>
-                <option value="AUTO">AUTO（自动推进）</option>
+                <option value="MANUAL">人工确认推进</option>
+                <option value="AUTO">自动推进</option>
               </select>
             </label>
 
@@ -539,10 +510,10 @@ export function TasksPage() {
               <button type="submit" className="btn btn-primary" disabled={busy}>
                 {busy ? '提交中…' : '创建草稿并打开'}
               </button>
-              <span className="hint">写请求自动生成 Idempotency-Key。</span>
+              <span className="hint">可先保存草稿，发布前再补齐信息。</span>
             </div>
           </form>
-        </section>
+        </section>}
       </div>
     </div>
   )

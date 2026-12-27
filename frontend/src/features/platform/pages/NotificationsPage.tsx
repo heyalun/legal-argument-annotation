@@ -1,3 +1,4 @@
+import { LocalTime } from '../ui'
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -123,7 +124,7 @@ export function NotificationsPage() {
               <li key={item.notificationId} className="notification-card">
                 <div className="notification-head">
                   <span className="badge badge-muted">{item.kind || '通知'}</span>
-                  <span className="muted">{item.createdAt || '—'}</span>
+                  <span className="muted"><LocalTime value={item.createdAt}/></span>
                 </div>
                 <p>{item.message || '—'}</p>
                 <div className="notification-links">

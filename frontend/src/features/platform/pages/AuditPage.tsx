@@ -102,7 +102,7 @@ export function AuditPage() {
     <div className="page">
       <PageHeader
         title="审计日志"
-        subtitle="只追加审计事件查询；需操作人持系统权限 AUDIT_READ，业务角色不自动获得。"
+        subtitle="按时间、账号和操作类型查询审计记录。"
         actions={
           <button
             type="button"

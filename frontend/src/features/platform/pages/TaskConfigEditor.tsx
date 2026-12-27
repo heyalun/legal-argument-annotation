@@ -1,3 +1,4 @@
+import { DocumentFields, parseDocuments } from './DocumentFields'
 import { useState, type FormEvent } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -80,33 +81,6 @@ function initialDocumentsText(documents: unknown[] | undefined): string {
   return JSON.stringify(cleaned, null, 2)
 }
 
-function parseDocumentsText(raw: string): DocumentEntry[] {
-  if (!raw.trim()) {
-    return []
-  }
-  const parsed = JSON.parse(raw) as unknown
-  if (!Array.isArray(parsed)) {
-    throw new Error('documents 应为 JSON 数组，元素包含 docId 与 dRev')
-  }
-  return parsed
-    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-    .map((item) => {
-      const docId = typeof item.docId === 'string' ? item.docId.trim() : ''
-      const dRev = typeof item.dRev === 'string' ? item.dRev.trim() : ''
-      if (!docId || !dRev) {
-        throw new Error('documents 每项必须包含非空 docId 与 dRev')
-      }
-      const entry: DocumentEntry = { docId, dRev }
-      if (typeof item.title === 'string' && item.title.trim()) {
-        entry.title = item.title.trim()
-      }
-      if (typeof item.caseNo === 'string' && item.caseNo.trim()) {
-        entry.caseNo = item.caseNo.trim()
-      }
-      return entry
-    })
-}
-
 export function TaskConfigEditor({
   task,
   onSaved,
@@ -176,7 +150,7 @@ export function TaskConfigEditor({
 
     let documents: DocumentEntry[]
     try {
-      documents = parseDocumentsText(documentsText)
+      documents = parseDocuments(documentsText)
     } catch (parseError) {
       setError(parseError)
       return
@@ -247,7 +221,7 @@ export function TaskConfigEditor({
       }
       const missing = outcome.response.missingForPublish ?? []
       setResult(
-        `草稿配置已保存（revision ${outcome.response.revision ?? '—'}，ETag ${outcome.response.etag ?? '—'}），发布缺项 ${missing.length} 项。`,
+        `草稿已保存，发布前还需补齐 ${missing.length} 项。`,
       )
       onSaved()
     } finally {
@@ -261,10 +235,10 @@ export function TaskConfigEditor({
     <section className="panel">
       <div className="section-head">
         <h2>编辑草稿配置</h2>
-        <span className="muted">整份替换；仅草稿任务可编辑，保存后配置锁定前可继续调整。</span>
+        <span className="muted">保存将替换当前草稿配置。</span>
       </div>
       <ErrorNotice error={error} />
-      {result && <p className="workflow-result">{result}</p>}
+      {result && <p className="notice notice-ok" role="status">{result}</p>}
       <form className="form-grid" onSubmit={save}>
         <label className="field">
           <span>任务名称</span>
@@ -295,7 +269,7 @@ export function TaskConfigEditor({
           />
         </label>
         <label className="field">
-          <span>指南版本（guideRevisionId）</span>
+          <span>指南版本</span>
           <input
             value={guideRevisionId}
             onChange={(event) => setGuideRevisionId(event.target.value)}
@@ -311,19 +285,11 @@ export function TaskConfigEditor({
             placeholder="2026-12-31T23:59:59Z"
           />
         </label>
-        <label className="field field-wide">
-          <span>选入文书（JSON 数组：docId / dRev，可附 title / caseNo）</span>
-          <textarea
-            value={documentsText}
-            onChange={(event) => setDocumentsText(event.target.value)}
-            rows={3}
-            placeholder='[{"docId":"doc_1","dRev":"d1","title":"示例文书"}]'
-          />
-        </label>
+        <DocumentFields value={documentsText} onChange={setDocumentsText} />
         <label className="field">
           <span>差异阈值（0.05~0.30）</span>
           <input
-            value={diffThreshold}
+            required value={diffThreshold}
             onChange={(event) => setDiffThreshold(event.target.value)}
             inputMode="decimal"
           />
@@ -331,7 +297,7 @@ export function TaskConfigEditor({
         <label className="field">
           <span>切点容差（0~10 字符）</span>
           <input
-            value={cutToleranceChars}
+            required value={cutToleranceChars}
             onChange={(event) => setCutToleranceChars(event.target.value)}
             inputMode="numeric"
           />
@@ -342,8 +308,8 @@ export function TaskConfigEditor({
             value={advanceMode}
             onChange={(event) => setAdvanceMode(event.target.value as 'MANUAL' | 'AUTO')}
           >
-            <option value="MANUAL">MANUAL（人工确认推进）</option>
-            <option value="AUTO">AUTO（自动推进）</option>
+            <option value="MANUAL">人工确认推进</option>
+            <option value="AUTO">自动推进</option>
           </select>
         </label>
 
@@ -436,7 +402,7 @@ export function TaskConfigEditor({
           <button type="submit" className="btn btn-primary" disabled={busy || !actorId || !task.etag}>
             {busy ? '保存中…' : '保存草稿配置'}
           </button>
-          <span className="hint">写请求携带 If-Match 与自动 Idempotency-Key。</span>
+          <span className="hint">保存后可继续编辑，发布前请核对人员分配。</span>
         </div>
       </form>
     </section>

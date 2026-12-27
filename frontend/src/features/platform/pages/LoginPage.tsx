@@ -86,7 +86,7 @@ export function LoginPage() {
         <div className="login-field">
           <label htmlFor="login-actor-id">账号</label>
           <input
-            id="login-actor-id"
+            required id="login-actor-id"
             value={actorId}
             onChange={(event) => setActorId(event.target.value)}
             autoComplete="username"
@@ -96,7 +96,7 @@ export function LoginPage() {
         <div className="login-field">
           <label htmlFor="login-password">密码</label>
           <input
-            id="login-password"
+            required id="login-password"
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}

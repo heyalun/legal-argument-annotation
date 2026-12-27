@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { Board } from './WorkAdjudicationPage'
+import '../../../styles.css'
+import '../paper/theme.css'
 import { citations, locate } from './model.ts'
 import { sample } from './sample.ts'
 import type { Snapshot } from './read.ts'

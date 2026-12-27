@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
 import { labels, differenceWindow } from './model.ts'
 import { read, stillCurrent, type Snapshot } from './read.ts'
@@ -65,16 +65,27 @@ function Preflight({data:d}:{data:Snapshot}){
 }
 
 export function Board({data:d, ranking}:{data:Snapshot; ranking?:readonly string[]}){
+  const panel = useRef<HTMLElement>(null)
+  const [collapsed, collapse] = useState(false)
   const [filter,setFilter]=useState('')
   const [selected,select]=useState('')
   const {primary,rest,ranked}=differenceWindow(d.rows,ranking)
   const visible=[...primary,...rest].filter(r=>!filter || r.code===filter)
-  const link=(r:Snapshot['rows'][number])=><button key={r.key} aria-pressed={r===focus} onClick={()=>select(r.key)}>
+  const link=(r:Snapshot['rows'][number])=><button key={r.key} aria-pressed={r===focus} onClick={()=>{select(r.key); collapse(false)}}>
     {r.a.userId}　↔　{r.b.userId}<small>{r.left?.relationId || '缺失'} / {r.right?.relationId || '缺失'}</small>
   </button>
   const focus=visible.find(r=>r.key===selected) ?? visible[0]
+  const position=visible.indexOf(focus)
   const ids=new Set([focus?.a,focus?.b].flatMap(v=>v?.relations.flatMap(r=>
     r===focus?.left || r===focus?.right ? r.signature.operands : []) ?? []))
+  useEffect(() => {
+    if (collapsed || !focus) return
+    for (const box of panel.current?.querySelectorAll<HTMLElement>('.rr45-active,.rr45-quotes') ?? []) {
+      const hit = box.querySelector<HTMLElement>('.rr45-hit')
+      if (hit) box.scrollTo?.({top:box.scrollTop + hit.getBoundingClientRect().top - box.getBoundingClientRect().top - 50,
+        behavior:window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches?'smooth':'instant'})
+    }
+  }, [focus?.key,collapsed])
   return <main className="rr45">
     <header><div><small>工作项　{d.work.workId}　 /　{d.work.activePRev}</small>
       <h2>关系裁定 <span>只读</span></h2></div>
@@ -93,18 +104,30 @@ export function Board({data:d, ranking}:{data:Snapshot; ranking?:readonly string
         return group.length>0 && <details key={k+filter} open={first.length>0 || k===focus?.code}>
           <summary>{l} · {group.length}</summary>
           {first.map(link)}
-          {!!more.length && <details><summary>其余 {more.length} 处</summary>{more.map(link)}</details>}
+          {!!more.length && <details open={more.includes(focus)}><summary>其余 {more.length} 处</summary>{more.map(link)}</details>}
         </details>
       })}
       {!visible.length && <p>没有匹配的差异</p>}
-    </aside><article>
+    </aside><div className="paper-side">
+      <button type="button" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>{collapsed?'展开':'收起'}差异详情</button>
+      <div className="paper-fold" data-closed={collapsed} inert={collapsed}><article ref={panel}>
       {focus && <section className="rr45-focus">
+        <div className="rr45-pager">
+          <b aria-live="polite">当前差异　{position+1} / {visible.length}</b>
+          <button type="button" disabled={position===0}
+            onClick={()=>select(visible[position-1].key)}>上一处</button>
+          <button type="button" disabled={position===visible.length-1}
+            onClick={()=>select(visible[position+1].key)}>下一处</button>
+        </div>
         <h3>{labels[focus.code]}　<small>{focus.note}</small></h3>
         <div className="rr45-pair">{[focus.a,focus.b].map(v=>{
           const r=v===focus.a?focus.left:focus.right
           return <div key={v.userId}><b>{v.userId}　{r?.relationId}</b>
             <strong>{r?.expression ?? '此侧缺失'}</strong>
-            <small>{r && [r.signature.type,...r.signature.operands].join(' · ')}</small></div>
+            {r && <div className="paper-branches" key={focus.key} aria-label="关系及端点">
+              <b>{r.signature.type}</b>
+              {r.signature.operands.map((operand,i)=><span key={i}>{operand}</span>)}
+            </div>}</div>
         })}</div>
       </section>}
       <div className="rr45-columns" style={{gridTemplateColumns:'repeat('+d.versions.length+',minmax(150px,1fr))'}}>
@@ -116,11 +139,11 @@ export function Board({data:d, ranking}:{data:Snapshot; ranking?:readonly string
           {!v.relations.length && <p>空关系集</p>}
         </section>)}
       </div>
-      <section><h3>冻结引文　<small>{d.quotes?'原文校验一致 · UTF-16':'版本、区间或哈希无法验证，已隐藏'}</small></h3>
+      <section className="rr45-quotes"><h3>冻结引文　<small>{d.quotes?'原文校验一致 · UTF-16':'版本、区间或哈希无法验证，已隐藏'}</small></h3>
         {d.quotes?.map(q=><div className={ids.has('P'+q.elementId)?'rr45-hit':'rr45-row'} key={q.elementId}>
           <b>{q.elementId}</b>　{q.text}　<small>[{q.start16}, {q.end16})</small></div>)}
       </section>
       <Preflight data={d}/>
-    </article></div>
+    </article></div></div></div>
   </main>
 }

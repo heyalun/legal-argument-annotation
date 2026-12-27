@@ -1,3 +1,6 @@
+import { LocalTime } from '../ui'
+import { useAccount, useTaskOwner } from '../access'
+import { flagLabel, stateLabel } from '../stages'
 import { useEffect, useState } from 'react'
 import { apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -22,7 +25,7 @@ type TaskDetail = {
   description?: string
   course?: string
   guideRevisionId?: string | null
-  documents?: unknown[]
+  documents?: { docId: string; dRev: string; title?: string; caseNo?: string }[]
   enabledLabelCodes?: string[]
   cancelRequiredSubclassAcknowledged?: boolean
   diffThreshold?: number
@@ -62,6 +65,8 @@ const ACTION_LABEL: Record<TaskAction, string> = {
 
 export function TaskDetailPage({ taskId }: { taskId: string }) {
   const actorId = useActorId()
+  const owner = useTaskOwner(taskId, useAccount())
+  const [success, setSuccess] = useState('')
   const [taskState, setTaskState] = useState<ActorScopedLoad<TaskDetail | null>>({
     actorId: null,
     data: null,
@@ -107,6 +112,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
       return
     }
     const requestActor = actorId
+    setSuccess('')
     setBusyAction(action)
     try {
       await apiRequest(`annotation/tasks/${encodeURIComponent(taskId)}/${action}`, {
@@ -115,6 +121,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         autoIdempotency: true,
       })
       if (requestActor === getActorId()) {
+        setSuccess(({publish:'任务已发布',archive:'任务已归档',unarchive:'已恢复归档任务'})[action])
         setReloadToken((value) => value + 1)
       }
     } catch (err) {
@@ -141,7 +148,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         actions={
           task && (
             <>
-              {task.taskStatus === 'DRAFT' && (
+              {owner && task.taskStatus === 'DRAFT' && (
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -151,7 +158,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                   {busyAction === 'publish' ? '发布中…' : ACTION_LABEL.publish}
                 </button>
               )}
-              {task.taskStatus === 'PUBLISHED' && !task.archived && (
+              {owner && task.taskStatus === 'PUBLISHED' && !task.archived && (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -161,7 +168,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                   {busyAction === 'archive' ? '归档中…' : ACTION_LABEL.archive}
                 </button>
               )}
-              {task.archived && (
+              {owner && task.archived && (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -185,6 +192,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
       />
 
       <ErrorNotice error={error} />
+      {success && !error && <p className="notice notice-ok" role="status">{success}</p>}
       {loading && <LoadingLine />}
 
       {task && (
@@ -196,7 +204,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                   task.taskStatus === 'PUBLISHED' ? 'badge badge-ok' : 'badge badge-warn'
                 }
               >
-                {task.taskStatus}
+                {stateLabel(task.taskStatus)}
               </span>
               {task.archived && <span className="badge badge-muted">已归档</span>}
               {task.configLocked && <span className="badge badge-muted">配置已锁定</span>}
@@ -216,12 +224,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               </div>
               <div>
                 <dt>发布时间</dt>
-                <dd>{task.publishedAt || '—'}</dd>
+                <dd><LocalTime value={task.publishedAt}/></dd>
               </div>
               <div>
-                <dt>修订 / ETag</dt>
+                <dt>修订版本</dt>
                 <dd>
-                  <code>{task.revision ?? '—'}</code> / <code>{task.etag ?? '—'}</code>
+                  <code>{task.revision ?? '—'}</code>
                 </dd>
               </div>
               {task.archived && (
@@ -238,19 +246,33 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <div>
                 <h3 className="sub-heading">文书清单</h3>
                 {task.documents && task.documents.length > 0 ? (
-                  <pre className="json-block">{JSON.stringify(task.documents, null, 2)}</pre>
+                  <ul className="document-list">{task.documents.map(doc => (
+                    <li key={JSON.stringify([doc.docId,doc.dRev])}>
+                      <strong>{doc.title || doc.docId}</strong> {doc.caseNo}
+                      <small>版本 {doc.dRev}</small>
+                    </li>
+                  ))}</ul>
                 ) : (
                   <EmptyLine label="未选入文书" />
                 )}
               </div>
               <div>
                 <h3 className="sub-heading">两轮配置快照</h3>
-                <pre className="json-block">{JSON.stringify(task.rounds ?? {}, null, 2)}</pre>
+                <dl className="round-summary">
+                  {(['proposition','relation'] as const).map(key => {
+                    const round = task.rounds?.[key]
+                    return <div key={key}>
+                      <dt>{key === 'proposition' ? '命题轮' : '关系轮'}</dt>
+                      <dd>标注员　{round?.annotatorIds?.join('、') || '待分配'}</dd>
+                      <dd>裁定者　{round?.adjudicatorId || '待分配'}</dd>
+                    </div>
+                  })}
+                </dl>
               </div>
             </div>
           </section>
 
-          {task.taskStatus === 'DRAFT' && !task.archived && (
+          {owner && task.taskStatus === 'DRAFT' && !task.archived && (
             <TaskConfigEditor
               key={`${actorId}:${task.taskId}`}
               task={task}
@@ -270,7 +292,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>workId</th>
+                      <th>工作项编号</th>
                       <th>文书</th>
                       <th>状态</th>
                       <th>子标记</th>
@@ -287,11 +309,11 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                           {work.docId || '—'} <span className="muted">/ {work.dRev || '—'}</span>
                         </td>
                         <td>
-                          <span className="badge badge-muted">{work.state}</span>
+                          <span className="badge badge-muted">{stateLabel(work.state)}</span>
                         </td>
                         <td>
                           {work.subFlags && work.subFlags.length > 0
-                            ? work.subFlags.join('、')
+                            ? work.subFlags.map(flagLabel).join('、')
                             : '—'}
                         </td>
                         <td>
@@ -310,7 +332,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
             )}
           </section>
 
-          <JsonDetails value={task} label="查看任务原始响应" />
+          <JsonDetails value={task} label="技术详情" />
         </>
       )}
     </div>

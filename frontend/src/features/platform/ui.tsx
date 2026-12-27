@@ -81,9 +81,18 @@ export function JsonDetails({ value, label = '查看技术详情' }: { value: un
 }
 
 export function LoadingLine({ label = '加载中…' }: { label?: string }) {
-  return <p className="muted">{label}</p>
+  return <p role="status" className="muted loading-line">{label}</p>
 }
 
 export function EmptyLine({ label = '暂无数据' }: { label?: string }) {
-  return <p className="muted empty-line">{label}</p>
+  return <p role="status" className="muted empty-line">{label}</p>
+}
+
+export function LocalTime({value}:{value?:string|null}) {
+  if (!value) return <>—</>
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return <>{value}</>
+  return <time dateTime={value} title={value}>{date.toLocaleString('zh-CN', {
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,
+  })}</time>
 }

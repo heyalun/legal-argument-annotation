@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream } from 'react-dom/server'
 
 function installWindow(hash) {
   const prevWindow = globalThis.window
@@ -36,10 +36,12 @@ test('#/teaching 路由已替换为真实 F10/F11 教学页，不再渲染页面
   })
   try {
     const { default: App } = await server.ssrLoadModule('/src/App.tsx')
-    const html = renderToStaticMarkup(createElement(App))
+    const stream = await renderToReadableStream(createElement(App))
+    await stream.allReady
+    const html = await new Response(stream).text()
     assert.ok(html.includes('data-teaching-page="f10-f11"'))
-    assert.ok(html.includes('教学支持（F10 练习发布与标准标注 · F11 学生领取作答）'))
-    assert.ok(html.includes('请先在页面右上角填写操作人 ID'))
+    assert.ok(html.includes('教学支持 · 练习与作答'))
+    assert.ok(html.includes('请先登录以查看班级和练习'))
     assert.equal(html.includes('页面占位'), false)
   } finally {
     await server.close()

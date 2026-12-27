@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
-import { Link } from '../../router'
+import { Link, useUnsavedChanges } from '../../router'
 import { ErrorNotice, JsonDetails, LoadingLine, PageHeader } from '../platform/ui'
 import { loadWorkView, type DraftSummary, type WorkView } from './workView'
 import { PropositionEditor } from './PropositionEditor'
@@ -23,6 +23,7 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
   const [detailBusy, setDetailBusy] = useState(false)
   const [generation, setGeneration] = useState(0)
   const [editorDirty, setEditorDirty] = useState(false)
+  useUnsavedChanges(editorDirty, '命题草稿有未保存的修改。确定丢弃修改并离开吗？', () => getActorId() === actorId)
   const [editorBusy, setEditorBusy] = useState(false)
   const [selectedOperation, setSelectedOperation] = useState<PropositionOperation | null>(null)
   const [writeNotice, setWriteNotice] = useState('')

@@ -496,6 +496,34 @@ class PlatformEndToEndHttpFlowTest {
     JsonNode relation = exportedJson.path("relations").get(0);
     assertEquals("S", relation.path("kind").asText());
     assertEquals("S(p6, p8)", relation.path("expression").asText());
+    exportPayload.put("range", "WHOLE_TASK");
+    MvcResult whole = postJson("/api/v1/annotation/exports", "creator",
+        "e2e-" + suffix + "-zip", null, mapper.writeValueAsString(exportPayload));
+    assertEquals(200, whole.getResponse().getStatus(), raw(whole));
+    assertTrue(json(whole).path("guideIncluded").asBoolean());
+    String zipId = json(whole).path("jobId").asText();
+    String history = "/api/v1/annotation/works/" + workId + "/exports";
+    MvcResult list = mvc.perform(get(history).header("X-Actor-Id", "creator")).andReturn();
+    assertEquals(200, list.getResponse().getStatus(), raw(list));
+    assertEquals(2, json(list).path("jobs").size());
+    assertFalse(raw(list).contains("bodyText"));
+    MvcResult denied = mvc.perform(get(history).header("X-Actor-Id", "p1")).andReturn();
+    assertTrue(denied.getResponse().getStatus() == 403 || denied.getResponse().getStatus() == 404);
+    MvcResult archive = mvc.perform(get("/api/v1/annotation/exports/" + zipId + "/files/1")
+        .header("X-Actor-Id", "creator")).andReturn();
+    Map<String, byte[]> entries = new java.util.HashMap<>();
+    try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(
+        archive.getResponse().getContentAsByteArray()))) {
+      for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+        entries.put(entry.getName(), zip.readAllBytes());
+      }
+    }
+    byte[] guideBytes = entries.get("guide.json");
+    assertEquals(GUIDE_BODY, mapper.readTree(guideBytes).path("bodyText").asText());
+    assertEquals(gRev, mapper.readTree(guideBytes).path("gRev").asText());
+    assertEquals(cn.edu.nju.legalargument.platform.kernel.ExportBridge.sha256Hex(guideBytes),
+        mapper.readTree(entries.get("manifest.json")).path("guide").path("sha256").asText());
+
   }
 
   private void addSupportAndReview(

@@ -12,6 +12,8 @@ import {
   initialCut,
   LABEL_DICTIONARY,
   locateDocumentReasoning,
+  resolveReasoningRange,
+  type TextInterval,
   validateDocumentMetadata,
   type DocumentType,
   type GuideExtractionMode,
@@ -31,7 +33,15 @@ type ServerGuideRecord = {
   boundBy?: string | null
 }
 
+type DocumentReceipt = {
+  docId: string
+  dRev: string
+  revision: { reasoningInterval?: TextInterval }
+  reusedExisting: boolean
+}
+
 type ServerDocumentRecord = {
+  reasoningInterval?: TextInterval
   docId: string
   dRev: string
   documentType: string
@@ -74,7 +84,10 @@ export function InputPrepPage() {
   const [manualEnd, setManualEnd] = useState('')
   const [docDuplicatePolicy, setDocDuplicatePolicy] = useState<DuplicatePolicy>('REJECT_OR_PROMPT')
   const [docSubmitting, setDocSubmitting] = useState(false)
-  const [docResult, setDocResult] = useState<unknown>(null)
+  const [docResult, setDocResult] = useState<{ receipt: DocumentReceipt; requested: TextInterval } | null>(null)
+  const fixedRange = docResult?.receipt.revision?.reasoningInterval
+  const matchesRequest = docResult && fixedRange &&
+    fixedRange.start16 === docResult.requested.start16 && fixedRange.end16 === docResult.requested.end16
   const [docError, setDocError] = useState<unknown>(null)
   const [serverDocs, setServerDocs] = useState<ServerDocumentRecord[]>([])
 
@@ -138,22 +151,10 @@ export function InputPrepPage() {
     () => locateDocumentReasoning(docType, normalizedDocText),
     [docType, normalizedDocText],
   )
-  const effectiveRange = useMemo(() => {
-    const ms = manualStart.trim() ? Number(manualStart) : null
-    const me = manualEnd.trim() ? Number(manualEnd) : null
-    if (
-      ms !== null &&
-      me !== null &&
-      Number.isInteger(ms) &&
-      Number.isInteger(me) &&
-      ms >= 0 &&
-      me > ms &&
-      me <= normalizedDocText.length
-    ) {
-      return { start16: ms, end16: me }
-    }
-    return docLocate.status === 'LOCATED' ? docLocate.candidates[0] : null
-  }, [manualStart, manualEnd, normalizedDocText.length, docLocate])
+  const automaticRange = docLocate.status === 'LOCATED' ? docLocate.candidates[0] : undefined
+  const { range: effectiveRange, error: rangeError } = resolveReasoningRange(
+    normalizedDocText, automaticRange, manualStart, manualEnd,
+  )
 
   const previewInitialUnits = useMemo(() => {
     if (!effectiveRange) return []
@@ -265,7 +266,7 @@ export function InputPrepPage() {
     setDocError(null)
     setDocResult(null)
     try {
-      const response = await apiRequest<unknown>('annotation/documents/import', {
+      const response = await apiRequest<DocumentReceipt>('annotation/documents/import', {
         method: 'POST',
         autoIdempotency: true,
         body: {
@@ -282,7 +283,7 @@ export function InputPrepPage() {
         },
       })
       if (getActorId() !== requestActor) return
-      setDocResult(response)
+      setDocResult({ receipt: response, requested: effectiveRange })
       await refreshServerLists(requestActor)
     } catch (err) {
       if (getActorId() !== requestActor) return
@@ -300,8 +301,8 @@ export function InputPrepPage() {
   return (
     <div className="page" data-input-page="prep">
       <PageHeader
-        title="输入准备（F1 指南与文书导入）"
-        subtitle="对齐 contracts/input/ v1.4：指南三章节解析与双降级、三类文书裁判理由定位、唯一 15 码标签字典。"
+        title="输入准备 · 指南与文书导入"
+        subtitle="导入指南与文书，核对裁判理由范围和标签。"
         actions={
           <Link to="/platform/tasks" className="btn btn-secondary">
             前往任务列表
@@ -335,7 +336,7 @@ export function InputPrepPage() {
           className={`input-tab ${tab === 'dictionary' ? 'active' : ''}`}
           onClick={() => setTab('dictionary')}
         >
-          3. 唯一 15 码标签字典（{LABEL_DICTIONARY.contractVersion}）
+          3. 标签字典
         </button>
       </div>
 
@@ -343,19 +344,19 @@ export function InputPrepPage() {
         <section className="panel" data-panel="guide-import">
           <div className="input-field-row">
             <div className="input-field">
-              <label htmlFor="guide-mode">解析方式（FR-F1-03 双降级入口）</label>
+              <label htmlFor="guide-mode">解析方式</label>
               <select
                 id="guide-mode"
                 value={extractionMode}
                 onChange={(e) => setExtractionMode(e.target.value as GuideExtractionMode)}
               >
-                <option value="PARSED">PARSED · 自动解析指南正文</option>
-                <option value="TEMPLATE_PASTE">TEMPLATE_PASTE · 从模板粘贴（降级入口 1）</option>
-                <option value="MANUAL">MANUAL · 手工录入三章节（降级入口 2）</option>
+                <option value="PARSED">自动解析指南正文</option>
+                <option value="TEMPLATE_PASTE">从模板粘贴</option>
+                <option value="MANUAL">手工录入三章节</option>
               </select>
             </div>
             <div className="input-field">
-              <label htmlFor="guide-cover">封面/标题（版本号提取优先 1）</label>
+              <label htmlFor="guide-cover">指南封面或标题</label>
               <input
                 id="guide-cover"
                 value={coverText}
@@ -363,7 +364,7 @@ export function InputPrepPage() {
               />
             </div>
             <div className="input-field">
-              <label htmlFor="guide-file">文件名（版本号提取优先 3）</label>
+              <label htmlFor="guide-file">文件名</label>
               <input
                 id="guide-file"
                 value={fileName}
@@ -371,7 +372,7 @@ export function InputPrepPage() {
               />
             </div>
             <div className="input-field">
-              <label htmlFor="guide-ver">人工补录版本号（三处缺失时）</label>
+              <label htmlFor="guide-ver">未识别时补填版本号</label>
               <input
                 id="guide-ver"
                 placeholder="如 v1.2"
@@ -386,9 +387,9 @@ export function InputPrepPage() {
                 value={guideDuplicatePolicy}
                 onChange={(e) => setGuideDuplicatePolicy(e.target.value as DuplicatePolicy)}
               >
-                <option value="REJECT_OR_PROMPT">REJECT_OR_PROMPT · 冲突提示</option>
-                <option value="SAVE_AS_NEW">SAVE_AS_NEW · 另存为新版本</option>
-                <option value="OVERWRITE">OVERWRITE · 覆盖未绑定版本</option>
+                <option value="REJECT_OR_PROMPT">冲突提示</option>
+                <option value="SAVE_AS_NEW">另存为新版本</option>
+                <option value="OVERWRITE">覆盖未绑定版本</option>
               </select>
             </div>
           </div>
@@ -437,6 +438,16 @@ export function InputPrepPage() {
           <div className="placeholder-actions" style={{ marginTop: 12 }}>
             <button
               type="button"
+              className="btn btn-primary"
+              disabled={guideAnalysis.bindingBlocked || guideSubmitting}
+              onClick={submitGuideImport}
+            >
+              {guideSubmitting ? '提交中…' : '提交指南导入'}
+            </button>
+            <details className="json-details">
+              <summary>填入示例（将替换当前正文）</summary>
+            <button
+              type="button"
               className="btn btn-secondary"
               onClick={() => {
                 setExtractionMode('PARSED')
@@ -460,19 +471,12 @@ export function InputPrepPage() {
             >
               模拟编码冲突（不阻断）
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={guideAnalysis.bindingBlocked || guideSubmitting}
-              onClick={submitGuideImport}
-            >
-              {guideSubmitting ? '提交中…' : '提交指南导入（POST /guides/import）'}
-            </button>
+            </details>
           </div>
 
           <div className="input-metrics">
             <div className="input-metric-card">
-              <div className="input-metric-label">识别版本号 / gRev</div>
+              <div className="input-metric-label">识别版本号</div>
               <div className="input-metric-value">{guideAnalysis.gRev ?? '未识别（阻断）'}</div>
             </div>
             <div className="input-metric-card">
@@ -495,7 +499,7 @@ export function InputPrepPage() {
 
           {serverGuides.length > 0 && (
             <div style={{ marginTop: 14 }} data-panel="server-guides">
-              <h3 className="sub-heading">服务端已登记指南版本（{serverGuides.length}）</h3>
+              <h3 className="sub-heading">已登记指南版本（{serverGuides.length}）</h3>
               <ul className="input-report-list">
                 {serverGuides.map((g) => (
                   <li key={g.gRev} className="input-report-item ok">
@@ -510,7 +514,7 @@ export function InputPrepPage() {
                     >
                       <span>
                         <strong>{g.gRev}</strong> · {g.versionNumber} · 状态：
-                        <strong>{g.status}</strong>
+                        <strong>{g.status === 'PENDING_CONFIRM' ? '待确认' : g.status === 'BOUND' ? '已绑定' : g.status}</strong>
                         {g.boundBy && <>（绑定人：{g.boundBy}）</>}
                       </span>
                       {g.status === 'PENDING_CONFIRM' && (
@@ -520,7 +524,7 @@ export function InputPrepPage() {
                           disabled={guideConfirming === g.gRev}
                           onClick={() => confirmGuideBind(g.gRev)}
                         >
-                          {guideConfirming === g.gRev ? '绑定中…' : '确认绑定（BOUND）'}
+                          {guideConfirming === g.gRev ? '绑定中…' : '确认绑定'}
                         </button>
                       )}
                     </div>
@@ -556,43 +560,44 @@ export function InputPrepPage() {
           </ul>
 
           <ErrorNotice error={guideError} />
-          {guideResult !== null && <JsonDetails value={guideResult} label="查看指南导入接口回执" />}
+          {guideResult !== null && <JsonDetails value={guideResult} label="技术详情" />}
         </section>
       )}
 
       {tab === 'document' && (
         <section className="panel" data-panel="document-import">
-          <div className="input-field-row">
+          <div className="input-field-row document-metadata">
             <div className="input-field">
-              <label htmlFor="doc-type">文书类型（I-04 必填项随类型切换）</label>
+              <label htmlFor="doc-type">文书类型</label>
               <select
                 id="doc-type"
                 value={docType}
                 onChange={(e) => setDocType(e.target.value as DocumentType)}
               >
-                <option value="ORDINARY_JUDGMENT">ORDINARY_JUDGMENT · 原始判决书</option>
-                <option value="GUIDANCE_CASE">GUIDANCE_CASE · 指导性案例</option>
-                <option value="REFERENCE_CASE">REFERENCE_CASE · 参考案例</option>
+                <option value="ORDINARY_JUDGMENT">原始判决书</option>
+                <option value="GUIDANCE_CASE">指导性案例</option>
+                <option value="REFERENCE_CASE">参考案例</option>
               </select>
             </div>
             <div className="input-field">
-              <label htmlFor="doc-caseno">caseNo 业务主键（必填 ≤100 字）</label>
+              <label htmlFor="doc-caseno">案号（必填）</label>
               <input
                 id="doc-caseno"
+                aria-describedby="doc-meta-help"
                 value={caseNo}
                 onChange={(e) => setCaseNo(e.target.value)}
               />
             </div>
             <div className="input-field">
-              <label htmlFor="doc-dup">重案号去重策略</label>
+              <label htmlFor="doc-dup">案号重复时</label>
               <select
                 id="doc-dup"
                 value={docDuplicatePolicy}
                 onChange={(e) => setDocDuplicatePolicy(e.target.value as DuplicatePolicy)}
               >
-                <option value="REJECT_OR_PROMPT">REJECT_OR_PROMPT · 重复提示</option>
-                <option value="USE_EXISTING">USE_EXISTING · 复用已有版本</option>
-                <option value="SAVE_AS_NEW">SAVE_AS_NEW · 另存为新版本</option>
+                <option value="REJECT_OR_PROMPT">提示案号重复</option>
+                <option value="USE_EXISTING">复用已有版本</option>
+                <option value="SAVE_AS_NEW">另存为新版本</option>
               </select>
             </div>
             {docType === 'ORDINARY_JUDGMENT' ? (
@@ -651,6 +656,9 @@ export function InputPrepPage() {
               </>
             )}
           </div>
+          <p className="hint" id="doc-meta-help">
+            案号（caseNo）为业务主键，最多 100 字。其余必填项随文书类型切换。
+          </p>
 
           <div className="placeholder-actions" style={{ marginBottom: 12 }}>
             <button
@@ -685,34 +693,40 @@ export function InputPrepPage() {
               />
               <div className="input-field-row" style={{ marginTop: 8 }}>
                 <div className="input-field">
-                  <label htmlFor="range-start">人工覆盖 start16（可选）</label>
+                  <label htmlFor="range-start">起点 start16（含）</label>
                   <input
                     id="range-start"
-                    placeholder={effectiveRange ? String(effectiveRange.start16) : '0'}
+                    inputMode="numeric"
+                    placeholder={automaticRange ? String(automaticRange.start16) : '请填写'}
                     value={manualStart}
                     onChange={(e) => setManualStart(e.target.value)}
                   />
                 </div>
                 <div className="input-field">
-                  <label htmlFor="range-end">人工覆盖 end16（可选）</label>
+                  <label htmlFor="range-end">终点 end16（不含）</label>
                   <input
                     id="range-end"
-                    placeholder={effectiveRange ? String(effectiveRange.end16) : ''}
+                    inputMode="numeric"
+                    placeholder={automaticRange ? String(automaticRange.end16) : '请填写'}
                     value={manualEnd}
                     onChange={(e) => setManualEnd(e.target.value)}
                   />
                 </div>
               </div>
+              <p className="hint">{automaticRange
+                ? `自动定位 [${automaticRange.start16}, ${automaticRange.end16})。可单独调整任一端，留空的一端沿用自动值。`
+                : docLocate.message}</p>
+              {rangeError && <p role="alert" className="notice notice-error">{rangeError}</p>}
             </div>
 
             <div>
               <h3 className="sub-heading" style={{ marginTop: 0 }}>
-                裁判理由定位预览（{docLocate.status}）
+                裁判理由定位预览
               </h3>
               <p className="muted" style={{ marginTop: 0 }}>
-                {docLocate.message}
-                {effectiveRange &&
-                  ` · 区间 [${effectiveRange.start16}, ${effectiveRange.end16})，初切 U 单元 ${previewInitialUnits.length} 个`}
+                {effectiveRange
+                  ? `将提交区间 [${effectiveRange.start16}, ${effectiveRange.end16})，初切 U 单元 ${previewInitialUnits.length} 个`
+                  : '请先确认有效的裁判理由区间。'}
               </p>
               <div className="input-highlight-box">
                 {effectiveRange ? (
@@ -748,13 +762,27 @@ export function InputPrepPage() {
               disabled={!effectiveRange || metadataErrors.length > 0 || docSubmitting}
               onClick={submitDocumentImport}
             >
-              {docSubmitting ? '提交中…' : '确认固定并导入（POST /documents/import）'}
+              {docSubmitting ? '提交中…' : '确认固定并导入'}
             </button>
           </div>
 
+          <ErrorNotice error={docError} />
+          {docResult && (
+            <div data-range-receipt role="status" className={matchesRequest ? 'notice' : 'notice notice-warn'}>
+              <strong>{docResult.receipt.docId} / {docResult.receipt.dRev} · {docResult.receipt.reusedExisting ? '复用已有版本' : '已导入'}</strong>
+              <p>
+                提交区间 [{docResult.requested.start16}, {docResult.requested.end16}) · {fixedRange
+                  ? `已固定裁判理由 [${fixedRange.start16}, ${fixedRange.end16})`
+                  : '回执缺少固定区间'}
+              </p>
+              {!matchesRequest && <p>未确认固定区间与提交值一致。请核对文书版本及案号去重策略。</p>}
+              <JsonDetails value={docResult.receipt} label="技术详情" />
+            </div>
+          )}
+
           {serverDocs.length > 0 && (
             <div style={{ marginTop: 14 }} data-panel="server-documents">
-              <h3 className="sub-heading">服务端已固定文书版本（{serverDocs.length}）</h3>
+              <h3 className="sub-heading">已固定文书版本（{serverDocs.length}）</h3>
               <ul className="input-report-list">
                 {serverDocs.map((d) => (
                   <li key={`${d.docId}-${d.dRev}`} className="input-report-item ok">
@@ -762,14 +790,13 @@ export function InputPrepPage() {
                       {d.docId} / {d.dRev}
                     </strong>{' '}
                     · {d.documentType} · 案号：{d.caseNo}
+                    {d.reasoningInterval && ` · 固定区间 [${d.reasoningInterval.start16}, ${d.reasoningInterval.end16})`}
                   </li>
                 ))}
               </ul>
             </div>
           )}
 
-          <ErrorNotice error={docError} />
-          {docResult !== null && <JsonDetails value={docResult} label="查看文书导入接口回执" />}
         </section>
       )}
 
