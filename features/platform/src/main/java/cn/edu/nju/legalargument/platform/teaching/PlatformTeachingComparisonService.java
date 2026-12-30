@@ -760,4 +760,16 @@ public class PlatformTeachingComparisonService {
       throw new IllegalStateException("SHA-256 unavailable", ex);
     }
   }
+
+  /** 单机教学演示的完整快照，仅用于同一实例的序列化与恢复。 */
+  public record LocalState(List<StoredReport> reports, Map<String,FeedbackEntry> feedback) {}
+  public synchronized LocalState localState() {
+    return new LocalState(List.copyOf(reports.values()), Map.copyOf(feedback));
+  }
+  public synchronized void loadLocal(LocalState s) {
+    reports.clear();
+    for(var r : s.reports()) reports.put(r.identity(), r);
+    feedback.clear(); feedback.putAll(s.feedback());
+  }
+
 }
