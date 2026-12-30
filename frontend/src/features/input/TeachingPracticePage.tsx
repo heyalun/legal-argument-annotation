@@ -8,11 +8,14 @@ import { LABEL_DICTIONARY } from './inputLogic'
 import { choices, keyOf, type Endpoint } from '../relation-render/editor/model'
 import {
   elementQuote,
+  nextAttemptPolicy,
   relationHint,
   relationReadable,
+  resolveMaxAttempts,
   splitReasoningUnits,
   truncateQuote,
   typeLabel,
+  type AttemptPolicy,
 } from './teachingPracticeLogic'
 import './input.css'
 
@@ -221,9 +224,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const [formAnnotationScope, setFormAnnotationScope] = useState<
     'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS'
   >('ELEMENTS_AND_RELATIONS')
-  const [formAttemptPolicy, setFormAttemptPolicy] = useState<
-    'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
-  >('SINGLE')
+  const [formAttemptPolicy, setFormAttemptPolicy] = useState<AttemptPolicy>('SINGLE')
   const [formMaxAttempts, setFormMaxAttempts] = useState<string>('1')
   const [formDeadlineAt, setFormDeadlineAt] = useState<string>('')
   const [multiLatestConfirmed, setMultiLatestConfirmed] = useState<boolean>(false)
@@ -414,10 +415,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           : text === DEMO_REASONING_TEXT
             ? DEMO_DEFAULT_RELATIONS
             : []
-      const parsedMaxAttempts = Math.max(
-        1,
-        Math.min(10, Number.parseInt(formMaxAttempts, 10) || 1),
-      )
+      const parsedMaxAttempts = resolveMaxAttempts(formAttemptPolicy, formMaxAttempts)
       const suffix = String(Date.now()).slice(-6)
       const standardSetId = `set_${formClassId.toLowerCase()}_${suffix}`
       const sRev = `sRev_${suffix}`
@@ -454,7 +452,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           gRev: 'gRev-v1.2',
           standardSetId,
           attemptPolicy: formAttemptPolicy,
-          maxAttempts: formAttemptPolicy === 'SINGLE' ? 1 : parsedMaxAttempts,
+          maxAttempts: parsedMaxAttempts,
           annotationScope: formAnnotationScope,
           deadlineAt: formDeadlineAt.trim() || null,
           questions: [
@@ -471,10 +469,14 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
         },
       })
 
+      const attemptPolicyLabel =
+        formAttemptPolicy === 'SINGLE'
+          ? '仅一次'
+          : `${formAttemptPolicy === 'MULTI_BEST' ? '多次取最高' : '多次取最后一次'}（最多 ${parsedMaxAttempts} 次）`
       setNotice(
         `已发布练习 ${releaseId}（绑定标准集 ${standardSetId} / ${sRev}，公开状态：${
           formPublishStdNow ? '已公开' : '未公开'
-        }）。`,
+        }，提交次数：${attemptPolicyLabel}）。`,
       )
       await loadAll()
       setSelectedReleaseId(releaseId)
@@ -910,10 +912,18 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                     type="number"
                     min={1}
                     max={10}
-                    disabled={formAttemptPolicy === 'SINGLE'}
                     value={formMaxAttempts}
-                    onChange={(e) => setFormMaxAttempts(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setFormMaxAttempts(next)
+                      setFormAttemptPolicy((prev) => nextAttemptPolicy(prev, next))
+                    }}
                   />
+                  <span className="hint" style={{ display: 'block' }}>
+                    {formAttemptPolicy === 'SINGLE'
+                      ? '「仅一次」固定为 1；输入 2~10 会自动切换为「多次取最高」。'
+                      : '允许范围 1~10 次；学生达到上限后不能再新建作答草稿。'}
+                  </span>
                 </label>
                 <label>
                   截止时间（可选，UTC ISO-8601 Z）

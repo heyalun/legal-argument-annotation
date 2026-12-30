@@ -1,4 +1,6 @@
 import { DocumentFields, parseDocuments } from './DocumentFields'
+import { GuidePicker } from './GuidePicker'
+import { AdjudicatorPicker, AnnotatorPicker } from './ActorPickers'
 import { useState, type FormEvent } from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -55,13 +57,6 @@ type DocumentEntry = {
   caseNo?: string
 }
 
-function splitIds(raw: string): string[] {
-  return raw
-    .split(/[,，\s]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
 function initialDocumentsText(documents: unknown[] | undefined): string {
   if (!documents || documents.length === 0) {
     return ''
@@ -113,8 +108,8 @@ export function TaskConfigEditor({
   const [advanceMode, setAdvanceMode] = useState(
     task.advanceMode === 'AUTO' ? 'AUTO' : 'MANUAL',
   )
-  const [propAnnotators, setPropAnnotators] = useState(
-    (task.rounds?.proposition?.annotatorIds ?? []).join(', '),
+  const [propAnnotators, setPropAnnotators] = useState<string[]>(
+    () => task.rounds?.proposition?.annotatorIds ?? [],
   )
   const [propAdjudicator, setPropAdjudicator] = useState(
     task.rounds?.proposition?.adjudicatorId ?? '',
@@ -122,8 +117,8 @@ export function TaskConfigEditor({
   const [propCoAck, setPropCoAck] = useState(
     !!task.rounds?.proposition?.coAssignmentAcknowledged,
   )
-  const [relAnnotators, setRelAnnotators] = useState(
-    (task.rounds?.relation?.annotatorIds ?? []).join(', '),
+  const [relAnnotators, setRelAnnotators] = useState<string[]>(
+    () => task.rounds?.relation?.annotatorIds ?? [],
   )
   const [relAdjudicator, setRelAdjudicator] = useState(
     task.rounds?.relation?.adjudicatorId ?? '',
@@ -189,12 +184,12 @@ export function TaskConfigEditor({
       advanceMode,
       rounds: {
         proposition: {
-          annotatorIds: splitIds(propAnnotators),
+          annotatorIds: propAnnotators,
           adjudicatorId: propAdjudicator.trim() || null,
           coAssignmentAcknowledged: propCoAck,
         },
         relation: {
-          annotatorIds: splitIds(relAnnotators),
+          annotatorIds: relAnnotators,
           adjudicatorId: relAdjudicator.trim() || null,
           coAssignmentAcknowledged: relCoAck,
         },
@@ -272,23 +267,12 @@ export function TaskConfigEditor({
             maxLength={1000}
           />
         </label>
-        <label className="field">
-          <span>指南版本</span>
-          <input
-            value={guideRevisionId}
-            onChange={(event) => setGuideRevisionId(event.target.value)}
-            placeholder="例如 gRev_1，或从已导入指南选择"
-            maxLength={64}
-            list="task-editor-guides"
-          />
-          <datalist id="task-editor-guides">
-            {reference.guides.map((guide) => (
-              <option key={guide.gRev} value={guide.gRev}>
-                {[guide.title, guide.versionNumber, guide.status].filter(Boolean).join(' · ') || guide.gRev}
-              </option>
-            ))}
-          </datalist>
-        </label>
+        <GuidePicker
+          id="task-editor-guide"
+          value={guideRevisionId}
+          onChange={setGuideRevisionId}
+          guides={reference.guides}
+        />
         <label className="field">
           <span>截止时间（可选，{formatLocalDateTimeLabel()}）</span>
           <input
@@ -352,62 +336,60 @@ export function TaskConfigEditor({
 
         <fieldset className="fieldset field-wide">
           <legend>命题轮分配</legend>
-          <div className="form-grid">
-            <label className="field">
-              <span>标注员 ID（逗号分隔，发布需 ≥2 人）</span>
-              <input
-                value={propAnnotators}
-                onChange={(event) => setPropAnnotators(event.target.value)}
-                placeholder="u_ann1, u_ann2"
-              />
-            </label>
-            <label className="field">
-              <span>裁定者 ID</span>
-              <input
-                value={propAdjudicator}
-                onChange={(event) => setPropAdjudicator(event.target.value)}
-                placeholder="u_adj"
-              />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={propCoAck}
-                onChange={(event) => setPropCoAck(event.target.checked)}
-              />
-              <span>确认同轮标注员与裁定者可兼任</span>
-            </label>
-          </div>
+          <AnnotatorPicker
+            id="task-editor-prop-annotators"
+            actors={reference.actors}
+            role="PROPOSITION_ANNOTATOR"
+            value={propAnnotators}
+            onChange={setPropAnnotators}
+            hint="发布任务需至少 2 名命题标注员。"
+            wide
+          />
+          <AdjudicatorPicker
+            id="task-editor-prop-adjudicator"
+            actors={reference.actors}
+            role="PROPOSITION_ADJUDICATOR"
+            value={propAdjudicator}
+            onChange={setPropAdjudicator}
+            hint="发布任务需恰好 1 名命题裁定者。"
+            wide
+          />
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={propCoAck}
+              onChange={(event) => setPropCoAck(event.target.checked)}
+            />
+            <span>确认同轮标注员与裁定者可兼任</span>
+          </label>
         </fieldset>
 
         <fieldset className="fieldset field-wide">
           <legend>关系轮分配（发布时可暂缺，冻结前补齐）</legend>
-          <div className="form-grid">
-            <label className="field">
-              <span>标注员 ID（逗号分隔）</span>
-              <input
-                value={relAnnotators}
-                onChange={(event) => setRelAnnotators(event.target.value)}
-                placeholder="u_rel1, u_rel2"
-              />
-            </label>
-            <label className="field">
-              <span>裁定者 ID</span>
-              <input
-                value={relAdjudicator}
-                onChange={(event) => setRelAdjudicator(event.target.value)}
-                placeholder="u_rel_adj"
-              />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={relCoAck}
-                onChange={(event) => setRelCoAck(event.target.checked)}
-              />
-              <span>确认同轮标注员与裁定者可兼任</span>
-            </label>
-          </div>
+          <AnnotatorPicker
+            id="task-editor-rel-annotators"
+            actors={reference.actors}
+            role="RELATION_ANNOTATOR"
+            value={relAnnotators}
+            onChange={setRelAnnotators}
+            wide
+          />
+          <AdjudicatorPicker
+            id="task-editor-rel-adjudicator"
+            actors={reference.actors}
+            role="RELATION_ADJUDICATOR"
+            value={relAdjudicator}
+            onChange={setRelAdjudicator}
+            wide
+          />
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={relCoAck}
+              onChange={(event) => setRelCoAck(event.target.checked)}
+            />
+            <span>确认同轮标注员与裁定者可兼任</span>
+          </label>
         </fieldset>
 
         <div className="form-actions field-wide">

@@ -103,3 +103,24 @@ test('学生作答页按原文分句生成可点选区间并与演示标注对�
     await server.close()
   }
 })
+
+test('教师发布练习时最大提交次数可修改并在「仅一次」下自动切换策略', async () => {
+  const server = await createServer({
+    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const logic = await server.ssrLoadModule('/src/features/input/teachingPracticeLogic.ts')
+    assert.equal(logic.nextAttemptPolicy('SINGLE', '5'), 'MULTI_BEST')
+    assert.equal(logic.nextAttemptPolicy('SINGLE', '1'), 'SINGLE')
+    assert.equal(logic.nextAttemptPolicy('MULTI_LATEST', '5'), 'MULTI_LATEST')
+    assert.equal(logic.nextAttemptPolicy('SINGLE', ''), 'SINGLE')
+    assert.equal(logic.resolveMaxAttempts('SINGLE', '5'), 1)
+    assert.equal(logic.resolveMaxAttempts('MULTI_BEST', '5'), 5)
+    assert.equal(logic.resolveMaxAttempts('MULTI_BEST', '99'), 10)
+    assert.equal(logic.resolveMaxAttempts('MULTI_LATEST', '0'), 1)
+    assert.equal(logic.resolveMaxAttempts('MULTI_BEST', ''), 1)
+  } finally {
+    await server.close()
+  }
+})

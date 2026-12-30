@@ -5,6 +5,8 @@ import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { submitWorkflowAction } from '../workflowActions'
 import { ErrorNotice, JsonDetails } from '../ui'
+import { useAssignableActors } from '../referenceOptions'
+import { AdjudicatorPicker, AnnotatorPicker } from './ActorPickers'
 import { REOPEN_STATUS_LABELS, listReopenRequests, rememberReopenRequest, updateReopenStatus, type ReopenRecord } from '../reopenStore'
 
 type WorkflowActionsProps = {
@@ -25,11 +27,9 @@ type WorkflowActionsProps = {
 type ActionError = { label: string; error: unknown }
 type ActionResult = { label: string; data: unknown }
 
-function parseIds(raw: string): string[] {
-  return raw
-    .split(/[\s,，;；]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
+const ROUND_ROLES: Record<'PROPOSITION' | 'RELATION', { annotator: string; adjudicator: string }> = {
+  PROPOSITION: { annotator: 'PROPOSITION_ANNOTATOR', adjudicator: 'PROPOSITION_ADJUDICATOR' },
+  RELATION: { annotator: 'RELATION_ANNOTATOR', adjudicator: 'RELATION_ADJUDICATOR' },
 }
 
 function parseClauses(raw: string): string[] {
@@ -56,8 +56,9 @@ export function WorkflowActions({
   const [actionResult, setActionResult] = useState<ActionResult | null>(null)
 
   const [round, setRound] = useState<'PROPOSITION' | 'RELATION'>('PROPOSITION')
-  const [annotatorIds, setAnnotatorIds] = useState('')
+  const [annotatorIds, setAnnotatorIds] = useState<string[]>([])
   const [adjudicatorId, setAdjudicatorId] = useState('')
+  const actors = useAssignableActors(!!rights.owner)
   const [coAssignmentAcknowledged, setCoAssignmentAcknowledged] = useState(false)
   const [assignmentReason, setAssignmentReason] = useState('')
 
@@ -82,7 +83,7 @@ export function WorkflowActions({
 
   useEffect(() => {
     const roundInfo = round === 'PROPOSITION' ? assignment?.proposition : assignment?.relation
-    setAnnotatorIds(roundInfo?.annotatorIds?.join(', ') ?? '')
+    setAnnotatorIds(roundInfo?.annotatorIds ?? [])
     setAdjudicatorId(roundInfo?.adjudicatorId ?? '')
   }, [round, workId, actorId])
 
@@ -147,9 +148,9 @@ export function WorkflowActions({
 
   const submitAssignment = (event: FormEvent) => {
     event.preventDefault()
-    const ids = parseIds(annotatorIds)
+    const ids = annotatorIds.filter(Boolean)
     if (ids.length === 0) {
-      failLocal('人员分配', '请填写至少一个标注员账号')
+      failLocal('人员分配', '请选择至少一个标注员账号')
       return
     }
     const body: Record<string, unknown> = {
@@ -317,15 +318,13 @@ export function WorkflowActions({
                 <option value="RELATION">关系轮</option>
               </select>
             </label>
-            <label className="field">
-              <span>裁定者账号</span>
-              <input
-                value={adjudicatorId}
-                onChange={(event) => setAdjudicatorId(event.target.value)}
-                placeholder="留空表示不指定"
-                autoComplete="off"
-              />
-            </label>
+            <AdjudicatorPicker
+              id="workflow-assign-adjudicator"
+              actors={actors}
+              role={ROUND_ROLES[round].adjudicator}
+              value={adjudicatorId}
+              onChange={setAdjudicatorId}
+            />
             <label className="field">
               <span>变更原因（可选）</span>
               <input
@@ -335,15 +334,15 @@ export function WorkflowActions({
                 autoComplete="off"
               />
             </label>
-            <label className="field field-wide">
-              <span>标注员账号（逗号或换行分隔，将替换本轮全部标注员）</span>
-              <textarea
-                rows={2}
-                value={annotatorIds}
-                onChange={(event) => setAnnotatorIds(event.target.value)}
-                placeholder="u_ann_1, u_ann_2"
-              />
-            </label>
+            <AnnotatorPicker
+              id="workflow-assign-annotators"
+              actors={actors}
+              role={ROUND_ROLES[round].annotator}
+              value={annotatorIds}
+              onChange={setAnnotatorIds}
+              hint="将替换本轮全部标注员。"
+              wide
+            />
             <label className="checkbox">
               <input
                 type="checkbox"
