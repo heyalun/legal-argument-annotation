@@ -477,6 +477,52 @@
   }
 }
 
+.picker-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+}
+
+.picker-options .checkbox {
+  grid-column: auto;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.picker-options .hint {
+  padding: 6px 0;
+}
+
+.document-picked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.document-picked li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  font-size: 13px;
+}
+
+.document-picked li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* 工作台与本人回执 */
 .inbox .page-header {
   background: #14203c url('./features/relation-render/paper/argument.svg') no-repeat 75% center / auto 98%;
