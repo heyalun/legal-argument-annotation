@@ -142,6 +142,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   const init: RequestInit = { method, headers }
+  if (method === 'GET' && (path === 'auth/me' || path === 'health') && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(10000)
+  }
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     init.body = JSON.stringify(options.body)
@@ -196,8 +199,8 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       response.status === 401 &&
       code === 'UNAUTHENTICATED' &&
       !options.anonymous &&
-      !path.startsWith('auth/') &&
-      getSessionToken()
+      (!path.startsWith('auth/') || path === 'auth/me') &&
+      headers.Authorization && headers.Authorization === `Bearer ${getSessionToken()}`
     ) {
       clearSession()
       try {

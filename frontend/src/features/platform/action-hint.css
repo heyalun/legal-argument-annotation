@@ -66,6 +66,16 @@
   :is(.notice,.workflow-result,.action-hint,.badge-attention,.badge-locked,.tp-chip-locked)::before {forced-color-adjust:none;color:CanvasText}
 }
 .app-shell ul.notice {padding-inline-start:50px}
+.app-shell .notice.session-reconnect {
+  flex-direction:row; flex-wrap:wrap; align-items:center; gap:10px 18px;
+  max-width:680px; margin:12px auto 18px; padding-block:14px;
+}
+.session-reconnect > span {flex:1 1 240px}
+.session-reconnect > button {min-height:44px}
+.app-shell .notice.session-reconnect::before {top:16px}
+@media (min-width:560px) {
+  .app-shell .notice.session-reconnect::before {top:50%; transform:translateY(-50%)}
+}
 .app-shell .notice :is(p,li) {font-weight:500}
 .app-shell :is(.badge-locked,.tp-chip-locked,.badge-attention,.staff-option[data-locked=true] small) {
   display:inline-flex;align-items:center;gap:5px;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:700;line-height:1.5;

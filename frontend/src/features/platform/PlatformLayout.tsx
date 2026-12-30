@@ -3,7 +3,7 @@ import { AccountContext, showEntry, type MeView } from './access'
 import { shortWorkId, workLabel } from './stages'
 import { usePaperMotion } from '../relation-render/paper/usePaperMotion'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { apiRequest, clearSession } from '../../api/client'
+import { ApiError, apiRequest, clearSession } from '../../api/client'
 import { useActorId } from '../../api/useActor'
 import { Link, useRouter } from '../../router'
 import { NOTIFICATION_READ_EVENT, readNotificationIds } from './notificationRead'
@@ -141,7 +141,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
     showEntry(me, item.to) && item.to !== '/platform/input' && !(creatorAudit && item.to === '/platform/audit')
   )
   const teaching = showEntry(me, '/teaching')
-  const [accessFailed, setAccessFailed] = useState(false)
+  const [accessFailure, setAccessFailure] = useState('')
   const [retry, setRetry] = useState(0)
   const [loggingOut, setLoggingOut] = useState(false)
   const [unread, setUnread] = useState(0)
@@ -186,19 +186,37 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
     }
     let active = true
     let sequence = 0
+    let delay = 1500
+    let timer: number | undefined
     const refresh = () => {
+      window.clearTimeout(timer)
       const current = ++sequence
       apiRequest<MeView>('auth/me').then(value => {
-        if (active && sequence === current) { setMe(value); setAccessFailed(false) }
-      }).catch(() => {
-        if (active && sequence === current) { setMe(null); setAccessFailed(true) }
+        if (!active || sequence !== current) return
+        delay = 1500
+        setMe(value)
+        setAccessFailure('')
+      }).catch((error: unknown) => {
+        if (!active || sequence !== current) return
+        if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+          // Retry only the session read. Keep an open editor mounted and never replay a write.
+          setAccessFailure(error.code === 'WRITE_UNAVAILABLE' ? error.message : '暂时无法连接服务器，正在自动重试。')
+          timer = window.setTimeout(refresh, delay)
+          delay = Math.min(delay * 2, 12000)
+        } else {
+          setMe(null)
+          setAccessFailure('暂时无法读取账号权限，请重试。')
+        }
       })
     }
     refresh()
     window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
     return () => {
       active = false
+      window.clearTimeout(timer)
       window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
     }
   }, [actorId,retry])
 
@@ -367,15 +385,15 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
               </nav>
             )}
             <span className="sr-only" aria-live="polite">{crumbs[crumbs.length - 1]?.label ?? '系统首页'} 页面</span>
-            {accessFailed && <div role="alert" className="notice notice-error">
-              暂时无法读取账号权限，部分入口已隐藏。
-              <button type="button" className="btn btn-secondary" onClick={()=>setRetry(value=>value+1)}>重试</button>
+            {accessFailure && <div role="alert" className="notice notice-error session-reconnect">
+              <span>{accessFailure}</span>
+              <button type="button" className="btn btn-secondary" onClick={() => setRetry(value => value + 1)}>重试</button>
             </div>}
-            <AccountContext.Provider value={me}>
+            {(!accessFailure || me) && <AccountContext.Provider value={me}>
               <WorkContext.Provider value={workNav}>{children}</WorkContext.Provider>
-            </AccountContext.Provider>
+            </AccountContext.Provider>}
           </main>
-          <HealthFooter />
+          {!accessFailure && <HealthFooter />}
         </div>
       </div>
     </div>
