@@ -14,8 +14,11 @@ import { PracticeAnnotationEditor, overlappingElements, type PracticeElement, ty
 import { formatLocalDateTimeLabel, fromLocalDateTimeValue } from '../platform/time'
 import {
   elementQuote,
+  nextAttemptPolicy,
   relationReadable,
+  resolveMaxAttempts,
   typeLabel,
+  type AttemptPolicy,
 } from './teachingPracticeLogic'
 import './input.css'
 
@@ -214,9 +217,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const [formAnnotationScope, setFormAnnotationScope] = useState<
     'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS'
   >('ELEMENTS_AND_RELATIONS')
-  const [formAttemptPolicy, setFormAttemptPolicy] = useState<
-    'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
-  >('SINGLE')
+  const [formAttemptPolicy, setFormAttemptPolicy] = useState<AttemptPolicy>('SINGLE')
   const [formMaxAttempts, setFormMaxAttempts] = useState<string>('1')
   const [formDeadlineAt, setFormDeadlineAt] = useState<string>('')
   const [multiLatestConfirmed, setMultiLatestConfirmed] = useState<boolean>(false)
@@ -497,7 +498,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           gRev: 'gRev-v1.2',
           standardSetId,
           attemptPolicy: formAttemptPolicy,
-          maxAttempts: formAttemptPolicy === 'SINGLE' ? 1 : Number(formMaxAttempts),
+          maxAttempts: resolveMaxAttempts(formAttemptPolicy, formMaxAttempts),
           annotationScope: formAnnotationScope,
           deadlineAt: deadlineAt || null,
           questions: [
@@ -516,7 +517,11 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
 
       setFormChanged(false)
       setComposing(false)
-      setNotice(`已发布《${formReleaseTitle.trim() || '课堂论证练习'}》。${formPublishStdNow ? '学生提交后可查看标准标注。' : '标准标注暂未公开。'}`)
+      const attemptPolicyLabel =
+        formAttemptPolicy === 'SINGLE'
+          ? '仅一次'
+          : `${formAttemptPolicy === 'MULTI_BEST' ? '多次取最高' : '多次取最后一次'}（最多 ${resolveMaxAttempts(formAttemptPolicy, formMaxAttempts)} 次）`
+      setNotice(`已发布《${formReleaseTitle.trim() || '课堂论证练习'}》（提交次数：${attemptPolicyLabel}）。${formPublishStdNow ? '学生提交后可查看标准标注。' : '标准标注暂未公开。'}`)
       await loadAll()
       setSelectedReleaseId(releaseId)
       setResultsRevision(v => v + 1)
@@ -983,10 +988,19 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                       type="number"
                       min={1}
                       max={10}
-                      disabled={formAttemptPolicy === 'SINGLE'}
                       value={formMaxAttempts}
-                      onChange={(e) => { setFormMaxAttempts(e.target.value); setMultiLatestConfirmed(false) }}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        setFormMaxAttempts(next)
+                        setMultiLatestConfirmed(false)
+                        setFormAttemptPolicy((prev) => nextAttemptPolicy(prev, next))
+                      }}
                     />
+                    <span className="hint" style={{ display: 'block' }}>
+                      {formAttemptPolicy === 'SINGLE'
+                        ? '「仅一次」固定为 1；输入 2~10 会自动切换为「多次取最高」。'
+                        : '允许范围 1~10 次；学生达到上限后不能再新建作答草稿。'}
+                    </span>
                   </label>
                   <label>
                     截止时间（可选，{formatLocalDateTimeLabel()}）
