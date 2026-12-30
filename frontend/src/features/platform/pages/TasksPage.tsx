@@ -1,8 +1,6 @@
 import { LocalTime } from '../ui'
 import { stateLabel } from '../stages'
 import { DocumentFields, parseDocuments } from './DocumentFields'
-import { GuidePicker } from './GuidePicker'
-import { AdjudicatorPicker, AnnotatorPicker } from './ActorPickers'
 import { hasRole, useAccount } from '../access'
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, getActorId } from '../../../api/client'
@@ -13,6 +11,7 @@ import { listRecentTasks } from '../recentTasks'
 import { submitCreateTask } from '../taskCreation'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
 import { useReferenceOptions } from '../referenceOptions'
+import { RoundAssignmentFields } from '../StaffChoice'
 import { formatLocalDateTimeLabel, fromLocalDateTimeValue } from '../time'
 
 type TaskSummary = {
@@ -348,12 +347,23 @@ export function TasksPage() {
 
             {step === 2 && (
               <>
-                <GuidePicker
-                  id="task-create-guide"
-                  value={guideRevisionId}
-                  onChange={setGuideRevisionId}
-                  guides={reference.guides}
-                />
+                <label className="field">
+                  <span>指南版本</span>
+                  <input
+                    value={guideRevisionId}
+                    onChange={(event) => setGuideRevisionId(event.target.value)}
+                    placeholder="例如 gRev_1，或从已导入指南选择"
+                    maxLength={64}
+                    list="task-create-guides"
+                  />
+                  <datalist id="task-create-guides">
+                    {reference.guides.map((guide) => (
+                      <option key={guide.gRev} value={guide.gRev}>
+                        {[guide.title, guide.versionNumber, guide.status].filter(Boolean).join(' · ') || guide.gRev}
+                      </option>
+                    ))}
+                  </datalist>
+                </label>
                 <label className="field">
                   <span>截止时间（可选，{formatLocalDateTimeLabel()}）</span>
                   <input
@@ -368,64 +378,31 @@ export function TasksPage() {
 
             {step === 3 && (
               <>
-                <fieldset className="fieldset field-wide">
-                  <legend>命题轮分配</legend>
-                  <AnnotatorPicker
-                    id="task-create-prop-annotators"
-                    actors={reference.actors}
-                    role="PROPOSITION_ANNOTATOR"
-                    value={propAnnotators}
-                    onChange={setPropAnnotators}
-                    hint="发布任务需至少 2 名命题标注员。"
-                    wide
-                  />
-                  <AdjudicatorPicker
-                    id="task-create-prop-adjudicator"
-                    actors={reference.actors}
-                    role="PROPOSITION_ADJUDICATOR"
-                    value={propAdjudicator}
-                    onChange={setPropAdjudicator}
-                    hint="发布任务需恰好 1 名命题裁定者。"
-                    wide
-                  />
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={propCoAck}
-                      onChange={(event) => setPropCoAck(event.target.checked)}
-                    />
-                    <span>确认同轮标注员与裁定者可兼任</span>
-                  </label>
-                </fieldset>
+                <RoundAssignmentFields
+                  round="PROPOSITION"
+                  annotators={propAnnotators}
+                  adjudicator={propAdjudicator}
+                  coAck={propCoAck}
+                  onChange={(annotators, adjudicator) => {
+                    setPropAnnotators(annotators)
+                    setPropAdjudicator(adjudicator)
+                    setPropCoAck(false)
+                  }}
+                  onCoAck={setPropCoAck}
+                />
 
-                <fieldset className="fieldset field-wide">
-                  <legend>关系轮分配（发布时可暂缺，冻结前补齐）</legend>
-                  <AnnotatorPicker
-                    id="task-create-rel-annotators"
-                    actors={reference.actors}
-                    role="RELATION_ANNOTATOR"
-                    value={relAnnotators}
-                    onChange={setRelAnnotators}
-                    hint="可暂时不选；发布后须在冻结前补齐同轮标注员与裁定者。"
-                    wide
-                  />
-                  <AdjudicatorPicker
-                    id="task-create-rel-adjudicator"
-                    actors={reference.actors}
-                    role="RELATION_ADJUDICATOR"
-                    value={relAdjudicator}
-                    onChange={setRelAdjudicator}
-                    wide
-                  />
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={relCoAck}
-                      onChange={(event) => setRelCoAck(event.target.checked)}
-                    />
-                    <span>确认同轮标注员与裁定者可兼任</span>
-                  </label>
-                </fieldset>
+                <RoundAssignmentFields
+                  round="RELATION"
+                  annotators={relAnnotators}
+                  adjudicator={relAdjudicator}
+                  coAck={relCoAck}
+                  onChange={(annotators, adjudicator) => {
+                    setRelAnnotators(annotators)
+                    setRelAdjudicator(adjudicator)
+                    setRelCoAck(false)
+                  }}
+                  onCoAck={setRelCoAck}
+                />
               </>
             )}
 

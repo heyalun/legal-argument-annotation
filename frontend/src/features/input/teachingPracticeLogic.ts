@@ -117,22 +117,6 @@ export function relationReadable(
   return parts.length > 0 ? `${expression}（${parts.join(joiner)}）` : expression
 }
 
-export type AttemptPolicy = 'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
-
-/** 提交次数策略为「仅一次」时固定为 1，其余策略限制在 1~10。 */
-export function resolveMaxAttempts(policy: AttemptPolicy, rawMaxAttempts: string): number {
-  const parsed = Number.parseInt(rawMaxAttempts, 10)
-  if (!Number.isFinite(parsed)) return 1
-  const clamped = Math.max(1, Math.min(10, parsed))
-  return policy === 'SINGLE' ? 1 : clamped
-}
-
-/** 输入大于 1 的最大提交次数时，自动从「仅一次」切到「多次取最高」。 */
-export function nextAttemptPolicy(policy: AttemptPolicy, rawMaxAttempts: string): AttemptPolicy {
-  const parsed = Number.parseInt(rawMaxAttempts, 10)
-  return policy === 'SINGLE' && Number.isFinite(parsed) && parsed > 1 ? 'MULTI_BEST' : policy
-}
-
 export function typeLabel(code: string, labels: readonly { code: string; nameZh: string }[]): string {
   const found = labels.find((item) => item.code === code)
   return found ? `${code} · ${found.nameZh}` : code
