@@ -1,9 +1,9 @@
 {
   "contract": "platform",
-  "contractVersion": "v1.32",
+  "contractVersion": "v1.33",
   "owner": "甲（何亚伦）",
   "status": "draft-pending-signoff",
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-30",
   "sources": [
     "SRS v4.0 FR-F2-10",
     "SRS v4.0 IF-SW-03",
@@ -450,9 +450,15 @@
       "method": "GET",
       "path": "/auth/me",
       "note": "当前登录主体（v1.32，完整路径 /api/v1/auth/me）：要求有效会话（兼容开关开启时亦可 X-Actor-Id）；只读，不写审计或回执，响应 Cache-Control: no-store，返回 200 账号视图 {userId, roles, classId, systemPermissions, active, createdAt, createdBy, updatedAt, updatedBy, passwordUpdatedAt, revision, etag}，不含口令或密码哈希；账号停用后返回 401 UNAUTHENTICATED。"
+    },
+    {
+      "domain": "annotation",
+      "method": "GET",
+      "path": "/actors",
+      "note": "任务分配候选人目录（v1.33，供任务创建/草稿配置与人员分配按既有账号下拉选择）：只读，不要求 Idempotency-Key / If-Match，不写审计、不改状态、不生成回执。判定顺序：认证 401 UNAUTHENTICATED（停用账号同样 401）→ 角色矩阵允许 CONFIGURE_ASSIGNMENT（当前仅 TASK_CREATOR）否则 403 SCOPE_DENIED → 200。仅返回 active=true 且至少持有一个标注/裁定角色（PROPOSITION_ANNOTATOR | PROPOSITION_ADJUDICATOR | RELATION_ANNOTATOR | RELATION_ADJUDICATOR）的账号，按 userId 字典序升序，返回 `{actors:[{userId, roles}], total}`，其中 roles 为该账号全部业务角色代码（去重、字典序升序）；永不返回口令、密码哈希、系统权限或账号生命周期字段。"
     }
   ],
-  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。 v1.31 追加教学域 POST /learning-admin/examples、POST /learning-admin/grants、POST /learning-admin/grants/{grantId}/revoke（F9 正式学习示例受控发布/替换、独立对象授予与原授予人撤回；平台生成正式 rRev=R-01 与正式关系 ID 且绝不沿用候选 ID；标准集 published=true 不构成授权；授撤即时生效并写 OTHER/PERSONNEL_CHANGE 审计与幂等回执）。 v1.32 追加正式登录会话认证：`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` 与 `Authorization: Bearer <token>` 约定（登录/登出免幂等键且不写业务审计，会话固定 8 小时过期，登出/停用/重置密码即时吊销；默认关闭裸 X-Actor-Id，仅 la.auth.allow-legacy-actor-header=true 本地联调/既有契约测试兼容；初始管理员由 LA_AUTH_BOOTSTRAP_ADMIN_ID/LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD 引导，演示模式账号默认口令 Demo@1234）。",
+  "pathsNote": "pathsInScope 仅列平台层涉及路由与约定（来源：设计表 6-4、§2.9 与 FR-F16-04）；完整入参/出参结构由各域契约给出，本文件不替代各域 Schema。v1.24 追加 `GET/PUT /works/{w}/adjudication-records/{round}`（命题/关系裁定逐条认定记录）。 v1.25 追加未决疑难承接读取/写入说明：保留旧裁定者记录与真实 issueId，当前有效替代裁定者经 GET 的 `handoverOpenIssues` 读取待承接项并在 PUT 中承接解决，FZ-08/T06 按同 issueId 跨记录最新状态判定。 v1.27 追加教学域 `POST /grants` 与 `POST /grants/{id}/revoke`（班级成员授予管理：任课教师授予/原授予人撤回、独立授予并存、即时生效与 PERSONNEL_CHANGE 审计）。 v1.29 追加 `GET/POST /system/accounts`、`PUT /system/accounts/{userId}` 与 `POST /system/accounts/{userId}/password-resets`（管理员账号创建与维护：ACCOUNT_MANAGE 系统权限、不提供自助注册、密码加盐哈希、PERSONNEL_CHANGE 审计与幂等回执、停用即 401）。 v1.31 追加教学域 POST /learning-admin/examples、POST /learning-admin/grants、POST /learning-admin/grants/{grantId}/revoke（F9 正式学习示例受控发布/替换、独立对象授予与原授予人撤回；平台生成正式 rRev=R-01 与正式关系 ID 且绝不沿用候选 ID；标准集 published=true 不构成授权；授撤即时生效并写 OTHER/PERSONNEL_CHANGE 审计与幂等回执）。 v1.32 追加正式登录会话认证：`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` 与 `Authorization: Bearer <token>` 约定（登录/登出免幂等键且不写业务审计，会话固定 8 小时过期，登出/停用/重置密码即时吊销；默认关闭裸 X-Actor-Id，仅 la.auth.allow-legacy-actor-header=true 本地联调/既有契约测试兼容；初始管理员由 LA_AUTH_BOOTSTRAP_ADMIN_ID/LA_AUTH_BOOTSTRAP_ADMIN_PASSWORD 引导，演示模式账号默认口令 Demo@1234）。 v1.33 追加 `GET /actors`（任务分配候选人目录：TASK_CREATOR 经 CONFIGURE_ASSIGNMENT 只读读取启用且持标注/裁定角色的账号 userId 与角色，不写审计或回执，供任务配置与人员分配选择框使用）。",
   "readOnlyResources": [
     {
       "nameZh": "审计日志",
