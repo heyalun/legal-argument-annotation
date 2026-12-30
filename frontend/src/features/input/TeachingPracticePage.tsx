@@ -1,17 +1,20 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { SuccessNotice, ActionFeedback, useActionTarget } from '../platform/ActionFeedback'
+import { ActionHint, DraftActions } from '../platform/ActionHint'
+import { elementGroup } from '../../elementGroup'
+import { PracticeGraph } from './PracticeGraph'
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ApiError, apiRequest, getActorId } from '../../api/client'
+import { useUnsavedChanges } from '../../router'
 import { useActorId } from '../../api/useActor'
-import { Link } from '../../router'
+
 import { ErrorNotice, LoadingLine, PageHeader } from '../platform/ui'
 import { confirmAction } from '../platform/confirm'
 import { LABEL_DICTIONARY } from './inputLogic'
-import { choices, keyOf, type Endpoint } from '../relation-render/editor/model'
+import { PracticeAnnotationEditor, overlappingElements, type PracticeElement, type PracticeRelation } from './PracticeAnnotationEditor'
+import { formatLocalDateTimeLabel, fromLocalDateTimeValue } from '../platform/time'
 import {
   elementQuote,
-  relationHint,
   relationReadable,
-  splitReasoningUnits,
-  truncateQuote,
   typeLabel,
 } from './teachingPracticeLogic'
 import './input.css'
@@ -23,31 +26,6 @@ type VisibleClass = {
   roleInClass: 'TEACHER' | 'STUDENT'
 }
 
-type PracticeElement = {
-  elementId: string
-  displayNo: number
-  start16: number
-  end16: number
-  typeCode: string
-  quoteHash?: string
-  quote?: string
-  reason?: string | null
-}
-
-type PracticeOperand = {
-  role: 'SOURCE' | 'TARGET' | 'MEMBER'
-  kind: 'PROPOSITION' | 'RELATION'
-  id: string
-  ordinal: number
-}
-
-type PracticeRelation = {
-  relationId: string
-  kind: 'S' | 'A' | 'J' | 'M' | 'I'
-  seq: number
-  expression?: string
-  operands: PracticeOperand[]
-}
 
 type PracticeQuestion = {
   questionId: string
@@ -180,15 +158,15 @@ const DEMO_DEFAULT_RELATIONS: PracticeRelation[] = [
   },
 ]
 
-const NON_PROP_CODES = new Set(
-  LABEL_DICTIONARY.labels.filter((l) => l.kind === 'NON_PROPOSITION').map((l) => l.code),
-)
 
 type PracticeProps = {
   renderResults: (selection: {
     selectedReleaseId: string
-    onSelectRelease: (id: string) => void
-    switchingDisabled: boolean
+    classes: VisibleClass[]
+    releases: ReleaseView[]
+    onRefresh: () => void
+    loading: boolean
+    standardPanel?: ReactNode
     resultsRevision: number
   }) => ReactNode
 }
@@ -202,21 +180,36 @@ export function TeachingPracticePage({ renderResults }: PracticeProps) {
 function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & { actorId: string }) {
   const [resultsRevision, setResultsRevision] = useState(0)
   const [loading, setLoading] = useState(false)
+  const actionTarget = useActionTarget()
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [classes, setClasses] = useState<VisibleClass[]>([])
   const [releases, setReleases] = useState<ReleaseView[]>([])
   const [standardSets, setStandardSets] = useState<StandardSetView[]>([])
-  const [selectedReleaseId, setSelectedReleaseId] = useState<string>('')
+  const releaseKey = 'teaching.selected.' + actorId
+  const [selectedReleaseId, setSelectedReleaseId] = useState(() => {
+    try { return sessionStorage.getItem(releaseKey) ?? '' } catch { return '' }
+  })
+  useEffect(() => {
+    if (!selectedReleaseId) return
+    try { sessionStorage.setItem(releaseKey, selectedReleaseId) } catch { /* Private browsing may block storage. */ }
+  }, [selectedReleaseId, releaseKey])
+  const catalogRequest = useRef(0)
+  const catalog = useRef<HTMLElement>(null)
+  const workbench = useRef<HTMLElement>(null)
+  const [catalogError, setCatalogError] = useState<unknown>(null)
+  const [composing, setComposing] = useState(false)
+  const [formChanged, setFormChanged] = useState(false)
+  const [standardText, setStandardText] = useState(DEMO_REASONING_TEXT)
+  const [standardElements, setStandardElements] = useState(DEMO_DEFAULT_ELEMENTS)
+  const [standardRelations, setStandardRelations] = useState(DEMO_DEFAULT_RELATIONS)
 
   // F10 教师表单状态
   const [formClassId, setFormClassId] = useState<string>('CLASS_A')
   const [formReleaseTitle, setFormReleaseTitle] = useState<string>('劳务合同论证课堂练习')
   const [formStdTitle, setFormStdTitle] = useState<string>('劳务合同权威标准标注')
   const [formReasoning, setFormReasoning] = useState<string>(DEMO_REASONING_TEXT)
-  const [formPrompt, setFormPrompt] = useState<string>(
-    '请依据指南 v1.2 15 码字典标出争议焦点、事实、规范与支持关系并提交。',
-  )
+  const [formPrompt, setFormPrompt] = useState<string>('')
   const [formPublishStdNow, setFormPublishStdNow] = useState<boolean>(false)
   const [formAnnotationScope, setFormAnnotationScope] = useState<
     'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS'
@@ -227,7 +220,12 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const [formMaxAttempts, setFormMaxAttempts] = useState<string>('1')
   const [formDeadlineAt, setFormDeadlineAt] = useState<string>('')
   const [multiLatestConfirmed, setMultiLatestConfirmed] = useState<boolean>(false)
+  const latestConfirmRef = useRef<HTMLInputElement>(null)
+  const publishHintId = useId()
   const [submitChanceConfirmed, setSubmitChanceConfirmed] = useState<boolean>(false)
+  const submitHintId = useId()
+  const [answerAction, setAnswerAction] = useState<'save' | 'submit' | ''>('')
+  const [openingAssignment, setOpeningAssignment] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [teacherSummary, setTeacherSummary] = useState<TeacherAssignmentsSummary | null>(null)
 
@@ -238,13 +236,14 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const [draftElements, setDraftElements] = useState<PracticeElement[]>([])
   const [draftDirty, setDraftDirty] = useState(false)
   const [draftRelations, setDraftRelations] = useState<PracticeRelation[]>([])
-  const [newStart16, setNewStart16] = useState<string>('')
-  const [newEnd16, setNewEnd16] = useState<string>('')
-  const [newTypeCode, setNewTypeCode] = useState<string>('IS')
-  const [newRelKind, setNewRelKind] = useState<'S' | 'A' | 'J' | 'M' | 'I'>('S')
-  const [newRelSrc, setNewRelSrc] = useState<string>('')
-  const [newRelDst, setNewRelDst] = useState<string>('')
+
   const [viewedStandard, setViewedStandard] = useState<StandardSetView | null>(null)
+
+  useUnsavedChanges(
+    formChanged || (draftDirty && !!activeAttempt && !activeAttempt.locked),
+    formChanged ? '本次练习尚未发布，离开将丢失题目与标准标注。' : '当前作答还没有保存。离开后会丢失本次修改，你可以继续编辑并保存草稿。',
+    useCallback(() => getActorId() === actorId, [actorId]),
+  )
 
   const teacherClasses = useMemo(
     () => classes.filter((c) => c.roleInClass === 'TEACHER'),
@@ -279,15 +278,16 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const loadAll = useCallback(async () => {
     if (!actorId) return
     const reqActor = actorId
+    const request = ++catalogRequest.current
+    setCatalogError(null)
     setLoading(true)
-    setError(null)
     try {
       const [clsRes, relRes, stdRes] = await Promise.all([
         apiRequest<{ classes: VisibleClass[] }>('teaching/classes'),
         apiRequest<{ releases: ReleaseView[] }>('teaching/releases'),
         apiRequest<{ standardSets: StandardSetView[] }>('teaching/standard-sets'),
       ])
-      if (getActorId() !== reqActor) return
+      if (request !== catalogRequest.current || getActorId() !== reqActor) return
       const nextClasses = clsRes.classes ?? []
       const nextReleases = relRes.releases ?? []
       setClasses(nextClasses)
@@ -307,10 +307,10 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           : nextReleases[0]?.releaseId ?? '',
       )
     } catch (err) {
-      if (getActorId() !== reqActor) return
-      setError(err)
+      if (request !== catalogRequest.current || getActorId() !== reqActor) return
+      setCatalogError(err)
     } finally {
-      if (getActorId() === reqActor) {
+      if (request === catalogRequest.current && getActorId() === reqActor) {
         setLoading(false)
       }
     }
@@ -320,19 +320,28 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     void loadAll()
   }, [loadAll])
 
+  // Results and the editor share one release catalog. A metadata refresh must
+  // not replace a student's in-progress answer or clear their confirmation.
+  const refreshResults = useCallback(() => {
+    if (submitting) return
+    void loadAll()
+    setResultsRevision(v => v + 1)
+  }, [loadAll, submitting])
+  const summaryRevision = isTeacherForSelected ? resultsRevision : 0
+  const releaseId = selectedRelease?.releaseId
+  const questionId = currentQuestion?.questionId
+
   // 加载选中练习的本人布置（学生）或全班布置汇总（教师）
   useEffect(() => {
+    setOpeningAssignment(isStudentForSelected)
+    setTeacherSummary(null)
     setSubmitChanceConfirmed(false)
-    setNewRelSrc('')
-    setNewRelDst('')
-    setNewStart16('')
-    setNewEnd16('')
     setDraftDirty(false)
     setMyAssignment(null)
     setActiveAttempt(null)
     setDraftElements([])
     setDraftRelations([])
-    if (!actorId || !selectedRelease) {
+    if (!actorId || !releaseId) {
       setStudentNotInAudience(false)
       setTeacherSummary(null)
       setViewedStandard(null)
@@ -344,7 +353,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     setStudentNotInAudience(false)
     if (isTeacherForSelected) {
       apiRequest<TeacherAssignmentsSummary>(
-        `teaching/releases/${encodeURIComponent(selectedRelease.releaseId)}/assignments`,
+        `teaching/releases/${encodeURIComponent(releaseId)}/assignments`,
       )
         .then((res) => {
           if (!active || getActorId() !== reqActor) return
@@ -355,16 +364,16 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
         })
     } else if (isStudentForSelected) {
       apiRequest<{ claimed: boolean; assignment: AssignmentView | null }>(
-        `teaching/releases/${encodeURIComponent(selectedRelease.releaseId)}/assignments/me`,
+        `teaching/releases/${encodeURIComponent(releaseId)}/assignments/me`,
       )
         .then((res) => {
           if (!active || getActorId() !== reqActor) return
           setStudentNotInAudience(false)
-          const asgn = res.assignment
+          const asgn = res.claimed ? res.assignment : null
           setMyAssignment(asgn)
           const latest = asgn?.attempts?.[asgn.attempts.length - 1] ?? null
           setActiveAttempt(latest)
-          const qId = selectedRelease.questions[0]?.questionId ?? 'q_1'
+          const qId = questionId ?? 'q_1'
           const savedAns = latest?.answers?.[qId]
           if (savedAns) {
             setDraftElements(savedAns.elements)
@@ -385,40 +394,74 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           }
           setError(err)
         })
+        .finally(() => {
+          if (active && getActorId() === reqActor) setOpeningAssignment(false)
+        })
     }
     return () => {
       active = false
     }
-  }, [actorId, selectedRelease, isTeacherForSelected, isStudentForSelected])
+  }, [actorId, releaseId, questionId, summaryRevision, isTeacherForSelected, isStudentForSelected])
+
+  const targetStandard = selectedRelease && isTeacherForSelected
+    ? standardSets.find(s => s.classId === selectedRelease.classId && s.standardSetId === selectedRelease.standardSetId)
+    : undefined
+  const textChanged = formReasoning.trim() !== standardText
+  const elementsOnly = formAnnotationScope === 'ELEMENTS_ONLY'
+  const standardOverlaps = useMemo(() => overlappingElements(standardElements).size > 0, [standardElements])
+  const defaultPrompt = elementsOnly ? '请依据指南 v1.2 标出争议焦点、事实与规范。' : '请依据指南 v1.2 标出争议焦点、事实、规范与支持关系。'
+  const deadlineAt = fromLocalDateTimeValue(formDeadlineAt)
+  const latestPolicyHint = '请确认按最后一次提交计分'
+  function publishIssue() {
+    if (!formClassId) return '请先选择班级'
+    if (!formReasoning.trim()) return '请先填写裁判理由'
+    if (textChanged) return '原文已更改，请更新标准标注'
+    if (!standardElements.length) return '请至少添加一个标准要素'
+    if (standardOverlaps) return '请先处理标准标注中的重叠要素'
+    if (formDeadlineAt && (!deadlineAt || Date.parse(deadlineAt) <= Date.now())) return '请选择晚于当前时间的截止时间'
+    const cap = Number(formMaxAttempts)
+    if (formAttemptPolicy !== 'SINGLE' && (!Number.isInteger(cap) || cap < 1 || cap > 10)) return '提交次数需为 1 至 10 的整数'
+    if (formAttemptPolicy === 'MULTI_LATEST' && !multiLatestConfirmed) return latestPolicyHint
+    return ''
+  }
+  const publishBlock = composing ? publishIssue() : ''
+
+  function focusLatestPolicy() {
+    const checkbox = latestConfirmRef.current
+    checkbox?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    checkbox?.focus({ preventScroll: true })
+  }
+
+  function editForm() {
+    setFormChanged(true)
+    setNotice(null)
+    setError(null)
+  }
+
+  function useNewSource() {
+    const text = formReasoning.trim()
+    if (!text || text === standardText) return
+    editForm()
+    setFormReasoning(text)
+    setStandardText(text)
+    setStandardElements([])
+    setStandardRelations([])
+  }
 
   async function handlePublishPracticeAndStandard() {
-    if (!formClassId) return
-    if (formAttemptPolicy === 'MULTI_LATEST' && !multiLatestConfirmed) {
-      setError(
-        new Error('选择「多次取最后一次」可能覆盖学生更好的版本，请先勾选二次确认。'),
-      )
+    const issue = publishIssue()
+    if (submitting || issue) {
+      if (issue) setError(new Error(issue))
       return
     }
     setSubmitting(true)
     setError(null)
     setNotice(null)
     try {
-      const text = formReasoning.trim()
-      const validElems =
-        text === DEMO_REASONING_TEXT
-          ? DEMO_DEFAULT_ELEMENTS
-          : [{ elementId: 'p_1', displayNo: 1, start16: 0, end16: text.length, typeCode: 'SF' }]
-      const validRels =
-        formAnnotationScope === 'ELEMENTS_ONLY'
-          ? []
-          : text === DEMO_REASONING_TEXT
-            ? DEMO_DEFAULT_RELATIONS
-            : []
-      const parsedMaxAttempts = Math.max(
-        1,
-        Math.min(10, Number.parseInt(formMaxAttempts, 10) || 1),
-      )
-      const suffix = String(Date.now()).slice(-6)
+      const text = standardText
+      const validElems = standardElements
+      const validRels = elementsOnly ? [] : standardRelations
+      const suffix = Date.now().toString(36)
       const standardSetId = `set_${formClassId.toLowerCase()}_${suffix}`
       const sRev = `sRev_${suffix}`
       const releaseId = `rel_${formClassId.toLowerCase()}_${suffix}`
@@ -454,16 +497,16 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           gRev: 'gRev-v1.2',
           standardSetId,
           attemptPolicy: formAttemptPolicy,
-          maxAttempts: formAttemptPolicy === 'SINGLE' ? 1 : parsedMaxAttempts,
+          maxAttempts: formAttemptPolicy === 'SINGLE' ? 1 : Number(formMaxAttempts),
           annotationScope: formAnnotationScope,
-          deadlineAt: formDeadlineAt.trim() || null,
+          deadlineAt: deadlineAt || null,
           questions: [
             {
               questionId: 'q_1',
               title: formReleaseTitle.trim() || '案例题目',
               docId: `doc_${suffix}`,
               dRev: 'dRev-1',
-              prompt: formPrompt.trim(),
+              prompt: formPrompt.trim() || defaultPrompt,
               reasoningRange: { start16: 0, end16: text.length },
               reasoningText: text,
             },
@@ -471,14 +514,15 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
         },
       })
 
-      setNotice(
-        `已发布练习 ${releaseId}（绑定标准集 ${standardSetId} / ${sRev}，公开状态：${
-          formPublishStdNow ? '已公开' : '未公开'
-        }）。`,
-      )
+      setFormChanged(false)
+      setComposing(false)
+      setNotice(`已发布《${formReleaseTitle.trim() || '课堂论证练习'}》。${formPublishStdNow ? '学生提交后可查看标准标注。' : '标准标注暂未公开。'}`)
       await loadAll()
       setSelectedReleaseId(releaseId)
       setResultsRevision(v => v + 1)
+      // Publishing replaces the long composer with the class summary.
+      // Restore the user's place instead of leaving them in the learning library.
+      requestAnimationFrame(() => catalog.current?.scrollIntoView({ block: 'start', behavior: 'instant' }))
     } catch (err) {
       setError(err)
     } finally {
@@ -500,7 +544,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           body: {},
         },
       )
-      setNotice(`已公开标准集 ${std.standardSetId}，本班有效学生现可只读对照。`)
+      setNotice(`已公开《${std.title}》，已提交作答的学生可查看标准标注。`)
       await loadAll()
       setResultsRevision(v => v + 1)
     } catch (err) {
@@ -511,22 +555,36 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   }
 
   async function handleClaimAndOpen() {
-    if (!selectedRelease) return
+    if (!releaseId || !selectedRelease || submitting || openingAssignment || deadlinePassed) return
+    const retry = !!activeAttempt?.locked
     setSubmitting(true)
     setError(null)
     setNotice(null)
     try {
-      const claimRes = await apiRequest<AssignmentView>(
-        `teaching/releases/${encodeURIComponent(selectedRelease.releaseId)}/assignments/claim`,
+      const claimRes = myAssignment?.assignmentId && myAssignment.claimed !== false ? myAssignment : await apiRequest<AssignmentView>(
+        `teaching/releases/${encodeURIComponent(releaseId)}/assignments/claim`,
         { method: 'POST', autoIdempotency: true, body: {} },
       )
+      if (getActorId() !== actorId) return
       setMyAssignment(claimRes)
       const attRes = await apiRequest<AttemptView>(
         `teaching/assignments/${encodeURIComponent(claimRes.assignmentId ?? '')}/attempts`,
         { method: 'POST', autoIdempotency: true, body: {} },
       )
+      if (getActorId() !== actorId) return
+      if (attRes.studentId !== actorId || attRes.releaseId !== selectedRelease.releaseId ||
+          attRes.assignmentId !== claimRes.assignmentId || attRes.locked || !attRes.draft) {
+        throw new Error('无法确认作答草稿，请刷新后重试。')
+      }
+      // Opening an existing attempt may return a draft saved in another tab.
+      const answer = attRes.answers[selectedRelease.questions[0]?.questionId ?? 'q_1']
+      setDraftElements(answer?.elements ?? [])
+      setDraftRelations(answer?.relations ?? [])
+      setDraftDirty(false)
+      setSubmitChanceConfirmed(false)
       setActiveAttempt(attRes)
-      setNotice(`练习已领取，可以开始作答。`)
+      requestAnimationFrame(() => workbench.current?.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      setNotice(retry ? '已开始第 ' + attRes.ordinal + ' 次作答，上一次提交仍保留。' : '练习已领取，可以开始作答。')
     } catch (err) {
       setError(err)
     } finally {
@@ -535,149 +593,14 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   }
 
   const reasoningText = selectedRelease?.questions[0]?.reasoningText ?? ''
-  const reasoningUnits = useMemo(() => splitReasoningUnits(reasoningText), [reasoningText])
-  const selectedStart = Number.parseInt(newStart16, 10)
-  const selectedEnd = Number.parseInt(newEnd16, 10)
-  const selectedQuote =
-    Number.isFinite(selectedStart) && Number.isFinite(selectedEnd) &&
-    selectedStart >= 0 && selectedEnd > selectedStart && selectedEnd <= reasoningText.length
-      ? reasoningText.slice(selectedStart, selectedEnd)
-      : ''
+  const canAnnotate = !!activeAttempt && !activeAttempt.locked && !studentNotInAudience
+  const hasOverlaps = useMemo(() => overlappingElements(draftElements).size > 0, [draftElements])
 
-  function selectUnit(unit: { start16: number; end16: number }) {
-    setNewStart16(String(unit.start16))
-    setNewEnd16(String(unit.end16))
+  function markAnswerChanged() {
+    setNotice(null)
     setError(null)
-  }
-
-  function handleAddDraftElement() {
-    const q = selectedRelease?.questions[0]
-    if (!q) return
-    if (!newStart16.trim() || !newEnd16.trim()) {
-      setError(new Error('请先点击原文中的分句选择标注区间'))
-      return
-    }
-    const s = Number.parseInt(newStart16, 10)
-    const e = Number.parseInt(newEnd16, 10)
-    if (Number.isNaN(s) || Number.isNaN(e) || s < 0 || e <= s || e > q.reasoningText.length) {
-      setError(new Error(`区间必须在 [0, ${q.reasoningText.length}] 内且 start16 < end16`))
-      return
-    }
-    const duplicate = draftElements.find((el) => el.start16 === s && el.end16 === e)
-    if (duplicate) {
-      setError(
-        new Error(
-          `该区间已标注为 p${duplicate.displayNo}（${typeLabel(duplicate.typeCode, LABEL_DICTIONARY.labels)}），请选择其他分句或修改类型。`,
-        ),
-      )
-      return
-    }
-    const nextNo = draftElements.reduce((max, el) => Math.max(max, el.displayNo), 0) + 1
+    setSubmitChanceConfirmed(false)
     setDraftDirty(true)
-    setDraftElements((prev) => [
-      ...prev,
-      {
-        elementId: `p_${nextNo}`,
-        displayNo: nextNo,
-        start16: s,
-        end16: e,
-        typeCode: newTypeCode,
-        quote: q.reasoningText.slice(s, e),
-      },
-    ])
-    setError(null)
-  }
-
-  function handleRemoveDraftElement(elementId: string) {
-    const removedRelations = new Set<string>()
-    for (let changed = true; changed; ) {
-      changed = false
-      for (const relation of draftRelations) {
-        if (removedRelations.has(relation.relationId)) continue
-        const hitsElement = relation.operands.some(
-          (operand) => operand.kind === 'PROPOSITION' && operand.id === elementId,
-        )
-        const hitsRelation = relation.operands.some(
-          (operand) => operand.kind === 'RELATION' && removedRelations.has(operand.id),
-        )
-        if (hitsElement || hitsRelation) {
-          removedRelations.add(relation.relationId)
-          changed = true
-        }
-      }
-    }
-    setDraftElements((prev) => prev.filter((el) => el.elementId !== elementId))
-    if (removedRelations.size > 0) {
-      setDraftRelations((prev) => prev.filter((rel) => !removedRelations.has(rel.relationId)))
-    }
-    setDraftDirty(true)
-  }
-
-  function handleRemoveDraftRelation(relationId: string) {
-    const removed = new Set<string>([relationId])
-    for (let changed = true; changed; ) {
-      changed = false
-      for (const relation of draftRelations) {
-        if (removed.has(relation.relationId)) continue
-        if (relation.operands.some((operand) => operand.kind === 'RELATION' && removed.has(operand.id))) {
-          removed.add(relation.relationId)
-          changed = true
-        }
-      }
-    }
-    setDraftRelations((prev) => prev.filter((rel) => !removed.has(rel.relationId)))
-    setDraftDirty(true)
-  }
-
-  const points = draftElements.map((e) => ({
-    id: e.elementId,
-    seq: e.displayNo,
-    type: e.typeCode,
-    text: truncateQuote(elementQuote(e, reasoningText), 36),
-  }))
-  const rows = draftRelations.map(r => ({ ...r, expression: r.expression || '#' + r.seq }))
-  const sources = choices(points, rows, newRelKind, false)
-  const targets = choices(points, rows, newRelKind, true)
-
-  function notation(endpoint: Endpoint) {
-    if (endpoint.kind === 'RELATION') {
-      return rows.find(r => r.relationId === endpoint.id)?.expression || `#${endpoint.id}`
-    }
-    return 'p' + (points.find(p => p.id === endpoint.id)?.seq ?? endpoint.id)
-  }
-
-  function handleAddDraftRelation() {
-    const src = sources.find(o => keyOf(o) === newRelSrc)
-    const dst = targets.find(o => keyOf(o) === newRelDst)
-    if (!src || !dst || newRelSrc === newRelDst) {
-      setError(new Error('请选择两个不同的有效端点'))
-      return
-    }
-    const expression = `${newRelKind}(${notation(src)}, ${notation(dst)})`
-    if (draftRelations.some((relation) => relation.expression === expression)) {
-      setError(new Error(`关系 ${expression} 已存在，请勿重复添加`))
-      return
-    }
-    const nextSeq = draftRelations.reduce((max, relation) => Math.max(max, relation.seq), 0) + 1
-    setDraftDirty(true)
-    setNewRelSrc('')
-    setNewRelDst('')
-    const roles: ['SOURCE' | 'MEMBER', 'TARGET' | 'MEMBER'] =
-      newRelKind === 'J' || newRelKind === 'I' ? ['MEMBER', 'MEMBER'] : ['SOURCE', 'TARGET']
-    setDraftRelations((prev) => [
-      ...prev,
-      {
-        relationId: `r_${nextSeq}`,
-        kind: newRelKind,
-        seq: nextSeq,
-        expression,
-        operands: [
-          { role: roles[0], kind: src.kind, id: src.id, ordinal: 1 },
-          { role: roles[1], kind: dst.kind, id: dst.id, ordinal: 2 },
-        ],
-      },
-    ])
-    setError(null)
   }
 
   async function persistDraft(attempt: AttemptView, release: ReleaseView) {
@@ -691,29 +614,37 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
         body: { elements: draftElements, relations: draftRelations },
       },
     )
+    if (getActorId() !== actorId || saved.attemptId !== attempt.attemptId || saved.studentId !== actorId ||
+        saved.releaseId !== release.releaseId || !saved.draft || saved.locked || !saved.answers?.[qId] ||
+        !saved.etag || saved.etag === attempt.etag) throw new Error('未能确认保存结果，请核对草稿后再提交。')
     setActiveAttempt(saved)
     setDraftDirty(false)
     return saved
   }
 
   async function handleSaveDraft() {
+    if (!canSaveDraft) return
     if (!selectedRelease || !activeAttempt || activeAttempt.releaseId !== selectedRelease.releaseId) return
+    setAnswerAction('save')
     setSubmitting(true)
     setError(null)
     setNotice(null)
     try {
       await persistDraft(activeAttempt, selectedRelease)
-      setNotice(`作答草稿已保存。`)
+      setNotice('作答草稿已保存。')
     } catch (err) {
       setError(err)
     } finally {
+      setAnswerAction('')
       setSubmitting(false)
     }
   }
 
   async function handleSubmitAttempt() {
+    if (!canConfirmAnswer) return
     if (!selectedRelease || !activeAttempt || activeAttempt.locked || !submitChanceConfirmed ||
         activeAttempt.releaseId !== selectedRelease.releaseId) return
+    setAnswerAction('submit')
     setSubmitting(true)
     setError(null)
     setNotice(null)
@@ -737,11 +668,12 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
       setActiveAttempt(res)
       setSubmitChanceConfirmed(false)
       setResultsRevision(v => v + 1)
-      setNotice(`作答已提交并永久锁定。`)
+      setNotice('提交成功，本次作答已锁定。')
       await loadAll()
     } catch (err) {
       setError(err)
     } finally {
+      setAnswerAction('')
       setSubmitting(false)
     }
   }
@@ -775,636 +707,554 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
     setSelectedReleaseId(id)
   }
 
-  const propositionDraftElements = draftElements.filter((e) => !NON_PROP_CODES.has(e.typeCode))
+
+  const deadlinePassed = !!selectedRelease?.deadlineAt && Date.parse(selectedRelease.deadlineAt) <= Date.now()
+  const canConfirmAnswer = canAnnotate && !submitting && !deadlinePassed && !openingAssignment && !hasOverlaps && draftElements.length > 0
+  const canSaveDraft = canConfirmAnswer && draftDirty
+  const canRepeat = activeAttempt?.locked && selectedRelease && selectedRelease.attemptPolicy !== 'SINGLE'
+    && activeAttempt.ordinal < (selectedRelease.maxAttempts ?? 1)
+    && (!selectedRelease.deadlineAt || Date.parse(selectedRelease.deadlineAt) > Date.now())
+  function answerHint() {
+    if (answerAction === 'save') return '正在保存草稿…'
+    if (answerAction === 'submit') return '正在提交作答…'
+    if (deadlinePassed) return '已过截止时间，无法提交'
+    if (hasOverlaps) return '请先处理重叠要素'
+    if (!draftElements.length) return '请先添加要素'
+    if (!submitChanceConfirmed) return '请先勾选确认框'
+    if (error) return '请检查操作失败提示'
+    return draftDirty ? '提交时会先保存草稿' : '已核对，可以提交'
+  }
+  const showStandardRelations = selectedRelease?.annotationScope !== 'ELEMENTS_ONLY'
+  const standardStateLabel = selectedRelease?.standardReadable
+    ? '只读对照'
+    : !selectedRelease?.standardPublic
+      ? '等待教师公开'
+      : '等待提交作答'
+  const standardStateNote = selectedRelease?.standardReadable
+    ? showStandardRelations ? '可查看标准要素和关系。' : '可查看标准要素。'
+    : !selectedRelease?.standardPublic
+      ? selectedRelease?.studentSubmitted ? '作答已提交，公开后可查看。' : '需教师公开且本人提交后才能查看。'
+      : '标准已公开，请先提交本次作答。'
+
+  const standardPanel = selectedRelease && isStudentForSelected && !studentNotInAudience && selectedRelease.standardSetId && (
+    <>
+      <div className="tp-standard-row" data-state={selectedRelease.standardReadable ? 'ready' : selectedRelease.standardPublic ? 'attention' : 'readonly'}>
+        <svg
+          className="tp-lock"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="5" y="11" width="14" height="9" rx="2" />
+          <path d={selectedRelease.standardReadable ? "M8 11V7a4 4 0 0 1 8 0" : "M8 11V8a4 4 0 0 1 8 0v3"} />
+        </svg>
+        <strong>标准标注 · {standardStateLabel}</strong>
+        <span className="tp-standard-txt">{standardStateNote}</span>
+        {selectedRelease.standardReadable && (
+          <button
+            type="button"
+            className="tp-standard-btn"
+            onClickCapture={actionTarget.capture} onClick={() => void handleLoadStandard(selectedRelease.standardSetId!)}
+          >
+            {viewedStandard?.standardSetId === selectedRelease.standardSetId
+              ? '重新载入标准标注'
+              : '查看标准标注 →'}
+          </button>
+        )}
+      </div>
+      {selectedRelease.standardReadable && viewedStandard && viewedStandard.standardSetId === selectedRelease.standardSetId && (
+        <div className="tp-standard-view" data-teaching-section="published-standard">
+          <h4>{viewedStandard.title}</h4>
+          {viewedStandard.standards.map((s) => (
+            <div key={s.sRev}>
+              {showStandardRelations && s.relations.length > 0 && <div className="tp-live-graph">
+                <h5>标准关系图</h5>
+                <PracticeGraph
+                  points={s.elements.map(e => ({id:e.elementId, seq:e.displayNo, type:e.typeCode, text:elementQuote(e, reasoningText)}))}
+                  rows={s.relations.map(r => ({ ...r, expression:r.expression || '#' + r.seq }))} />
+              </div>}
+              <h5>标准要素（{s.elements.length}）</h5>
+              <ul className="tp-item-list">
+                {s.elements.map((e) => (
+                  <li key={e.elementId} className="tp-item">
+                    <div className="tp-item-head">
+                      <span className="tp-tag">p{e.displayNo}</span>
+                      <strong data-element={elementGroup(e.typeCode)}>{typeLabel(e.typeCode, LABEL_DICTIONARY.labels)}</strong>
+                      <code className="tp-range">
+                        [{e.start16}, {e.end16})
+                      </code>
+                    </div>
+                    <p className="tp-quote">「{elementQuote(e, reasoningText)}」</p>
+                  </li>
+                ))}
+              </ul>
+              {showStandardRelations && <h5>标准关系（{s.relations.length}）</h5>}
+              {showStandardRelations && (s.relations.length === 0 ? (
+                <p className="tp-hint">该标准未标注关系。</p>
+              ) : (
+                <ul className="tp-item-list">
+                  {s.relations.map((r) => (
+                    <li key={r.relationId} className="tp-item tp-relation-item">
+                      <div className="tp-item-head">
+                        <span className="tp-tag" data-relation={r.kind}>{r.relationId}</span>
+                        <strong>
+                          {r.kind} · {r.expression}
+                        </strong>
+                      </div>
+                      <p className="tp-quote">
+                        {relationReadable(r, s.elements, s.relations, reasoningText)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <>
     <div className="page" data-teaching-page="f10-f11">
-      <PageHeader
-        title="教学支持 · 练习与作答"
-        subtitle="学生只能查看自己的作答，提交后将永久锁定。"
-        actions={
-          <Link to="/platform" className="btn btn-secondary">
-            返回标注模式
-          </Link>
-        }
-      />
+      {studentClasses.length && selectedRelease ? <h1 className="sr-only">教学支持 · 练习与作答</h1> :
+        <PageHeader title={teacherClasses.length ? '教学支持 · 练习管理' : '教学支持 · 练习与作答'} />}
 
       {!actorId ? (
         <section className="panel">
-          <p className="lead">
+          <p className="notice action-required">
             请先登录以查看班级和练习。
           </p>
         </section>
       ) : (
         <>
-          {loading && <LoadingLine label="正在加载班级和练习…" />}
+          {loading && !releases.length && <LoadingLine label="正在加载班级和练习…" />}
+          <ErrorNotice inline error={catalogError} />
           {Boolean(error) && (
-            <>
+            <ActionFeedback target={actionTarget} error={error}>
               <ErrorNotice error={error} />
               {error instanceof ApiError && error.code === 'SCOPE_DENIED' && (
                 <p className="hint">
                   提示：未公开标准暂不可查看、你不在本次发布受众名单内，或当前角色不具备该教学操作权限。
                 </p>
               )}
-            </>
+            </ActionFeedback>
           )}
-          {notice && (
-            <section className="notice notice-ok" role="status">
-              <p>{notice}</p>
-            </section>
-          )}
-
-          {/* 1. 可见班级与练习目录 */}
-          <section className="panel" data-teaching-section="catalog">
-            <h2>我的班级与练习</h2>
-            <p className="hint">
-              可见班级：{classes.length === 0 ? '暂无，请联系任课教师确认班级分配' : classes.map((c) => `${c.name}(${c.groupId}·${c.roleInClass === 'TEACHER' ? '教师' : '学生'})`).join('、')}
-            </p>
+          {/* 已发布练习与待发布的题目分开显示。 */}
+          <section className="tp-ctx-bar" ref={catalog} data-teaching-section="catalog">
+            <span className="tp-ctx-label">
+              <i className="tp-slash" aria-hidden="true" />
+              当前练习
+            </span>
             {releases.length === 0 ? (
-              <p className="hint">当前可见范围内尚无已发布练习。</p>
+              <span className="tp-ctx-empty">
+                {teacherClasses.length
+                  ? '还没有练习，点击「新建练习」开始。'
+                  : '尚无可领取的练习，可先进入学习中心。'}
+              </span>
             ) : (
-              <div className="btn-row">
-                {releases.map((rel) => (
-                  <button
-                    key={rel.releaseId}
-                    type="button"
-                    className={
-                      rel.releaseId === selectedReleaseId ? 'btn btn-primary' : 'btn btn-secondary'
-                    }
-                    disabled={submitting || loading}
-                    aria-pressed={rel.releaseId === selectedReleaseId}
-                    onClick={() => selectRelease(rel.releaseId)}
-                  >
-                    {rel.title}（{rel.classId} · {rel.standardPublic ? '标准已公开' : '标准未公开'}）
-                  </button>
-                ))}
-              </div>
+              <span className="tp-ctx-pick">
+                <select
+                  aria-label="当前练习"
+                  value={selectedReleaseId}
+                  disabled={submitting || loading || composing}
+                  onChange={(e) => void selectRelease(e.target.value)}
+                >
+                  {releases.map((rel) => (
+                    <option key={rel.releaseId} value={rel.releaseId}>
+                      {rel.title}（{rel.classId}）
+                    </option>
+                  ))}
+                </select>
+              </span>
             )}
+            <span className="tp-ctx-meta">
+              {classes.length === 0
+                ? '暂无，请联系任课教师确认班级分配'
+                : classes
+                    .map(
+                      (c) =>
+                        `${c.name}（${c.groupId} · ${c.roleInClass === 'TEACHER' ? '教师' : '学生'}）`,
+                    )
+                    .join('、')}
+            </span>
+            {selectedRelease && (
+              <span
+                className={
+                  selectedRelease.standardPublic ? 'tp-chip tp-chip-sage' : 'tp-chip tp-chip-apricot'
+                }
+              >
+                {selectedRelease.standardPublic ? '标准已公开' : '标准未公开'}
+              </span>
+            )}
+            {teacherClasses.length > 0 && (
+              <button className="btn btn-primary tp-new" disabled={submitting}
+                aria-expanded={composing} onClick={() => {setComposing(!composing); setNotice(null); setError(null)}}>
+                {composing ? '返回练习管理' : formChanged ? '继续编辑练习' : '新建练习'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="tp-ctx-link"
+              onClick={() =>
+                document
+                  .querySelector<HTMLElement>('[data-teaching-section="f9-learning"]')
+                  ?.focus()
+              }
+            >
+              查阅图例与示例 ↓
+            </button>
           </section>
 
           {/* 2. F10 教师工作区 */}
-          {teacherClasses.length > 0 && (
-            <section className="panel" data-teaching-section="f10-teacher">
-              <h2>教师端 · 发布练习与标准标注</h2>
-              <div className="form-grid">
-                <label>
-                  目标班级
-                  <select value={formClassId} onChange={(e) => setFormClassId(e.target.value)}>
-                    {teacherClasses.map((c) => (
-                      <option key={c.groupId} value={c.groupId}>
-                        {c.name}（{c.groupId}）
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  练习标题
-                  <input
-                    value={formReleaseTitle}
-                    onChange={(e) => setFormReleaseTitle(e.target.value)}
-                  />
-                </label>
-                <label>
-                  标准集标题（standardSetId / sRev）
-                  <input value={formStdTitle} onChange={(e) => setFormStdTitle(e.target.value)} />
-                </label>
-                <label>
-                  题目要求提示
-                  <input value={formPrompt} onChange={(e) => setFormPrompt(e.target.value)} />
-                </label>
-                <label>
-                  标注范围
-                  <select
-                    value={formAnnotationScope}
-                    onChange={(e) =>
-                      setFormAnnotationScope(
-                        e.target.value as 'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS',
-                      )
-                    }
-                  >
-                    <option value="ELEMENTS_AND_RELATIONS">要素 + 关系</option>
-                    <option value="ELEMENTS_ONLY">仅标要素</option>
-                  </select>
-                </label>
-                <label>
-                  提交次数策略
-                  <select
-                    value={formAttemptPolicy}
-                    onChange={(e) => {
-                      const next = e.target.value as 'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
-                      setFormAttemptPolicy(next)
-                      setMultiLatestConfirmed(false)
-                      if (next === 'SINGLE') setFormMaxAttempts('1')
-                      else if (formMaxAttempts === '1') setFormMaxAttempts('3')
-                    }}
-                  >
-                    <option value="SINGLE">仅一次</option>
-                    <option value="MULTI_BEST">多次取最高</option>
-                    <option value="MULTI_LATEST">多次取最后一次</option>
-                  </select>
-                </label>
-                <label>
-                  最大提交次数
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    disabled={formAttemptPolicy === 'SINGLE'}
-                    value={formMaxAttempts}
-                    onChange={(e) => setFormMaxAttempts(e.target.value)}
-                  />
-                </label>
-                <label>
-                  截止时间（可选，UTC ISO-8601 Z）
-                  <input
-                    placeholder="2026-12-31T23:59:59Z"
-                    value={formDeadlineAt}
-                    onChange={(e) => setFormDeadlineAt(e.target.value)}
-                  />
-                </label>
+          {teacherClasses.length > 0 && (composing ? (
+            <section className="panel tp-workspace tp-composer" data-teaching-section="f10-teacher">
+              <div className="tp-ws-head">
+                <h2 className="tp-ws-title">新建练习</h2>
+                {formChanged ? <span className="tp-chip badge-attention" role="status">尚未发布，离开页面会丢失修改</span> :
+                  <span className="tp-hint">先设置题目，再核对标准标注和公开方式。</span>}
               </div>
-              {formAttemptPolicy === 'MULTI_LATEST' && (
-                <label
-                  style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, color: '#9a3412' }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={multiLatestConfirmed}
-                    onChange={(e) => setMultiLatestConfirmed(e.target.checked)}
-                  />
-                  学生后续提交可能覆盖掉更好的版本，我已知晓并确认采用「多次取最后一次」
-                </label>
-              )}
-              <label style={{ display: 'block', marginTop: 10 }}>
-                裁判理由文本
-                <textarea
-                  rows={3}
-                  style={{ width: '100%' }}
-                  value={formReasoning}
-                  onChange={(e) => setFormReasoning(e.target.value)}
-                />
-              </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                <input
-                  type="checkbox"
-                  checked={formPublishStdNow}
-                  onChange={(e) => setFormPublishStdNow(e.target.checked)}
-                />
-                发布练习时立即公开标准标注（不勾选则仅教师可见，可稍后一键公开）
-              </label>
-              <div className="btn-row" style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  onClick={() => void handlePublishPracticeAndStandard()}
-                >
-                  {submitting ? '提交中…' : '创建标准集并发布本班练习'}
-                </button>
-              </div>
-
-              {standardSets.length > 0 && (
-                <div style={{ marginTop: 16 }}>
-                  <h3>本班标准集管理</h3>
-                  <ul>
-                    {standardSets.map((s) => (
-                      <li key={s.standardSetId} style={{ marginBottom: 6 }}>
-                        <strong>{s.title}</strong>（<code>{s.standardSetId}</code> /{' '}
-                        {s.standards.map((x) => x.sRev).join(', ')}） ·{' '}
-                        {s.published ? '已公开' : '未公开'}{' '}
-                        {!s.published && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={submitting}
-                            onClick={() => void handlePublishStandard(s)}
-                          >
-                            公开标准标注
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {selectedRelease && isTeacherForSelected && (
-                <div style={{ marginTop: 16 }}>
-                  <h3>当前练习固定受众与已提交汇总（{selectedRelease.releaseId}）</h3>
-                  {teacherSummary && (
-                    <p className="hint">
-                      应交分母 {teacherSummary.assignedCount} 人 · 已领取 {teacherSummary.claimedCount} 人 ·
-                      已提交 {teacherSummary.submittedCount} 人 · 未提交 {teacherSummary.unsubmittedCount} 人（未提交草稿仅学生本人可见）
-                    </p>
-                  )}
-                  {!teacherSummary || teacherSummary.assignments.length === 0 ? (
-                    <p className="hint">当前班级发布快照无有效受众学生。</p>
-                  ) : (
-                    <ul>
-                      {teacherSummary.assignments.map((a) => (
-                        <li key={a.studentId}>
-                          学生 <code>{a.studentId}</code> ·{' '}
-                          {a.submitted
-                            ? `已提交锁定（共 ${a.submittedAttemptCount ?? a.attempts.length} 次，最近提交 ${a.latestSubmittedAt}）`
-                            : a.claimed
-                              ? '已领取未提交（草稿私有）'
-                              : '未领取（未提交）'}
-                        </li>
+              <fieldset className="tp-publish-fields" disabled={submitting} onChange={editForm}>
+                <div className="form-grid tp-release-fields">
+                  <label>
+                    目标班级
+                    <select value={formClassId} onChange={(e) => setFormClassId(e.target.value)}>
+                      {teacherClasses.map((c) => (
+                        <option key={c.groupId} value={c.groupId}>
+                          {c.name}（{c.groupId}）
+                        </option>
                       ))}
-                    </ul>
-                  )}
+                    </select>
+                  </label>
+                  <label>
+                    练习标题
+                    <input
+                      value={formReleaseTitle}
+                      onChange={(e) => setFormReleaseTitle(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    标准集标题
+                    <input value={formStdTitle} onChange={(e) => setFormStdTitle(e.target.value)} />
+                  </label>
+                  <label>
+                    题目要求提示
+                    <input placeholder={defaultPrompt} value={formPrompt} onChange={(e) => setFormPrompt(e.target.value)} />
+                  </label>
+                  <label>
+                    标注范围
+                    <select
+                      value={formAnnotationScope}
+                      onChange={(e) =>
+                        setFormAnnotationScope(
+                          e.target.value as 'ELEMENTS_ONLY' | 'ELEMENTS_AND_RELATIONS',
+                        )
+                      }
+                    >
+                      <option value="ELEMENTS_AND_RELATIONS">要素 + 关系</option>
+                      <option value="ELEMENTS_ONLY">仅标要素</option>
+                    </select>
+                  </label>
+                  <label>
+                    提交次数策略
+                    <select
+                      value={formAttemptPolicy}
+                      onChange={(e) => {
+                        const next = e.target.value as 'SINGLE' | 'MULTI_BEST' | 'MULTI_LATEST'
+                        setFormAttemptPolicy(next)
+                        setMultiLatestConfirmed(false)
+                        if (next === 'SINGLE') setFormMaxAttempts('1')
+                        else if (formMaxAttempts === '1') setFormMaxAttempts('3')
+                      }}
+                    >
+                      <option value="SINGLE">仅一次</option>
+                      <option value="MULTI_BEST">多次取最高</option>
+                      <option value="MULTI_LATEST">多次取最后一次</option>
+                    </select>
+                  </label>
+                  <label>
+                    最大提交次数
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      disabled={formAttemptPolicy === 'SINGLE'}
+                      value={formMaxAttempts}
+                      onChange={(e) => { setFormMaxAttempts(e.target.value); setMultiLatestConfirmed(false) }}
+                    />
+                  </label>
+                  <label>
+                    截止时间（可选，{formatLocalDateTimeLabel()}）
+                    <input
+                      type="datetime-local"
+                      value={formDeadlineAt}
+                      onChange={(e) => setFormDeadlineAt(e.target.value)}
+                    />
+                  </label>
                 </div>
-              )}
+                {formAttemptPolicy === 'MULTI_LATEST' && (
+                  <label className="tp-lock-confirm tp-policy-confirm">
+                    <input
+                      type="checkbox"
+                      ref={latestConfirmRef}
+                      checked={multiLatestConfirmed}
+                      onChange={(e) => setMultiLatestConfirmed(e.target.checked)}
+                    />
+                    <span>确认按最后一次提交计分，<b className="lock-warning">后一次成绩可能更低</b></span>
+                  </label>
+                )}
+                <label className="tp-source-label">
+                  裁判理由原文
+                  <textarea rows={3} value={formReasoning} onChange={e => setFormReasoning(e.target.value)} />
+                </label>
+                {textChanged && <div className="btn-row">
+                  <button type="button" className="btn btn-primary" disabled={!formReasoning.trim()}
+                    onClick={useNewSource}>按新原文标注</button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setFormReasoning(standardText)}>还原原文</button>
+                  <ActionHint>使用新原文将清空当前题目的标准要素和关系。</ActionHint>
+                </div>}
+              </fieldset>
+              {!textChanged && <>
+                <div className="tp-prompt-strip">
+                  <span className="tp-prompt-tag">标准标注</span>
+                  <p>{standardText === DEMO_REASONING_TEXT ? '已载入示例，' : ''}请按题目要求核对{elementsOnly ? '要素。' : '要素和关系图。'}发布后学生将按此标准进行比对。</p>
+                </div>
+                <PracticeAnnotationEditor
+                  key={formAnnotationScope}
+                  status="editing" standard
+                  reasoningText={standardText}
+                  scope={formAnnotationScope}
+                  submitting={submitting}
+                  draftElements={standardElements}
+                  draftRelations={elementsOnly ? [] : standardRelations}
+                  setDraftElements={setStandardElements}
+                  setDraftRelations={setStandardRelations}
+                  onEdited={() => { editForm(); if (elementsOnly) setStandardRelations([]) }}
+                />
+              </>}
+              <div className="tp-action-bar">
+                <label className="tp-lock-confirm">
+                  <input type="checkbox" disabled={submitting} checked={formPublishStdNow}
+                    onChange={e => { setFormPublishStdNow(e.target.checked); editForm() }} />
+                  <span>发布时公开标准标注，学生提交后可查看</span>
+                </label>
+                <div className="btn-row tp-action-right">
+                  {publishBlock && (
+                    <ActionHint id={publishHintId}>
+                      {publishBlock}
+                      {publishBlock === latestPolicyHint && (
+                        <button type="button" className="tp-hint-jump" onClick={focusLatestPolicy}>去确认</button>
+                      )}
+                    </ActionHint>
+                  )}
+                  <button type="button" className="btn btn-primary" disabled={submitting || !!publishBlock}
+                    aria-describedby={publishBlock ? publishHintId : undefined}
+                    onClickCapture={actionTarget.capture} onClick={() => void handlePublishPracticeAndStandard()}>
+                    {submitting ? '发布中…' : '发布本班练习'}
+                  </button>
+                </div>
+              </div>
             </section>
-          )}
+          ) : (
+            <section className="panel tp-teacher" data-teaching-section="f10-teacher">
+              <SuccessNotice target={actionTarget}>{!isStudentForSelected && notice}</SuccessNotice>
+              {selectedRelease && isTeacherForSelected && <>
+                <header className="tp-teacher-summary">
+                  <div>
+                    <h2>{selectedRelease.title}</h2>
+                    <p className="tp-hint">{selectedRelease.annotationScope === 'ELEMENTS_ONLY' ? '仅标要素' : '要素与关系'} · {
+                      selectedRelease.attemptPolicy === 'MULTI_LATEST' ? '多次取最后一次' :
+                      selectedRelease.attemptPolicy === 'MULTI_BEST' ? '多次取最高' : '仅一次'
+                    }{selectedRelease.deadlineAt && ' · 截止于 ' + new Date(selectedRelease.deadlineAt).toLocaleString('zh-CN')}</p>
+                  </div>
+                  {targetStandard && <div className="btn-row">
+                    <strong>{targetStandard.title}</strong>
+                    {!targetStandard.published && <button type="button" className="btn btn-secondary" disabled={submitting}
+                      onClickCapture={actionTarget.capture} onClick={() => void handlePublishStandard(targetStandard)}>公开标准标注</button>}
+                  </div>}
+                </header>
+                {teacherSummary ? <>
+                  <div className="tp-audience">
+                    <span>应交 <b>{teacherSummary.assignedCount}</b> 人</span>
+                    <span>已领取 <b>{teacherSummary.claimedCount}</b> 人</span>
+                    <span>已提交 <b>{teacherSummary.submittedCount}</b> 人</span>
+                    <span>未提交 <b>{teacherSummary.unsubmittedCount}</b> 人</span>
+                  </div>
+                  {teacherSummary.assignments.length > 0 ?
+                    <ul className="tp-students" aria-label="本次练习提交情况">
+                      {teacherSummary.assignments.map(a => <li key={a.studentId}>
+                        <strong>{a.studentId}</strong>
+                        <span className={'tp-chip ' + (a.submitted ? 'tp-chip-sage' : 'tp-chip-apricot')}>
+                          {a.submitted ? '已提交 ' + (a.submittedAttemptCount ?? a.attempts.length) + ' 次' : a.claimed ? '已领取未提交' : '未领取'}
+                        </span>
+                        {a.latestSubmittedAt && <span className="tp-hint">最近提交于 {new Date(a.latestSubmittedAt).toLocaleString('zh-CN')}</span>}
+                      </li>)}
+                    </ul> : <p className="tp-hint">本次发布没有可作答的学生。</p>}
+                </> : !error && <LoadingLine label="正在读取班级提交情况…" />}
+              </>}
+              {standardSets.length > (targetStandard ? 1 : 0) &&
+                <details className="tp-other-standards">
+                  <summary>其他标准集（{standardSets.length - (targetStandard ? 1 : 0)}）</summary>
+                  <ul className="tp-students">
+                    {standardSets.filter(s => s !== targetStandard).map(s => <li key={s.standardSetId}>
+                      <strong>{s.title}</strong>
+                      <span className="tp-hint">{s.classId} · {s.standardSetId}</span>
+                      {s.published ? <span className="tp-chip tp-chip-sage">已公开</span> :
+                        <button type="button" className="btn btn-secondary" disabled={submitting}
+                          onClickCapture={actionTarget.capture} onClick={() => void handlePublishStandard(s)}>公开标准标注</button>}
+                    </li>)}
+                  </ul>
+                </details>}
+            </section>
+          ))}
 
-          {/* 3. F11 学生工作区 */}
-          {selectedRelease && isStudentForSelected && (
-            <section className="panel" data-teaching-section="f11-student">
-              <h2>学生端 · 领取与作答（{selectedRelease.title}）</h2>
-              {currentQuestion && (
-                <div style={{ marginBottom: 12 }}>
-                  <div className="tp-question-card">
-                    <div className="tp-question-head">
-                      <span className="tp-kicker">题干</span>
-                      <h3>{currentQuestion.title?.trim() || selectedRelease.title}</h3>
-                    </div>
-                    <p className="tp-prompt">
-                      <strong>作答要求：</strong>
-                      {currentQuestion.prompt || '按指南 15 码字典完成要素与关系标注'}
-                    </p>
-                  </div>
-                  <div className="tp-passage-head">
-                    <div>
-                      <h3>裁判理由原文</h3>
-                      <p className="hint">
-                        {activeAttempt && !activeAttempt.locked
-                          ? '点击任意分句选中要标注的区间，再选择类型添加要素；已有标注会显示在对应分句上。'
-                          : '全文按句号、分号与逗号自动分成可标注分句，便于逐句对照。'}
-                      </p>
-                    </div>
-                    <span className="tp-count">
-                      原文 {reasoningUnits.length} 个分句 · 已标 {draftElements.length} 个要素 ·{' '}
-                      {draftRelations.length} 条关系
+          {/* 3. F11 学生作答工作台：左原文分句 / 右标注面板 / 底部清单与操作 */}
+          {!composing && selectedRelease && isStudentForSelected && (
+            <section className="panel tp-workspace" ref={workbench} data-teaching-section="f11-student">
+              <div className="tp-ws-head">
+                <h2 className="tp-ws-title">
+                  <i className="tp-slash" aria-hidden="true" />
+                  作答工作台
+                </h2>
+                {activeAttempt ? (
+                  <>
+                    <span className="tp-chip tp-chip-violet">第 {activeAttempt.ordinal} 次作答</span>
+                    <span
+                      className={activeAttempt.locked || deadlinePassed ? 'tp-chip tp-chip-locked' : draftDirty ? 'tp-chip badge-attention' : 'tp-chip tp-chip-sage'}
+                      role="status"
+                    >
+                      {activeAttempt.locked ? '已提交锁定（只读）' : deadlinePassed ? '已截止（只读）' : draftDirty ? '草稿未保存' : draftElements.length ? '草稿已保存' : '草稿可编辑'}
                     </span>
-                  </div>
-                  <ol className="tp-unit-list">
-                    {reasoningUnits.map((unit) => {
-                      const covering = draftElements.filter(
-                        (el) => el.start16 <= unit.start16 && el.end16 >= unit.end16,
-                      )
-                      const isSelected = selectedStart === unit.start16 && selectedEnd === unit.end16
-                      const clickable = Boolean(activeAttempt && !activeAttempt.locked)
-                      return (
-                        <li key={`${unit.start16}:${unit.end16}`}>
-                          <button
-                            type="button"
-                            className={
-                              isSelected ? 'tp-unit is-selected' : clickable ? 'tp-unit' : 'tp-unit is-readonly'
-                            }
-                            aria-pressed={isSelected}
-                            disabled={!clickable}
-                            onClick={() => selectUnit(unit)}
-                          >
-                            <span className="tp-unit-index">分句 {unit.index}</span>
-                            <span className="tp-unit-text">{unit.text}</span>
-                            {covering.length > 0 && (
-                              <span className="tp-unit-badges">
-                                {covering.map((el) => (
-                                  <span key={el.elementId} className="tp-badge">
-                                    p{el.displayNo} · {typeLabel(el.typeCode, LABEL_DICTIONARY.labels)}
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ol>
-                  <details className="json-details"><summary>文本坐标详情</summary>
-                    长度：{currentQuestion.reasoningText.length} UTF-16 代码单元（坐标基准：
-                    <code>REASONING_LOCAL</code>）
-                  </details>
+                    {selectedRelease.deadlineAt && <span className="tp-hint">截止于 {new Date(selectedRelease.deadlineAt).toLocaleString('zh-CN')}</span>}
+                    <details className="json-details tp-tech">
+                      <summary>技术详情</summary>
+                      作答编号 {activeAttempt.attemptId} · ETag {activeAttempt.etag}
+                    </details>
+                  </>
+                ) : (
+                  !studentNotInAudience && (
+                    <span className={deadlinePassed ? 'tp-chip tp-chip-locked' : 'tp-chip tp-chip-apricot'}>
+                      {openingAssignment ? '读取作答中…' : deadlinePassed ? '已截止' : myAssignment ? '已领取未作答' : '待领取'}
+                    </span>
+                  )
+                )}
+              </div>
+
+              {currentQuestion && (
+                <div className="tp-prompt-strip">
+                  <span className="tp-prompt-tag">作答要求</span>
+                  <p>{currentQuestion.prompt || '按指南 15 码字典完成要素与关系标注'}</p>
                 </div>
               )}
 
               {studentNotInAudience ? (
-                <p className="hint" data-teaching-notice="not-in-audience">
+                <p className="tp-ws-notice notice notice-readonly" data-teaching-notice="not-in-audience">
                   你不在本次练习的发布受众名单内，不可领取或作答。
                 </p>
-              ) : !activeAttempt ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  onClick={() => void handleClaimAndOpen()}
-                >
-                  {myAssignment ? '开通本人作答草稿' : '领取练习并开始作答'}
-                </button>
-              ) : (
-                <div>
-                  <p>
-                    第 {activeAttempt.ordinal} 次作答 · <strong>{activeAttempt.locked ? '已提交锁定（只读）' : '草稿可编辑'}</strong>
-                  </p>
-                  <details className="json-details"><summary>技术详情</summary>
-                    作答编号 {activeAttempt.attemptId} · ETag {activeAttempt.etag}
-                  </details>
-
-                  {!activeAttempt.locked && (
-                    <div className="tp-builder" style={{ marginTop: 10 }}>
-                      <div className="tp-selected">
-                        <span className="tp-selected-label">当前选中的原文区间</span>
-                        {selectedQuote ? (
-                          <p className="tp-selected-quote">
-                            「{selectedQuote}」 <code>[{selectedStart}, {selectedEnd})</code>
-                          </p>
-                        ) : (
-                          <p className="hint">请先在上方原文中点击一个分句。</p>
-                        )}
-                      </div>
-                      <div className="tp-builder-row">
-                        <label className="tp-field">
-                          要素类型（15 码）
-                          <select value={newTypeCode} onChange={(e) => setNewTypeCode(e.target.value)}>
-                            {LABEL_DICTIONARY.labels.map((l) => (
-                              <option key={l.code} value={l.code}>
-                                {l.code} · {l.nameZh}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={submitting || !selectedQuote}
-                          onClick={handleAddDraftElement}
-                        >
-                          添加为要素
-                        </button>
-                      </div>
-                      <details className="json-details">
-                        <summary>精确字符区间（高级）</summary>
-                        <div className="btn-row" style={{ marginTop: 6 }}>
-                          <label>
-                            start16
-                            <input
-                              style={{ width: 72, marginLeft: 4 }}
-                              value={newStart16}
-                              onChange={(e) => setNewStart16(e.target.value)}
-                            />
-                          </label>
-                          <label>
-                            end16
-                            <input
-                              style={{ width: 72, marginLeft: 4 }}
-                              value={newEnd16}
-                              onChange={(e) => setNewEnd16(e.target.value)}
-                            />
-                          </label>
-                        </div>
-                      </details>
-
-                      {selectedRelease.annotationScope === 'ELEMENTS_ONLY' ? (
-                        <p className="hint" style={{ marginTop: 8 }}>
-                          本练习仅要求标注要素。
-                        </p>
-                      ) : (
-                        <div className="tp-relation-builder">
-                          <h4>添加关系</h4>
-                          {propositionDraftElements.length < 2 ? (
-                            <p className="hint">
-                              至少先添加 2 个命题要素（SF/GF/SM/SM-C/GM-*）后可添加关系；非命题要素不能作为关系端点。
-                            </p>
-                          ) : (
-                            <>
-                              <div className="tp-builder-row">
-                                <label className="tp-field">
-                                  关系类型
-                                  <select
-                                    aria-label="关系类型"
-                                    value={newRelKind}
-                                    onChange={(e) => {
-                                      setNewRelKind(e.target.value as PracticeRelation['kind'])
-                                      setNewRelSrc('')
-                                      setNewRelDst('')
-                                    }}
-                                  >
-                                    <option value="S">S（支持）</option>
-                                    <option value="A">A（反对）</option>
-                                    <option value="J">J（组合）</option>
-                                    <option value="M">M（匹配）</option>
-                                    <option value="I">I（同一）</option>
-                                  </select>
-                                </label>
-                                <label className="tp-field tp-field-wide">
-                                  起点（支持者 / 反对者 / 个别判断）
-                                  <select
-                                    aria-label="关系起点"
-                                    value={newRelSrc}
-                                    onChange={(e) => setNewRelSrc(e.target.value)}
-                                  >
-                                    <option value="">选择起点</option>
-                                    {sources.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
-                                  </select>
-                                </label>
-                                <label className="tp-field tp-field-wide">
-                                  终点（被支持的结论 / 被反对者 / 一般判断）
-                                  <select
-                                    aria-label="关系终点"
-                                    value={newRelDst}
-                                    onChange={(e) => setNewRelDst(e.target.value)}
-                                  >
-                                    <option value="">选择终点</option>
-                                    {targets.map(o => <option key={keyOf(o)} value={keyOf(o)}>{o.label}</option>)}
-                                  </select>
-                                </label>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary"
-                                  disabled={submitting}
-                                  onClick={handleAddDraftRelation}
-                                >
-                                  添加关系
-                                </button>
-                              </div>
-                              <p className="hint">
-                                {relationHint(newRelKind)} 嵌套关系请先添加内层关系，再在允许的起点或终点选择带 # 的关系。
-                              </p>
-                            </>
-                          )}
-                        </div>
-                      )}
+              ) : currentQuestion && !openingAssignment && (
+                <PracticeAnnotationEditor
+                  key={selectedRelease.releaseId + '/' + (activeAttempt?.attemptId ?? 'preview')}
+                  reasoningText={reasoningText}
+                  scope={selectedRelease.annotationScope}
+                  status={activeAttempt?.locked ? 'locked' : deadlinePassed ? 'expired' : !activeAttempt ? 'preview' : 'editing'}
+                  submitting={submitting}
+                  claimed={!!myAssignment}
+                  draftDirty={draftDirty}
+                  draftElements={draftElements}
+                  draftRelations={draftRelations}
+                  setDraftElements={setDraftElements}
+                  setDraftRelations={setDraftRelations}
+                  onEdited={markAnswerChanged}
+                  saveAction={
+                    <div className="answer-actions tp-save-row">
+                      <button type="button" className="btn tp-save"
+                        disabled={!canSaveDraft}
+                        onClickCapture={actionTarget.capture} onClick={() => void handleSaveDraft()}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-8h10v8"/>
+                        </svg>
+                        {answerAction === 'save' ? '保存中…' : '保存作答草稿'}
+                      </button>
                     </div>
-                  )}
+                  }
+                />
+              )}
 
-                  <div style={{ marginTop: 12 }}>
-                    <h4>本人作答要素（{draftElements.length}）</h4>
-                    {draftElements.length === 0 ? (
-                      <p className="hint">尚无要素标注；在上方原文点击分句并选择类型添加。</p>
-                    ) : (
-                      <ul className="tp-item-list">
-                        {draftElements.map((el) => (
-                          <li key={el.elementId} className="tp-item">
-                            <div className="tp-item-head">
-                              <span className="tp-tag">p{el.displayNo}</span>
-                              <strong>{typeLabel(el.typeCode, LABEL_DICTIONARY.labels)}</strong>
-                              <code className="tp-range">[{el.start16}, {el.end16})</code>
-                              {!activeAttempt.locked && (
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost tp-remove"
-                                  disabled={submitting}
-                                  onClick={() => handleRemoveDraftElement(el.elementId)}
-                                >
-                                  删除
-                                </button>
-                              )}
-                            </div>
-                            <p className="tp-quote">「{elementQuote(el, reasoningText)}」</p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <h4>本人作答关系（{draftRelations.length}）</h4>
-                    {draftRelations.length === 0 ? (
-                      <p className="hint">尚无关系标注。</p>
-                    ) : (
-                      <ul className="tp-item-list">
-                        {draftRelations.map((r) => (
-                          <li key={r.relationId} className="tp-item tp-relation-item">
-                            <div className="tp-item-head">
-                              <span className="tp-tag">{r.relationId}</span>
-                              <strong>{r.kind} · {r.expression}</strong>
-                              {!activeAttempt.locked && (
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost tp-remove"
-                                  disabled={submitting}
-                                  onClick={() => handleRemoveDraftRelation(r.relationId)}
-                                >
-                                  删除
-                                </button>
-                              )}
-                            </div>
-                            <p className="tp-quote">
-                              {relationReadable(r, draftElements, draftRelations, reasoningText)}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+              {!studentNotInAudience && !openingAssignment && !deadlinePassed &&
+                (!activeAttempt ? (
+                  <div className="tp-action-bar">
+                    <p className="tp-action-note">
+                      {myAssignment
+                        ? '练习已领取，开始作答后可随时保存草稿。'
+                        : '领取练习后可随时保存草稿，正式提交才会占用次数。'}
+                    </p>
+                    <div className="tp-action-right">
+                      <button
+                        type="button"
+                        className="btn btn-primary tp-action-primary"
+                        disabled={submitting}
+                        onClickCapture={actionTarget.capture} onClick={() => void handleClaimAndOpen()}
+                      >
+                        {myAssignment ? '开始作答' : '领取练习并开始作答'}
+                      </button>
+                    </div>
                   </div>
-
-                  {!activeAttempt.locked && (
-                    <div style={{ marginTop: 12 }}>
-                      {draftDirty && <p className="hint">提交时会先保存当前作答。</p>}
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                        <input
-                          type="checkbox"
-                          disabled={submitting}
-                          checked={submitChanceConfirmed}
-                          onChange={(e) => setSubmitChanceConfirmed(e.target.checked)}
-                        />
-                        提交后将消耗一次机会且本次作答将被锁定，不可再修改
-                      </label>
-                      <div className="btn-row">
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={submitting || draftElements.length === 0}
-                          onClick={() => void handleSaveDraft()}
-                        >
-                          保存作答草稿
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={submitting || draftElements.length === 0 || !submitChanceConfirmed}
-                          onClick={() => void handleSubmitAttempt()}
-                        >
-                          提交并锁定作答
-                        </button>
-                      </div>
+                ) : !activeAttempt.locked ? (
+                  <div className="tp-action-bar">
+                    <label className="tp-lock-confirm">
+                      <input
+                        type="checkbox"
+                        disabled={!canConfirmAnswer}
+                        aria-describedby={submitHintId}
+                        checked={submitChanceConfirmed}
+                        onChange={(e) => setSubmitChanceConfirmed(e.target.checked)}
+                      />
+                      <span>
+                        我已核对作答，提交将占用 1 次机会，<b className="lock-warning">本次作答不可再修改</b>
+                      </span>
+                    </label>
+                    <DraftActions id={submitHintId} hint={answerHint()}
+                      state={answerAction ? 'pending' : canConfirmAnswer && submitChanceConfirmed && !error ? 'ready' : 'attention'}>
+                      <button type="button" className="btn btn-secondary tp-action-btn" disabled={!canSaveDraft}
+                        onClickCapture={actionTarget.capture} onClick={() => void handleSaveDraft()}>
+                        {answerAction === 'save' ? '保存中…' : '保存草稿'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary tp-action-primary"
+                        aria-describedby={submitHintId}
+                        disabled={!canConfirmAnswer || !submitChanceConfirmed}
+                        onClickCapture={actionTarget.capture} onClick={() => void handleSubmitAttempt()}
+                      >
+                        {answerAction === 'submit' ? '提交中…' : '提交并锁定作答'}
+                      </button>
+                    </DraftActions>
+                  </div>
+                ) : canRepeat ? (
+                  <div className="tp-action-bar">
+                    <span className="tp-action-note">还可作答 {(selectedRelease.maxAttempts ?? 1) - activeAttempt.ordinal} 次，
+                      {selectedRelease.attemptPolicy === 'MULTI_LATEST' ? '以最后一次提交为准。' : '取最高成绩。'}</span>
+                    <div className="tp-action-right">
+                      <button type="button" className="btn btn-primary tp-action-primary" disabled={submitting}
+                        onClickCapture={actionTarget.capture} onClick={() => void handleClaimAndOpen()}>
+                        开始第 {activeAttempt.ordinal + 1} 次作答
+                      </button>
                     </div>
-                  )}
-                </div>
-              )}
-
-              {selectedRelease.standardSetId && (
-                <div style={{ marginTop: 16 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => void handleLoadStandard(selectedRelease.standardSetId!)}
-                  >
-                    查看标准标注（
-                    {selectedRelease.standardReadable
-                      ? '已公开且本人已提交，可只读对照'
-                      : !selectedRelease.standardPublic
-                        ? '未公开将拒绝'
-                        : '须先提交本人作答后方可查看'}
-                    ）
-                  </button>
-                  {viewedStandard && viewedStandard.standardSetId === selectedRelease.standardSetId && (
-                    <div style={{ marginTop: 8 }} data-teaching-section="published-standard">
-                      <h4>
-                        已公开标准：{viewedStandard.title}（<code>{viewedStandard.standardSetId}</code>）
-                      </h4>
-                      {viewedStandard.standards.map((s) => (
-                        <div key={s.sRev}>
-                          <p className="hint">
-                            标准版本 <code>{s.sRev}</code> · 要素 {s.elements.length} 条 · 关系 {s.relations.length} 条
-                          </p>
-                          <h5>标准要素（{s.elements.length}）</h5>
-                          <ul className="tp-item-list">
-                            {s.elements.map((e) => (
-                              <li key={e.elementId} className="tp-item">
-                                <div className="tp-item-head">
-                                  <span className="tp-tag">p{e.displayNo}</span>
-                                  <strong>{typeLabel(e.typeCode, LABEL_DICTIONARY.labels)}</strong>
-                                  <code className="tp-range">[{e.start16}, {e.end16})</code>
-                                </div>
-                                <p className="tp-quote">「{elementQuote(e, reasoningText)}」</p>
-                              </li>
-                            ))}
-                          </ul>
-                          <h5>标准关系（{s.relations.length}）</h5>
-                          {s.relations.length === 0 ? (
-                            <p className="hint">该标准未标注关系。</p>
-                          ) : (
-                            <ul className="tp-item-list">
-                              {s.relations.map((r) => (
-                                <li key={r.relationId} className="tp-item tp-relation-item">
-                                  <div className="tp-item-head">
-                                    <span className="tp-tag">{r.relationId}</span>
-                                    <strong>{r.kind} · {r.expression}</strong>
-                                  </div>
-                                  <p className="tp-quote">
-                                    {relationReadable(r, s.elements, s.relations, reasoningText)}
-                                  </p>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                ) : null)}
+              <SuccessNotice target={actionTarget}>{notice}</SuccessNotice>
             </section>
           )}
         </>
       )}
     </div>
-    {renderResults({
-      selectedReleaseId,
-      onSelectRelease: selectRelease,
-      switchingDisabled: submitting || loading,
-      resultsRevision,
-    })}
+    {!composing && (!actorId || selectedReleaseId) &&
+      renderResults({ selectedReleaseId, resultsRevision, standardPanel, classes, releases, loading, onRefresh: refreshResults })}
     </>
   )
 }

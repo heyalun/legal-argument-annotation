@@ -11,6 +11,7 @@ import { listRecentTasks } from '../recentTasks'
 import { submitCreateTask } from '../taskCreation'
 import { EmptyLine, ErrorNotice, LoadingLine, PageHeader } from '../ui'
 import { useReferenceOptions } from '../referenceOptions'
+import { RoundAssignmentFields } from '../StaffChoice'
 import { formatLocalDateTimeLabel, fromLocalDateTimeValue } from '../time'
 
 type TaskSummary = {
@@ -46,19 +47,11 @@ type DocumentEntry = {
   caseNo?: string
 }
 
-function splitIds(raw: string): string[] {
-  return raw
-    .split(/[,，\s]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
 function buildRound(
-  annotatorsRaw: string,
+  annotatorIds: string[],
   adjudicatorRaw: string,
   coAcknowledged: boolean,
 ): Record<string, unknown> | null {
-  const annotatorIds = splitIds(annotatorsRaw)
   const adjudicatorId = adjudicatorRaw.trim()
   if (annotatorIds.length === 0 && !adjudicatorId && !coAcknowledged) {
     return null
@@ -71,12 +64,13 @@ function buildRound(
 }
 
 export function TasksPage() {
-  const { navigate } = useRouter()
+  const { navigate, location } = useRouter()
   const actorId = useActorId()
   const canCreate = hasRole(useAccount(), 'TASK_CREATOR')
+  const [filter, setFilter] = useState('全部')
   const [lookupId, setLookupId] = useState('')
   const reference = useReferenceOptions()
-  const [creating, setCreating] = useState(false)
+  const creating = location.query.get('create') === '1'
   const [step, setStep] = useState(1)
   const [stepError, setStepError] = useState<string | null>(null)
   const [listState, setListState] = useState<ActorScopedLoad<{ tasks: TaskSummary[] }>>({
@@ -96,9 +90,9 @@ export function TasksPage() {
   const [cutToleranceChars, setCutToleranceChars] = useState('2')
   const [advanceMode, setAdvanceMode] = useState<'MANUAL' | 'AUTO'>('MANUAL')
   const [deadlineAt, setDeadlineAt] = useState('')
-  const [propAnnotators, setPropAnnotators] = useState('')
+  const [propAnnotators, setPropAnnotators] = useState<string[]>([])
   const [propAdjudicator, setPropAdjudicator] = useState('')
-  const [relAnnotators, setRelAnnotators] = useState('')
+  const [relAnnotators, setRelAnnotators] = useState<string[]>([])
   const [relAdjudicator, setRelAdjudicator] = useState('')
   const [propCoAck, setPropCoAck] = useState(false)
   const [relCoAck, setRelCoAck] = useState(false)
@@ -107,6 +101,8 @@ export function TasksPage() {
   const [error, setError] = useState<unknown>(null)
 
   useEffect(() => {
+    setFilter('全部')
+    setLookupId('')
     setName('')
     setDescription('')
     setCourse('')
@@ -116,15 +112,14 @@ export function TasksPage() {
     setCutToleranceChars('2')
     setAdvanceMode('MANUAL')
     setDeadlineAt('')
-    setPropAnnotators('')
+    setPropAnnotators([])
     setPropAdjudicator('')
-    setRelAnnotators('')
+    setRelAnnotators([])
     setRelAdjudicator('')
     setPropCoAck(false)
     setRelCoAck(false)
     setBusy(false)
     setError(null)
-    setCreating(false)
     setStep(1)
     setStepError(null)
   }, [actorId])
@@ -170,7 +165,9 @@ export function TasksPage() {
   const openTask = (event: FormEvent) => {
     event.preventDefault()
     const id = lookupId.trim()
-    if (!id) {
+    if (!id || !actorId) return
+    if (!exactId && matches.length > 0) {
+      if (matches.length === 1) navigate('/platform/tasks/' + encodeURIComponent(matches[0].taskId))
       return
     }
     navigate(`/platform/tasks/${encodeURIComponent(id)}`)
@@ -248,6 +245,7 @@ export function TasksPage() {
   }
 
   const prevStep = () => {
+    setError(null)
     setStepError(null)
     setStep((value) => Math.max(1, value - 1))
   }
@@ -261,121 +259,46 @@ export function TasksPage() {
   const visibleTaskIds = new Set(serverTasks.map((task) => task.taskId))
   const recent = listLoaded ? listRecentTasks(visibleTaskIds) : []
 
+  const byId = new Map(serverTasks.map(task => [task.taskId, task]))
+  const groups = [
+    {label:'全部', items:serverTasks},
+    {label:'草稿', items:serverTasks.filter(t => !t.archived && t.taskStatus === 'DRAFT')},
+    {label:'已发布', items:serverTasks.filter(t => !t.archived && t.taskStatus === 'PUBLISHED')},
+    {label:'已归档', items:serverTasks.filter(t => t.archived)},
+    {label:'最近打开', items:recent.flatMap(r => byId.get(r.taskId) ?? [])},
+  ]
+  const keyword = lookupId.trim().toLowerCase()
+  const matches = (groups.find(group => group.label === filter)?.items ?? []).filter(task =>
+    [task.name,task.taskId,task.course,task.createdBy].some(value => value?.toLowerCase().includes(keyword)))
+  const exactId = byId.has(lookupId.trim())
+
   return (
-    <div className="page">
+    <div className="page task-browser">
       <PageHeader
         title="任务列表"
-        subtitle="打开任务，查看文书、人员分配和工作进度。"
+        subtitle="按状态查找任务，查看文书、分工与进度。"
         actions={canCreate ? (
+          <>
+          {!creating && <Link className="btn btn-secondary" to="/platform/input">输入准备</Link>}
           <button
             type="button"
             className="btn btn-primary"
             disabled={!actorId}
             onClick={() => {
-              setCreating((value) => !value)
+              navigate(creating ? '/platform/tasks' : '/platform/tasks?create=1', { replace: true })
+              setError(null)
               setStep(1)
               setStepError(null)
             }}
           >
-            {creating ? '收起新建表单' : '新建任务草稿'}
+            {!creating && <span aria-hidden="true">＋ </span>}{creating ? '收起新建表单' : '新建任务草稿'}
           </button>
+          </>
         ) : undefined}
       />
 
-      <section className="panel">
-        <div className="section-head">
-          <h2>我的任务</h2>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={!actorId || listLoading}
-            onClick={() => setListReloadToken((value) => value + 1)}
-          >
-            {listLoading ? '刷新中…' : '刷新'}
-          </button>
-        </div>
-        {!actorId ? (
-          <p className="hint">请先登录。</p>
-        ) : (
-          <>
-            <ErrorNotice error={listError} />
-            {listLoading && serverTasks.length === 0 && <LoadingLine />}
-            {!listLoading && !listError && serverTasks.length === 0 && (
-              <EmptyLine label="暂无任务。任务创建或分配后会在这里显示。" />
-            )}
-            {serverTasks.length > 0 && (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>任务</th>
-                      <th>状态</th>
-                      <th>创建者</th>
-                      <th>文书 / 工作项</th>
-                      <th>发布缺项</th>
-                      <th>截止时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {serverTasks.map((task) => (
-                      <tr key={task.taskId}>
-                        <td>
-                          <strong>{task.name || task.taskId}</strong>
-                          <div className="muted">
-                            <code>{task.taskId}</code>
-                            {task.course ? ` · ${task.course}` : ''}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="badge-row">
-                            <span
-                              className={
-                                task.taskStatus === 'PUBLISHED'
-                                  ? 'badge badge-ok'
-                                  : 'badge badge-warn'
-                              }
-                            >
-                              {stateLabel(task.taskStatus)}
-                            </span>
-                            {task.archived && <span className="badge badge-muted">已归档</span>}
-                            {task.configLocked && (
-                              <span className="badge badge-muted">配置已锁定</span>
-                            )}
-                          </div>
-                        </td>
-                        <td>{task.createdBy || '—'}</td>
-                        <td>
-                          {task.documentCount ?? 0} / {task.workCount ?? 0}
-                        </td>
-                        <td title={task.missingForPublish?.join('、')}>
-                          {task.taskStatus === 'DRAFT'
-                            ? task.missingForPublish && task.missingForPublish.length > 0
-                              ? <>{task.missingForPublish.length} 项 <span className="muted">· {task.missingForPublish[0]}</span></>
-                              : '已齐备'
-                            : '—'}
-                        </td>
-                        <td><LocalTime value={task.deadlineAt}/></td>
-                        <td>
-                          <Link
-                            to={`/platform/tasks/${encodeURIComponent(task.taskId)}`}
-                            className="text-link"
-                          >
-                            打开任务
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
       {canCreate && creating && (
-        <section className="panel wizard-panel">
+        <section className="panel wizard-panel" aria-label="配置新任务">
           <div className="section-head">
             <h2>新建任务草稿</h2>
             <span className="muted">第 {step} / 4 步</span>
@@ -388,8 +311,6 @@ export function TasksPage() {
               </li>
             ))}
           </ol>
-          {stepError && <p className="notice notice-error" role="alert">{stepError}</p>}
-          <ErrorNotice error={error} />
           <form className="form-grid" onSubmit={createTask}>
             {step === 1 && (
               <>
@@ -457,67 +378,31 @@ export function TasksPage() {
 
             {step === 3 && (
               <>
-                <fieldset className="fieldset field-wide">
-                  <legend>命题轮分配</legend>
-                  <div className="form-grid">
-                    <label className="field">
-                      <span>标注员 ID（逗号分隔，发布需 ≥2 人）</span>
-                      <input
-                        value={propAnnotators}
-                        onChange={(event) => setPropAnnotators(event.target.value)}
-                        placeholder="u_ann1, u_ann2"
-                      />
-                      <small className="hint">示例账号：u_ann1、u_ann2</small>
-                    </label>
-                    <label className="field">
-                      <span>裁定者 ID</span>
-                      <input
-                        value={propAdjudicator}
-                        onChange={(event) => setPropAdjudicator(event.target.value)}
-                        placeholder="u_adj"
-                      />
-                    </label>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={propCoAck}
-                        onChange={(event) => setPropCoAck(event.target.checked)}
-                      />
-                      <span>确认同轮标注员与裁定者可兼任</span>
-                    </label>
-                  </div>
-                </fieldset>
+                <RoundAssignmentFields
+                  round="PROPOSITION"
+                  annotators={propAnnotators}
+                  adjudicator={propAdjudicator}
+                  coAck={propCoAck}
+                  onChange={(annotators, adjudicator) => {
+                    setPropAnnotators(annotators)
+                    setPropAdjudicator(adjudicator)
+                    setPropCoAck(false)
+                  }}
+                  onCoAck={setPropCoAck}
+                />
 
-                <fieldset className="fieldset field-wide">
-                  <legend>关系轮分配（发布时可暂缺，冻结前补齐）</legend>
-                  <div className="form-grid">
-                    <label className="field">
-                      <span>标注员 ID（逗号分隔）</span>
-                      <input
-                        value={relAnnotators}
-                        onChange={(event) => setRelAnnotators(event.target.value)}
-                        placeholder="u_rel1, u_rel2"
-                      />
-                      <small className="hint">示例账号：u_rel1、u_rel2</small>
-                    </label>
-                    <label className="field">
-                      <span>裁定者 ID</span>
-                      <input
-                        value={relAdjudicator}
-                        onChange={(event) => setRelAdjudicator(event.target.value)}
-                        placeholder="u_rel_adj"
-                      />
-                    </label>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={relCoAck}
-                        onChange={(event) => setRelCoAck(event.target.checked)}
-                      />
-                      <span>确认同轮标注员与裁定者可兼任</span>
-                    </label>
-                  </div>
-                </fieldset>
+                <RoundAssignmentFields
+                  round="RELATION"
+                  annotators={relAnnotators}
+                  adjudicator={relAdjudicator}
+                  coAck={relCoAck}
+                  onChange={(annotators, adjudicator) => {
+                    setRelAnnotators(annotators)
+                    setRelAdjudicator(adjudicator)
+                    setRelCoAck(false)
+                  }}
+                  onCoAck={setRelCoAck}
+                />
               </>
             )}
 
@@ -556,9 +441,12 @@ export function TasksPage() {
                     <div><dt>所属课程</dt><dd>{course.trim() || '未填写'}</dd></div>
                     <div><dt>指南版本</dt><dd>{guideRevisionId.trim() || '未绑定'}</dd></div>
                     <div><dt>截止时间</dt><dd>{deadlineAt ? new Date(deadlineAt).toLocaleString() : '未设置'}</dd></div>
-                    <div><dt>命题轮</dt><dd>标注员 {propAnnotators.trim() || '待分配'} · 裁定者 {propAdjudicator.trim() || '待分配'}</dd></div>
-                    <div><dt>关系轮</dt><dd>标注员 {relAnnotators.trim() || '待分配'} · 裁定者 {relAdjudicator.trim() || '待分配'}</dd></div>
+                    <div><dt>命题轮</dt><dd>标注员 {propAnnotators.join('、') || '待分配'} · 裁定者 {propAdjudicator.trim() || '待分配'}</dd></div>
+                    <div><dt>关系轮</dt><dd>标注员 {relAnnotators.join('、') || '待分配'} · 裁定者 {relAdjudicator.trim() || '待分配'}</dd></div>
                   </dl>
+                  <div className="notice field-wide">
+                    <strong>{name.trim()}</strong> · {advanceMode === 'MANUAL' ? '全员提交后由裁定者手动推进' : '全员提交后自动推进'}
+                  </div>
                   <p className="hint">创建后可在任务详情页继续补全草稿配置，齐备后再发布。</p>
                 </div>
               </>
@@ -566,7 +454,7 @@ export function TasksPage() {
 
             <div className="form-actions field-wide wizard-actions">
               {step > 1 && (
-                <button type="button" className="btn btn-secondary" onClick={prevStep}>
+                <button type="button" className="btn btn-secondary" onClick={prevStep} data-back>
                   上一步
                 </button>
               )}
@@ -582,51 +470,74 @@ export function TasksPage() {
               )}
               <span className="hint">可先保存草稿，发布前再补齐信息。</span>
             </div>
+            <ErrorNotice inline error={stepError || error} />
           </form>
         </section>
       )}
 
-      <section className="panel">
-        <details className="utility-details">
-          <summary>
-            <h2>按任务 ID 打开 / 最近打开</h2>
-          </summary>
-          <h3 className="sub-heading">按任务 ID 打开</h3>
-          <form className="inline-form" onSubmit={openTask}>
-            <input
-              required value={lookupId}
-              onChange={(event) => setLookupId(event.target.value)}
-              placeholder="任务 ID，例如 t_1"
-              aria-label="任务 ID"
-            />
-            <button type="submit" className="btn btn-primary">
-              打开
-            </button>
+      <section className="panel task-catalog" aria-label="我的任务">
+        <div className="catalog-bar">
+          <div className="catalog-filters" role="group" aria-label="筛选任务">
+            {groups.map(({label,items}) => (
+              <button key={label} type="button" aria-pressed={filter === label}
+                onClick={() => setFilter(label)}>
+                {label}<span>{listLoaded ? items.length : '–'}</span>
+              </button>
+            ))}
+          </div>
+          <form className="catalog-search" role="search" onSubmit={openTask}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" value={lookupId} onChange={e => setLookupId(e.target.value)}
+              placeholder="搜索任务名称、编号或创建者" aria-label="查找任务或按任务 ID 打开"/>
+            {keyword && actorId && (exactId || !matches.length) && <button type="submit">按 ID 打开</button>}
           </form>
-          <p className="hint">
-            知道任务编号时，可以直接打开有权查看的任务。
-          </p>
-
-          <h3 className="sub-heading">最近打开（本机记录）</h3>
-          {!actorId ? (
-            <p className="muted">设置操作人后仅显示该操作人经服务端授权可见的最近记录。</p>
-          ) : !listLoaded ? (
-            <p className="muted">任务列表加载完成后显示当前操作人可见的最近记录。</p>
-          ) : recent.length === 0 ? (
-            <p className="muted">暂无记录：打开当前操作人可见的任务后会出现在这里。</p>
-          ) : (
-            <ul className="recent-list">
-              {recent.map((item) => (
-                <li key={item.taskId}>
-                  <Link to={`/platform/tasks/${encodeURIComponent(item.taskId)}`}>
-                    <strong>{item.name}</strong>
-                    <code>{item.taskId}</code>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </details>
+          <button type="button" className="catalog-refresh" disabled={!actorId || listLoading}
+            title="刷新任务列表" aria-label="刷新任务列表" onClick={() => setListReloadToken(v => v+1)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-3L4 9m0-5v5h5M4 14a8 8 0 0 0 14 3l2-2m0 5v-5h-5"/></svg>
+          </button>
+        </div>
+        {!actorId ? <p className="notice action-required">请先登录。</p> : <>
+          <ErrorNotice inline error={listError}/>
+          {listLoading && <LoadingLine/>}
+          {listLoaded && !matches.length && <div className="catalog-empty" role="status">
+            <EmptyLine label={!serverTasks.length ? '暂无任务。任务创建或分配后会在这里显示。' :
+              keyword ? '当前范围内没有匹配任务。' : filter === '最近打开' ? '本机暂无最近打开的任务。' : '这个分类下暂无任务。'}/>
+            {(keyword || filter !== '全部') && <button type="button" onClick={() => {setLookupId('');setFilter('全部')}}>查看全部任务</button>}
+          </div>}
+          {!!matches.length && <div className="catalog-body">
+            <table aria-label="任务列表">
+              <thead><tr><th>任务名称</th><th>状态</th><th>文书 / 工作项</th><th>发布准备</th><th>截止时间</th><th>操作</th></tr></thead>
+              <tbody>{matches.map(task => {
+                const to = '/platform/tasks/' + encodeURIComponent(task.taskId)
+                const missing = task.missingForPublish ?? []
+                return <tr key={task.taskId}>
+                  <td className="catalog-title">
+                    <Link to={to}>{task.name || task.taskId}</Link>
+                    <small>{task.taskId}{task.course && ' · '+task.course}{task.createdBy && ' · 创建者 '+task.createdBy}</small>
+                  </td>
+                  <td className="catalog-status">
+                    <span className={'badge '+(task.archived ? 'badge-archived' : task.taskStatus === 'PUBLISHED' ? 'badge-ok' : 'badge-warn')}>
+                      {task.archived ? '已归档' : stateLabel(task.taskStatus)}
+                    </span>
+                    {task.archived && <small>{stateLabel(task.taskStatus)}</small>}
+                  </td>
+                  <td data-caption="文书 / 工作项">{task.documentCount ?? 0} / {task.workCount ?? 0}</td>
+                  <td data-caption="发布准备">
+                    {task.taskStatus === 'DRAFT' ? missing.length ? (
+                      <details>
+                        <summary>待补齐 {missing.length} 项</summary>
+                        <ul>{missing.map((reason,i) => <li key={i}>{reason.replace(/（guideRevisionId 为空）/g,'') || reason}</li>)}</ul>
+                      </details>
+                    ) : '已齐备' : task.configLocked ? <span className="badge badge-locked">配置已锁定</span> : '—'}
+                    {task.configLocked && task.taskStatus === 'DRAFT' && <span className="badge badge-locked">配置已锁定</span>}
+                  </td>
+                  <td data-caption="截止时间">{task.deadlineAt ? <LocalTime value={task.deadlineAt}/> : '未设置'}</td>
+                  <td><Link className="catalog-open" to={to}>打开任务 <span aria-hidden="true">→</span></Link></td>
+                </tr>
+              })}</tbody>
+            </table>
+          </div>}
+        </>}
       </section>
     </div>
   )

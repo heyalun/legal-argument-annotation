@@ -37,7 +37,7 @@ function Session({ documents }: Pick<Scope, 'documents'>) {
     ]) }))) ?? []
   const index = hits.findIndex(hit => hit.key === position)
   const active = hits[index]
-  const denied = <p role="status">暂无示例文书访问权限。</p>
+  const denied = <p className="notice notice-readonly" role="status">暂无示例文书访问权限。</p>
   const lastCode = useRef('')
   const lastHit = useRef('')
 
@@ -65,8 +65,8 @@ function Session({ documents }: Pick<Scope, 'documents'>) {
     </nav>
     {tab === 0 && !label && <ElementGuide explore={explore} />}
     {tab === 0 && label && <section className="study-results">
-      <button onClick={() => { if (active) locate(''); else explore('') }}>
-        ← 返回{active ? '命中列表' : '类型详情'}
+      <button onClick={() => { if (active) locate(''); else explore('') }} data-back>
+        返回{active ? '命中列表' : '类型详情'}
       </button>
       <h2>{label.code} · {label.nameZh}</h2>
       {documents === null ? denied : active ? <>

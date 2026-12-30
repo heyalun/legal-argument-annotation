@@ -1,3 +1,5 @@
+import { ActionFeedback, revealNotice, type useActionTarget } from './ActionFeedback'
+import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 
@@ -14,36 +16,56 @@ export function PageHeader({
     <header className="page-header">
       <div>
         <h1>{title}</h1>
-        {subtitle && <p className="page-subtitle">{subtitle}</p>}
+        {subtitle && <div className="page-subtitle">{subtitle}</div>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
   )
 }
 
-export function ErrorNotice({ error }: { error: unknown }) {
+export function ErrorNotice({ error, target, inline = false }: {
+  error: unknown
+  target?: ReturnType<typeof useActionTarget>
+  inline?: boolean
+}) {
+  const local = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (inline && error) revealNotice(local.current)
+  }, [inline, error])
+  if (!error) return null
+  const notice = <ErrorContent error={error}/>
+  if (target) return <ActionFeedback target={target} error={error}>{notice}</ActionFeedback>
+  return inline ? <div className="action-feedback" ref={local}>{notice}</div> : notice
+}
+
+function ErrorContent({error}: {error: unknown}) {
   if (!error) {
     return null
   }
   if (error instanceof ApiError) {
     const detailList = Array.isArray(error.details) ? error.details : []
+    const people = detailList.filter(item => item && typeof item === 'object' &&
+      typeof item.reason === 'string' && /人员|角色|注册/.test(item.reason))
+    const personnel = people.length > 0 && people.length === detailList.length
     const technical = [error.code, error.status ? `HTTP ${error.status}` : '']
       .filter(Boolean)
       .join(' · ')
     return (
       <div className="notice notice-error" role="alert">
-        <strong>操作失败</strong>
-        <p>{error.message}</p>
+        <strong>{personnel ? '请检查任务人员配置' : '操作失败'}</strong>
+        {!personnel && <p>{error.message}</p>}
         {detailList.length > 0 && (
           <ul className="detail-list">
             {detailList.map((item, index) => (
-              <li key={index}>{formatDetail(item)}</li>
+              <li key={index}>{personnel ? personIssue(item) : formatDetail(item)}</li>
             ))}
           </ul>
         )}
         {technical && (
           <details className="json-details">
             <summary>查看技术详情</summary>
+            {personnel && <><p>{error.message}</p><ul>{detailList.map((item,i) =>
+              <li key={i}>{formatDetail(item)}</li>)}</ul></>}
             <p>
               <code>{technical}</code>
             </p>
@@ -58,6 +80,17 @@ export function ErrorNotice({ error }: { error: unknown }) {
       <p>{error instanceof Error ? error.message : String(error)}</p>
     </div>
   )
+}
+
+function personIssue(item: { objectId?: string; expected?: string; reason: string }) {
+  const roles: Record<string,string> = {
+    PROPOSITION_ANNOTATOR: '命题标注员', PROPOSITION_ADJUDICATOR: '命题裁定者',
+    RELATION_ANNOTATOR: '关系标注员', RELATION_ADJUDICATOR: '关系裁定者',
+  }
+  const role = roles[item.expected ?? '']
+  if (!role || !item.objectId) return item.reason
+  if (item.reason.includes('未注册')) return role + ' · ' + item.objectId + ' 未注册，请更换账号。'
+  return role + ' · ' + item.reason.replace(item.expected!, role)
 }
 
 function formatDetail(item: unknown): string {

@@ -16,6 +16,13 @@ import './features/relation-render/paper/theme.css'
 import './features/relation-render/paper/highlights'
 import './features/relation-render/paper/forms.css'
 
+import './glass.css'
+import './features/proposition/sentence-workspace.css'
+import './features/platform/workflow.css'
+import './features/platform/results.css'
+import './features/relation-render/editor/relation-workspace.css'
+import './features/platform/action-hint.css'
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

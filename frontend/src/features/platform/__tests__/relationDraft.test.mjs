@@ -16,6 +16,14 @@ test('关系签名解析与嵌套格式保持与正式比对一致', async () =>
     assert.equal(nested.operands[1].node.type, 'J')
     assert.equal(nested.operands[1].node.operands[1].id, '3')
     assert.equal(domain.canonicalSignature(nested), 'RS2:P110:RJ2:P12:P3')
+    const { referenceIds, relationKey } = await server.ssrLoadModule('/src/features/platform/relationEvidence.ts')
+    const evidence = { type: 'S', operands: ['P10', 'RJ2:P23:P10'] }
+    assert.deepEqual([...referenceIds(evidence)], ['10', '2'])
+    assert.equal(referenceIds(evidence).has('1'), false)
+    // J 成员按签名排序，关系的方向仍按原始起点和终点保留。
+    assert.equal(relationKey(evidence), 'RS3:P1011:RJ3:P102:P2')
+    assert.equal(relationKey({ type:'S', operands:['P10','RJ3:P102:P2'] }), relationKey(evidence))
+    assert.equal(relationKey({ type: 'S', operands: ['RJ9:P1'] }), null)
     assert.throws(() => domain.parseSignature({ type: 'Z', operands: ['P1'] }), /签名/)
     assert.throws(() => domain.parseSignature({ type: 'S', operands: ['RJ9:P1'] }), /越界/)
   } finally {

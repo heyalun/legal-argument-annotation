@@ -75,11 +75,11 @@ export function DocumentFields({value,onChange,options=[]}:{value:string;onChang
           onChange={e=>replace(rows.map((doc,n)=>n===i?{...doc,[key]:e.target.value}:doc))}/>
       </label>)}
     </div>)}
-    {error && <p className="notice notice-error" role="alert">{error}</p>}
     <div className="form-actions">
       {!advanced && <button type="button" className="btn btn-secondary"
         onClick={()=>replace([...rows,{docId:'',dRev:''}])}>＋ 添加文书</button>}
-      <button type="button" className="btn btn-ghost" onClick={switchMode}>{advanced?'返回逐条填写':'批量录入'}</button>
+      <button type="button" className="btn btn-ghost" onClick={switchMode} data-back={advanced || undefined}>{advanced?'返回逐条填写':'批量录入'}</button>
     </div>
+    {error && <p className="notice notice-error" role="alert">{error}</p>}
   </fieldset>
 }

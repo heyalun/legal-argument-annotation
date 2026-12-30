@@ -12,7 +12,7 @@ type Health = { status: string; components?: Record<string, string> }
 
 
 const PLATFORM_NAV = [
-  { to: '/platform', label: '平台总览', exact: true },
+  { to: '/platform', label: '系统首页', exact: true },
   { to: '/platform/tasks', label: '任务列表', exact: false },
   { to: '/platform/notifications', label: '站内通知', exact: true },
   { to: '/platform/audit', label: '审计日志', exact: true },
@@ -41,6 +41,13 @@ function roleLabel(code: string): string {
   return ROLE_LABELS[code] ?? PERMISSION_LABELS[code] ?? code
 }
 
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+function todayLabel(): string {
+  const now = new Date()
+  return `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日 · ${WEEKDAYS[now.getDay()]}`
+}
+
 const WORK_TABS = [
   { suffix: '', label: '概览' },
   { suffix: '/input', label: '切分对齐' },
@@ -64,7 +71,7 @@ function ActiveLink({
   badge?: number
 }) {
   const { location } = useRouter()
-  const active = exact ? location.path === to : location.path === to || location.path.startsWith(`${to}/`)
+  const active = to === '/platform/tasks' && (location.path.startsWith('/platform/works/') || location.path === '/platform/input') ? true : exact ? location.path === to : location.path === to || location.path.startsWith(`${to}/`)
   return (
     <Link to={to} className={active ? 'nav-link active' : 'nav-link'}>
       <span>{label}</span>
@@ -96,17 +103,19 @@ function HealthFooter() {
   }, [])
 
   const healthy = health
-    ? health.status.toLowerCase() === 'ok' || health.status.toUpperCase() === 'up'
+    ? health.status.toLowerCase() === 'ok' || health.status.toUpperCase() === 'UP'
     : false
   return (
     <footer className="health-footer">
-      {error && <span className="bad">服务暂时无法连接，请稍后重试</span>}
+      {error && <span className="bad" role="alert">服务暂时无法连接，请稍后重试</span>}
       {!error && !health && <span className="muted">正在检查服务状态…</span>}
       {health && (
-        <span>
-          {healthy ? '服务运行正常' : `服务状态：${health.status}`}
-          <details className="json-details" style={{ display: 'inline-block', marginLeft: 8 }}>
-            <summary>技术详情</summary>
+        <span className="health-status">
+          {healthy
+            ? <><i className="status-dot" aria-hidden="true" />服务运行正常</>
+            : <strong className="bad" role="alert">服务异常 · {health.status}</strong>}
+          <details className="json-details">
+            <summary>{healthy ? '技术详情' : '查看异常详情'}</summary>
             <span>
               后端 {health.status}
               {Object.entries(health.components ?? {})
@@ -126,6 +135,11 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
   const actorId = useActorId()
   const [account, setMe] = useState<MeView | null>(null)
   const me = account?.userId === actorId ? account : null
+  const creator = showEntry(me, '/platform/input')
+  const creatorAudit = creator && showEntry(me, '/platform/audit')
+  const utilities = PLATFORM_NAV.slice(3).filter(item =>
+    showEntry(me, item.to) && item.to !== '/platform/input' && !(creatorAudit && item.to === '/platform/audit')
+  )
   const teaching = showEntry(me, '/teaching')
   const [accessFailed, setAccessFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -224,8 +238,11 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
 
   const teachingMode = location.path === '/teaching' || location.path.startsWith('/teaching/')
   const roleSummary = me
-    ? [...(me.roles ?? []), ...(me.systemPermissions ?? [])].map(roleLabel).join(' / ')
+    ? [...(me.roles ?? []), ...(me.systemPermissions ?? []).filter(permission => !creatorAudit || permission !== 'AUDIT_READ')].map(roleLabel).join(' / ')
     : ''
+  const avatarChar = (me?.roles?.length ? roleLabel(me.roles[0]) : actorId || '?')
+    .slice(0, 1)
+    .toUpperCase()
 
   const crumbs: { label: string; to?: string }[] = []
   if (teachingMode) {
@@ -241,6 +258,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
       .filter((item) => (item.exact ? location.path === item.to : location.path === item.to || location.path.startsWith(`${item.to}/`)))
       .sort((a, b) => b.to.length - a.to.length)[0]
     if (match) {
+      if (match.to === '/platform/input') crumbs.push({ label: '任务列表', to: '/platform/tasks' })
       crumbs.push({
         label: match.label,
         to: location.path !== match.to && !match.exact ? match.to : undefined,
@@ -260,46 +278,53 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           </span>
         </Link>
 
-        {(teaching || teachingMode) && (
-          <nav className="mode-switch" aria-label="模式切换">
-            <Link to="/platform" className={teachingMode ? 'mode-tab' : 'mode-tab active'}>
-              标注模式
-            </Link>
-            <Link to="/teaching" className={teachingMode ? 'mode-tab active' : 'mode-tab'}>
-              教学支持
-            </Link>
-          </nav>
-        )}
-
-        <div className="session-box">
+        <nav className="page-links" aria-label="页面导航">
+          {PLATFORM_NAV.slice(0, 3).filter(item => showEntry(me, item.to)).map(item =>
+            <ActiveLink key={item.to} {...item} badge={item.to === '/platform/notifications' ? unread : undefined} />
+          )}
+          {(teaching || teachingMode) && <ActiveLink to="/teaching" label="教学支持" exact={false} />}
+        </nav>
+        <details className="account-menu" onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+        }} onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.currentTarget.open = false
+            e.currentTarget.querySelector('summary')?.focus()
+          }
+        }}>
+          <summary className="session-box">
+          <span className="avatar" aria-hidden="true">{avatarChar}</span>
           <div className="session-ident">
-            <span className="session-user">当前用户：{actorId || '未登录'}</span>
+            <span className="session-user">{actorId || '未登录'}</span>
             <span className="session-roles">{roleSummary || '已登录'}</span>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={logout}
-            disabled={loggingOut}
-          >
-            {loggingOut ? '正在退出…' : '退出登录'}
-          </button>
-        </div>
+            <span aria-hidden="true">⌄</span>
+          </summary>
+          <div className="account-actions">
+            {creatorAudit && <Link to="/platform/audit"
+              aria-current={location.path === '/platform/audit' ? 'page' : undefined}
+              onClick={event => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false }}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M12 21H5V3h14v8M8 8h8M8 12h4"/><circle cx="16" cy="16" r="4"/><path d="m19 19 3 3"/>
+              </svg>
+              审计日志
+            </Link>}
+            <button type="button" onClick={logout} disabled={loggingOut}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M12 4H4v16h8M10 12h11m-5-5 5 5-5 5"/>
+              </svg>
+              {loggingOut ? '正在退出…' : '退出登录'}
+            </button>
+          </div>
+        </details>
       </header>
 
       <div className="app-body">
-        <aside className="sidebar">
-          <div className="nav-group">
+        {(utilities.length > 0 || workId) && <aside className="sidebar">
+          {utilities.length > 0 && <div className="nav-group">
             <span className="nav-title">平台支撑</span>
-            {PLATFORM_NAV.filter(item => showEntry(me, item.to)).map((item) => (
-              <ActiveLink
-                key={item.to}
-                {...item}
-                badge={item.to === '/platform/notifications' ? unread : undefined}
-              />
-            ))}
-          </div>
-
+            {utilities.map(item => <ActiveLink key={item.to} {...item} />)}
+          </div>}
           {workId && (
             <div className="nav-group">
               <span className="nav-title">当前工作项</span>
@@ -321,13 +346,14 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           <div className="nav-note">
             选择工作项后可按阶段切换页面。
           </div>
-        </aside>
+          <span className="sidebar-date">{todayLabel()}</span>
+        </aside>}
 
         <div className="main-column">
           <main className="main-content" ref={mainRef} tabIndex={-1}>
-            {crumbs.length > 0 && (
+            {!['/', '/platform', '/platform/', '/teaching', '/platform/notifications'].includes(location.path) && crumbs.length > 0 && (
               <nav className="breadcrumb" aria-label="面包屑导航">
-                <Link to="/platform" className="breadcrumb-link">平台总览</Link>
+                <Link to="/platform" className="breadcrumb-link">系统首页</Link>
                 {crumbs.map((crumb, index) => (
                   <span key={`${crumb.label}-${index}`} className="breadcrumb-item">
                     <span className="breadcrumb-sep" aria-hidden="true">/</span>
@@ -340,7 +366,7 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
                 ))}
               </nav>
             )}
-            <span className="sr-only" aria-live="polite">{crumbs[crumbs.length - 1]?.label ?? '平台总览'} 页面</span>
+            <span className="sr-only" aria-live="polite">{crumbs[crumbs.length - 1]?.label ?? '系统首页'} 页面</span>
             {accessFailed && <div role="alert" className="notice notice-error">
               暂时无法读取账号权限，部分入口已隐藏。
               <button type="button" className="btn btn-secondary" onClick={()=>setRetry(value=>value+1)}>重试</button>

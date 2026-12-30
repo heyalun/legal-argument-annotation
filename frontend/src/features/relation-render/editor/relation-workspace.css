@@ -1,0 +1,84 @@
+.rr-work {--pp-rule:#e5ddd1;--pp-faint:#625f6d;gap:16px;min-width:0}
+.rr-work .page-header h1 {font-size:clamp(26px,2.3vw,34px)}
+.rr-work .btn,.rr-work .rr-editor button:not(.rr-node) {font-size:14px;border-radius:22px;color:#17213d;background:var(--lens);box-shadow:var(--edge);border:1px solid #dbd6cf;padding:8px 16px;line-height:1.5;min-height:38px;font-weight:650}
+.rr-work .btn.btn-primary,.rr-work .rr-editor button.rr-save:enabled {background:var(--amber);border:1px solid #e3a448;color:#171e34}
+.rr-work .rr-editor .rr-save {width:auto;margin:0}
+.rr-work .rr-editor button:disabled:not(.rr-node) {opacity:1;background:#edebe8;color:#67666a;box-shadow:none;border-color:#dedcd8;cursor:default}
+.rr-work .rr-editor button:not(.rr-node):hover:enabled {border-color:#c89a6b}
+.rr-work .rr-editor button:focus-visible {outline:3px solid #536ca7;outline-offset:2px}
+.rr-work .rr-editor {width:100%;min-width:0;color:var(--ink);font-family:var(--sans,inherit)}
+.rr-work .rr-status {margin:0 0 12px;font-size:14px}
+.rr-work .rr-editor article:not(.proposition-element),.rr-work .rr-source {padding:19px 21px;border:1px solid var(--pp-rule);box-shadow:0 5px 18px #362d2308;border-radius:18px;background:#fffefa}
+.rr-work .rr-editor .rr-cols article>h3,.rr-work .rr-editor h3,.rr-work .rr-source h3 {padding:0;margin:0;background:none;font:700 19px/1.55 var(--song);color:var(--ink)}
+.rr-work .rr-top,.rr-work .rr-cols {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(415px,1fr);gap:17px;align-items:stretch}
+.rr-work .rr-top {margin-bottom:16px}
+.rr-work .rr-source {display:flex;flex-direction:column;gap:8px;min-width:0}
+.rr-work .rr-top>.rr-source:only-child {grid-column:1/-1}
+.rr-work .pp-paper>.rr-source {border:0;background:none}
+.rr-work .rr-point-list {min-width:0;overflow:auto;max-height:clamp(310px,52vh,640px);scrollbar-width:thin;scrollbar-color:#b8aa98 transparent;padding-right:4px;scroll-padding:8px}
+.rr-work .rr-point-list>div,.rr-work .rr-editor .rr-point-list button[data-point] {
+ display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:10px;text-align:left;align-items:start;border:1px solid transparent;border-bottom-color:#eae5dd;
+ background:none;box-shadow:none;border-radius:0;padding:12px 8px;width:100%;line-height:1.8;color:var(--ink);font-weight:400;white-space:normal}
+.rr-work .rr-editor .rr-point-list button:enabled:hover {background:#fbf7ef;border-radius:10px;border-color:#e7d7bd}
+.rr-work .rr-editor .rr-point-list button[aria-pressed=true] {background:#fff5df;border-radius:10px;border-color:#efd7ad;box-shadow:inset 3px 0 #ed933b}
+.rr-work .rr-editor .rr-point-list button:disabled {color:#666373;background:#faf9f6}
+.rr-work .rr-point-list b {color:#8b4212;font-size:13px;line-height:2}
+.rr-work .rr-quote {font:16px/1.85 var(--song);white-space:pre-wrap;overflow-wrap:anywhere}
+.rr-work .rr-point-list .pp-tag {font-size:12px;margin-top:1px;justify-self:start;padding:3px 6px}
+.rr-work .rr-editor .rr-kinds {display:grid;gap:6px;background:transparent;margin:12px 0 8px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.rr-work .rr-editor .rr-kinds button[data-kind] {background:#f8f6f1;border:1px solid transparent;box-shadow:none;border-radius:9px;padding:8px 2px;color:var(--rel);font-size:14px}
+.rr-work [data-kind=S] {--rel:#146047;--bg:#def5e9}
+.rr-work [data-kind=A] {--rel:#973451;--bg:#fbe5ea}
+.rr-work [data-kind=J] {--rel:#305590;--bg:#e6efff}
+.rr-work [data-kind=M] {--rel:#614598;--bg:#efe7ff}
+.rr-work [data-kind=I] {--rel:#77501f;--bg:#f9edda}
+.rr-work .rr-editor .rr-kinds button[aria-pressed=true] {background:var(--bg);border-color:var(--rel);box-shadow:inset 0 -2px var(--rel)}
+.rr-work .rr-rule {margin:6px 0 12px;font-size:14px;color:#555b70}
+.rr-work .rr-editor fieldset>label {display:block;font-size:14px;color:#424963;margin:12px 0;line-height:1.6}
+.rr-work .rr-editor select,.rr-work .rr-editor input:not([type=checkbox]) {padding:10px;border-radius:9px;border-color:#ded7ce;font-size:15px;color:var(--ink);text-overflow:ellipsis}
+.rr-work .rr-editor .rr-end[data-element] select,.rr-work option[data-element] {background-color:var(--type-bg);color:var(--type-fg);font-weight:600}
+.rr-work .rr-reading {display:block;max-height:104px;overflow:auto;margin-top:6px;font:16px/1.7 var(--song)}
+.rr-work .rr-members {display:flex;flex-wrap:wrap;gap:7px;max-height:190px;overflow:auto;margin:10px 0}
+.rr-work .rr-editor .rr-members label {margin:0;display:inline-flex;color:var(--type-fg, #1a2541);background:var(--type-bg,#edf1fa);padding:8px 10px;border-radius:8px;cursor:pointer}
+.rr-work .rr-editor .rr-members label:has(input:checked) {box-shadow:inset 0 0 0 2px currentColor}
+.rr-work .rr-commit {display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;background:#f8f5ef;padding:13px 15px;border:1px solid #e6ded2;border-radius:12px;margin-top:16px}
+.rr-work .rr-commit>div {min-width:0;flex:1 1 160px}
+.rr-work .rr-commit strong {font-size:17px;overflow-wrap:anywhere}
+.rr-work .rr-commit .rr-save-hint {margin-top:6px}
+.rr-work #review-graph .rr-commit .action-hint {margin-left:auto}
+@media(max-width:700px) {
+  .rr-work #review-graph .rr-commit .action-hint {width:100%;justify-content:center}
+  .rr-work #review-graph .rr-commit button {width:100%}
+}
+.rr-work .rr-template {background:#f8f6f1;border:0;color:#39415c;font-size:14px}
+.rr-work .rr-editor .rr-map,.rr-work .rr-editor .rr-saved {margin:0;border-radius:18px;min-width:0}
+.rr-work .rr-editor .rr-saved {max-height:535px;overflow:auto}
+.rr-work .rr-editor .rr-saved h3 {margin-bottom:12px}
+.rr-work .rr-editor .rr-saved .rr-row button {color:#983427}
+.rr-work .rr-editor .rr-saved p {font-size:14px;color:#555d74}
+.rr-work .rr-editor .rr-map button:not(.rr-node) {border-radius:9px;min-height:34px;padding:5px 10px;box-shadow:none;font-size:13px}
+.rr-work .rr-editor .rr-map .paper-tools {display:flex;flex-wrap:wrap;gap:5px;width:fit-content;max-width:100%;margin:10px auto;box-shadow:none;background:none;border:0;padding:0}
+.rr-work .rr-editor .rr-node[data-muted=false] {color:#1b2949;border-color:#b5b7c2}
+.rr-work .rr-editor .rr-node[aria-pressed=true] {background:#ffedcc;color:#893c0c}
+.rr-work .rr-editor .rr-canvas {border:1px solid #e4dcd2;border-radius:12px}
+.rr-work #review-graph {scroll-margin-top:150px;line-height:1.8}
+.rr-work #review-graph p {margin:9px 0;color:#4e586e;font-size:14px}
+.rr-work #review-graph header button {background:#eaeafb;border-color:#d2d6ee}
+.rr-work #review-graph .rr-commit label {display:flex;align-items:center;gap:7px}
+.rr-work .rr-editor .action-feedback {flex:1 1 100%;width:100%;font-size:14px;margin-top:6px}
+.rr-work .rr-editor .action-feedback p {margin:0}
+.rr-work .rr-editor .rr-form fieldset {min-width:0}
+@media(max-width:970px) {
+ .rr-work .rr-top,.rr-work .rr-cols {grid-template-columns:minmax(0,1fr)}
+ .rr-work .rr-editor article,.rr-work .rr-source {padding:16px}
+ .rr-work .rr-point-list {max-height:40vh}
+}
+@media(max-width:540px) {
+ .rr-work .rr-editor article:not(.proposition-element),.rr-work .rr-source {padding:12px}
+ .rr-work .rr-editor .rr-point-list button[data-point],.rr-work .rr-point-list>div {grid-template-columns:1fr auto;padding:10px;gap:6px}
+ .rr-work .rr-quote {grid-column:1/-1;grid-row:2;font-size:15px}
+ .rr-work .rr-editor .rr-kinds button[data-kind] {font-size:13px}
+ .rr-work .rr-kinds button span {display:none}
+ .rr-work .rr-form .rr-kinds {gap:3px}
+ .rr-work .rr-editor .rr-map .paper-tools button {padding:4px 8px}
+}

@@ -1,5 +1,4 @@
-import { Count } from '../../relation-render/paper/Count'
-import { useCallback, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { ApiError, apiRequest, getActorId } from '../../../api/client'
 import { TeachingLearningPanel, TeachingReportPanel } from '../../proposition/TeachingResults'
 import type {
@@ -107,62 +106,29 @@ export type KnowledgePointHrefFor = (
 ) => ((knowledgePointId: string) => string | undefined) | undefined
 
 export function TeachingResultsSection({
+  standardPanel,
   selectedReleaseId,
-  onSelectRelease,
-  switchingDisabled,
   actorId,
   knowledgePointHrefFor,
+  classes = [],
+  releases = [],
+  loading = false,
+  onRefresh,
 }: {
   actorId: string
-  selectedReleaseId: string
-  onSelectRelease: (id: string) => void
-  switchingDisabled: boolean
+  selectedReleaseId?: string
+  standardPanel?: ReactNode
   knowledgePointHrefFor?: KnowledgePointHrefFor
+  classes?: VisibleClass[]
+  releases?: ReleaseSummary[]
+  loading?: boolean
+  onRefresh?: () => void
 }) {
-  const [classes, setClasses] = useState<VisibleClass[]>([])
-  const [releases, setReleases] = useState<ReleaseSummary[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  const [refreshToken, setRefreshToken] = useState(0)
-
-  const loadCatalog = useCallback(async () => {
-    if (!actorId) {
-      setClasses([])
-      setReleases([])
-      setLoading(false)
-      return
-    }
-    const reqActor = actorId
-    setLoading(true)
-    setError(null)
-    try {
-      const [clsRes, relRes] = await Promise.all([
-        apiRequest<{ classes: VisibleClass[] }>('teaching/classes'),
-        apiRequest<{ releases: ReleaseSummary[] }>('teaching/releases'),
-      ])
-      if (getActorId() !== reqActor) return
-      const nextClasses = clsRes.classes ?? []
-      const nextReleases = relRes.releases ?? []
-      setClasses(nextClasses)
-      setReleases(nextReleases)
-    } catch (err) {
-      if (getActorId() !== reqActor) return
-      setError(err)
-    } finally {
-      if (getActorId() === reqActor) setLoading(false)
-    }
-  }, [actorId])
-
   useEffect(() => {
-    void loadCatalog()
-  }, [loadCatalog, refreshToken])
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onFocus = () => setRefreshToken((value) => value + 1)
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [])
+    if (!onRefresh) return
+    window.addEventListener('focus', onRefresh)
+    return () => window.removeEventListener('focus', onRefresh)
+  }, [onRefresh])
 
   const selectedRelease = releases.find((r) => r.releaseId === selectedReleaseId) ?? null
   const classRow = selectedRelease
@@ -172,77 +138,72 @@ export function TeachingResultsSection({
   const standardPublic = selectedRelease?.standardPublic !== false
 
   return (
-    <div data-teaching-section="f12-f13-results" style={{ marginTop: 20 }}>
-      <section className="panel">
-        <h2>教学结果 · 比对报告与班级学情</h2>
-        {!actorId ? (
-          <p className="hint">
-            请先登录，再查看已提交作答的比对报告、已发布差异讲解与班级学情。
-          </p>
-        ) : (
-          <>
-            <div className="btn-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              {releases.length > 0 && (
-                <label>
-                  选择练习
-                  <select
-                    aria-label="选择练习查看教学结果"
-                    disabled={switchingDisabled || loading}
-                    value={selectedRelease?.releaseId ?? ''}
-                    onChange={(e) => onSelectRelease(e.target.value)}
-                    style={{ marginLeft: 6 }}
-                  >
-                    {!selectedRelease && <option value="" disabled>请选择可见练习</option>}
-                    {releases.map((release) => (
-                      <option key={release.releaseId} value={release.releaseId}>
-                        {release.title}（{release.releaseId} · {release.classId} ·{' '}
-                        {release.standardPublic ? '标准已公开' : '标准未公开'}）
-                      </option>
-                    ))}
-                  </select>
-                </label>
+    <div data-teaching-section="f12-f13-results" style={{ marginTop: 14 }}>
+      <section className="panel tp-strip">
+        <div className="tp-strip-head">
+          <h2 className="tp-strip-title">
+            <i className="tp-slash" aria-hidden="true" />
+            {role === 'STUDENT' ? '教学结果 · 我的比对报告' : '教学结果 · 比对报告与班级学情'}
+          </h2>
+          {actorId && selectedRelease && !standardPublic && !standardPanel && (
+            <p className="tp-strip-note notice notice-readonly" data-teaching-gate="standard-unpublished">
+              标准标注尚未公开。公开后可查看比对报告、差异讲解与班级学情。
+            </p>
+          )}
+          {actorId && selectedRelease && standardPublic && role === 'TEACHER' && (
+            <p className="tp-strip-note">
+              查看班级学情，并可选择任一已提交作答查看比对报告与差异讲解。
+            </p>
+          )}
+          {actorId && (
+            <button
+              type="button"
+              className="btn btn-secondary tp-strip-btn"
+              onClick={onRefresh} disabled={loading}
+            >
+              刷新教学结果
+            </button>
+          )}
+        </div>
+        <div className="tp-strip-body">
+          {actorId && standardPanel}
+          {role === 'STUDENT' && !standardPanel && (
+            <p className="next-step-note">提交作答并等教师公开标准后，可查看个人比对报告。</p>
+          )}
+          {!actorId ? (
+            <p className="notice action-required">
+              请先登录，再查看已提交作答的比对报告、已发布差异讲解与班级学情。
+            </p>
+          ) : (
+            <>
+              {loading && <LoadingLine label="正在加载可见练习与教学结果…" />}
+              {!loading && releases.length === 0 && (
+                <p className="hint">当前可见范围内尚无已发布练习。</p>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setRefreshToken((value) => value + 1)}
-              >
-                刷新教学结果
-              </button>
-            </div>
-            {loading && <LoadingLine label="正在加载可见练习与教学结果…" />}
-            {Boolean(error) && <ErrorNotice error={error} />}
-            {!loading && !error && releases.length === 0 && (
-              <p className="hint">当前可见范围内尚无已发布练习。</p>
-            )}
-            {selectedRelease && !standardPublic && (
-              <p className="notice notice-warn" data-teaching-gate="standard-unpublished">
-                该练习绑定的标准标注尚未公开；公开后才可查看比对报告、差异讲解与班级学情。
-              </p>
-            )}
-            {selectedRelease && standardPublic && role === 'STUDENT' && (
-              <StudentResults
-                key={`student:${actorId}:${selectedRelease.releaseId}:${refreshToken}`}
-                actorId={actorId}
-                release={selectedRelease}
-                knowledgePointHrefFor={knowledgePointHrefFor}
-              />
-            )}
-            {selectedRelease && standardPublic && role === 'TEACHER' && (
-              <TeacherResults
-                key={`teacher:${actorId}:${selectedRelease.releaseId}:${refreshToken}`}
-                actorId={actorId}
-                release={selectedRelease}
-                knowledgePointHrefFor={knowledgePointHrefFor}
-              />
-            )}
-            {selectedRelease && !role && (
-              <p className="hint">
-                当前主体不是该练习所在班级的任课教师或有效学生，不可查看教学结果。
-              </p>
-            )}
-          </>
-        )}
+              {!loading && selectedRelease && standardPublic && role === 'STUDENT' && (
+                <StudentResults
+                  key={`student:${actorId}:${selectedRelease.releaseId}`}
+                  actorId={actorId}
+                  release={selectedRelease}
+                  knowledgePointHrefFor={knowledgePointHrefFor}
+                />
+              )}
+              {!loading && selectedRelease && standardPublic && role === 'TEACHER' && (
+                <TeacherResults
+                  key={`teacher:${actorId}:${selectedRelease.releaseId}`}
+                  actorId={actorId}
+                  release={selectedRelease}
+                  knowledgePointHrefFor={knowledgePointHrefFor}
+                />
+              )}
+              {selectedRelease && !role && (
+                <p className="notice notice-readonly">
+                  当前主体不是该练习所在班级的任课教师或有效学生，不可查看教学结果。
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </section>
     </div>
   )
@@ -273,7 +234,7 @@ function StudentResults({
     )
       .then((res) => {
         if (!active || getActorId() !== reqActor) return
-        const submitted = (res.assignment?.attempts ?? []).filter(isSubmittedAttempt)
+        const submitted = (res.assignment?.attempts ?? []).filter(isSubmittedAttempt).sort((a, b) => a.ordinal - b.ordinal)
         setAttempts(submitted)
         setSelectedAttemptId((prev) =>
           submitted.some((a) => a.attemptId === prev)
@@ -301,7 +262,7 @@ function StudentResults({
       <>
         <ErrorNotice error={error} />
         {error instanceof ApiError && error.code === 'SCOPE_DENIED' && (
-          <p className="hint">
+          <p className="next-step-note">
             提示：仅本班有效学生且属于本次发布受众名单时可查看本人教学结果。
           </p>
         )}
@@ -310,15 +271,13 @@ function StudentResults({
   }
   if (attempts.length === 0) {
     return (
-      <p className="hint">
-        尚无已提交锁定的作答。请先在上方完成作答并提交锁定；提交后这里会显示比对报告与已发布差异讲解。
-      </p>
+      <p className="next-step-note">提交本次作答后，这里会显示比对报告与已发布的差异讲解。</p>
     )
   }
 
   return (
     <div data-teaching-results="student">
-      <div className="btn-row" style={{ alignItems: 'center', marginTop: 10 }}>
+      {attempts.length > 1 ? <div className="btn-row" style={{ alignItems: 'center', marginTop: 10 }}>
         <label>
           已提交作答
           <select
@@ -329,16 +288,16 @@ function StudentResults({
           >
             {attempts.map((attempt) => (
               <option key={attempt.attemptId} value={attempt.attemptId}>
-                第 {attempt.ordinal} 次（{attempt.attemptId}
-                {attempt.submittedAt ? ` · ${attempt.submittedAt}` : ''}）
+                第 {attempt.ordinal} 次{attempt.submittedAt && ' · ' + new Date(attempt.submittedAt).toLocaleString('zh-CN')}
               </option>
             ))}
           </select>
         </label>
-      </div>
+      </div> : <p className="tp-hint">第 {attempts[0].ordinal} 次作答{attempts[0].submittedAt && ' · ' + new Date(attempts[0].submittedAt).toLocaleString('zh-CN')} 已提交</p>}
       {selectedAttemptId &&
         release.questions.map((question) => (
           <AttemptQuestionResult
+            elementsOnly={release.annotationScope === 'ELEMENTS_ONLY'}
             key={`${selectedAttemptId}:${question.questionId}`}
             actorId={actorId}
             attemptId={selectedAttemptId}
@@ -420,7 +379,7 @@ function TeacherResults({
       <section className="panel" aria-label="学生比对报告查看">
         <h2>查看学生比对报告与差异讲解</h2>
         {submittedAttempts.length === 0 ? (
-          <p className="hint">尚无已提交锁定的作答；学生提交后可按题目查看其报告。</p>
+          <p className="notice notice-info">尚无已提交锁定的作答；学生提交后可按题目查看其报告。</p>
         ) : (
           <>
             <label>
@@ -434,14 +393,15 @@ function TeacherResults({
                 <option value="">不查看学生报告</option>
                 {submittedAttempts.map((attempt) => (
                   <option key={attempt.attemptId} value={attempt.attemptId}>
-                    学生 {attempt.studentId} · 第 {attempt.ordinal} 次（{attempt.attemptId}）
+                    {attempt.studentId} · 第 {attempt.ordinal} 次
                   </option>
                 ))}
               </select>
             </label>
             {selectedAttemptId &&
               release.questions.map((question) => (
-                <AttemptQuestionResult
+                <AttemptQuestionResult teacher
+                  elementsOnly={release.annotationScope === 'ELEMENTS_ONLY'}
                   key={`${selectedAttemptId}:${question.questionId}`}
                   actorId={actorId}
                   attemptId={selectedAttemptId}
@@ -506,11 +466,13 @@ function TeacherLearningQuestion({
 }
 
 function AttemptQuestionResult({
-  actorId,
+  teacher, elementsOnly, actorId,
   attemptId,
   questionId,
   knowledgePointHrefFor,
 }: {
+  teacher?: boolean
+  elementsOnly?: boolean
   actorId: string
   attemptId: string
   questionId: string
@@ -596,7 +558,7 @@ function AttemptQuestionResult({
   if (error) {
     return (
       <div data-teaching-question={questionId}>
-        <h3>题目 {questionId} 比对结果</h3>
+        <h3>作答比对结果</h3>
         <ErrorNotice error={error} />
       </div>
     )
@@ -604,8 +566,8 @@ function AttemptQuestionResult({
   if (blockMessage) {
     return (
       <div data-teaching-question={questionId}>
-        <h3>题目 {questionId} 比对结果</h3>
-        <p className="notice notice-warn" data-teaching-gate="comparison-blocked">
+        <h3>作答比对结果</h3>
+        <p className="notice notice-readonly" data-teaching-gate="comparison-blocked">
           {blockMessage}
         </p>
       </div>
@@ -617,8 +579,8 @@ function AttemptQuestionResult({
   if (history.reports.length === 0) {
     return (
       <div data-teaching-question={questionId}>
-        <h3>题目 {questionId} 比对结果</h3>
-        <p className="notice notice-warn" data-teaching-gate="comparison-pending">
+        <h3>作答比对结果</h3>
+        <p className={history.status === 'FAILED' ? 'notice notice-error' : 'notice notice-info'} data-teaching-gate="comparison-pending">
           {history.status === 'FAILED'
             ? '比对处理失败，请稍后点击刷新重试。'
             : '比对结果尚未生成，请稍后点击刷新。'}
@@ -641,13 +603,7 @@ function AttemptQuestionResult({
 
   return (
     <div data-teaching-question={questionId} style={{ marginTop: 12 }}>
-      <h3>题目 {questionId} 比对结果</h3>
-      <p className="hint">报告版本 <Count value={history.reports.length}/> 个</p>
-      <details className="json-details">
-        <summary>技术详情</summary>
-        标准集 {history.standardSetId} · 标准版 {history.sRev} · 参数摘要 {history.currentParamsDigest}
-      </details>
-      <div className="btn-row" style={{ alignItems: 'center', marginBottom: 8 }}>
+      {history.reports.length > 1 && <div className="btn-row" style={{ alignItems: 'center', marginBottom: 8 }}>
         <label>
           报告版本
           <select
@@ -659,22 +615,25 @@ function AttemptQuestionResult({
             {history.reports.map((report) => (
               <option key={report.overview.reportId} value={report.overview.reportId}>
                 {report.current ? '现行参数版本' : '历史参数版本'} ·{' '}
-                {report.overview.generatedAt ?? report.overview.reportId}
-                {report.current ? '（当前）' : ''}
+                {report.overview.generatedAt ? new Date(report.overview.generatedAt).toLocaleString('zh-CN') : report.overview.reportId}
               </option>
             ))}
           </select>
         </label>
-      </div>
+      </div>}
       {!selectedIsCurrent && (
-        <p className="hint">该版本不是现行计量参数生成的报告，不展示已发布差异讲解。</p>
+        <p className="notice notice-warn">该版本不是现行计量参数生成的报告，不展示已发布差异讲解。</p>
       )}
-      {selectedIsCurrent && feedbackNote && <p className="hint">{feedbackNote}</p>}
       <TeachingReportPanel
+        teacher={teacher}
+        elementsOnly={elementsOnly}
+        attemptId={attemptId}
+        paramsDigest={selectedReport.paramsDigest ?? selectedReport.overview.paramsDigest}
         report={selectedReport}
         explanations={selectedIsCurrent ? explanations : []}
         knowledgePointHref={reportKnowledgePointHref}
       />
+      {selectedIsCurrent && feedbackNote && <p className="next-step-note">{feedbackNote}</p>}
     </div>
   )
 }

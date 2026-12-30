@@ -64,13 +64,21 @@ export async function openDraft(source: ReasoningContext, actor: string, operati
   })
   current(actor, guard)
   validateDraft(source, actor, operation, opened)
-  const detail = await apiRequest<DraftDetail>(root(source) + '/drafts/' + encodeURIComponent(opened.draftId))
+  return resumeDraft(source, actor, operation, opened.draftId, guard)
+}
+
+// Entering a work item must never create or revise the user's draft.
+export async function resumeDraft(source: ReasoningContext, actor: string, operation: PropositionOperation,
+  draftId: string, guard: Guard): Promise<DraftDetail> {
   current(actor, guard)
-  validateDraft(source, actor, operation, detail, opened.draftId)
+  if (!draftId || !availableEditOperations(source).includes(operation)) throw new Error('无法继续当前命题草稿，请刷新工作项')
+  const detail = await apiRequest<DraftDetail>(root(source) + '/drafts/' + encodeURIComponent(draftId))
+  current(actor, guard)
+  validateDraft(source, actor, operation, detail, draftId)
   return detail
 }
 
-export function initialElements(source: ReasoningContext): Element[] {
+export function initialElements(source: Pick<ReasoningContext, 'cutUnits'>): Element[] {
   return renumber(source.cutUnits.map(unit => ({
     elementId: 'p_' + newIdempotencyKey(), displayNo: 0, start16: unit.start16, end16: unit.end16,
     typeCode: '', flags: ['UNLABELED_PENDING'],

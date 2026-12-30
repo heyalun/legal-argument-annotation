@@ -12,7 +12,7 @@ type Draft = {workId:string; ownerId:string; draftId:string; kind:string; operat
   submitted:boolean; graphRevision:number; graphDirty:boolean; graphReviewedRevision:number|null
   graphReviewedBy:string|null; graphRefreshedRevision:number|null}
 
-export async function read(actor:string,workId:string,alive:()=>boolean) {
+export async function read(actor:string,workId:string,alive:()=>boolean,requestedId?:string) {
   const root='annotation/works/'+encodeURIComponent(workId)
   function guard(){
     check(actor && workId && actor===getActorId() && alive())
@@ -37,7 +37,9 @@ export async function read(actor:string,workId:string,alive:()=>boolean) {
     record.round==='RELATION' && record.adjudicatorId===actor && own.actorId===actor && own.workId===workId)
   check([record.items,record.difficultIssues,record.handoverOpenIssues].every(Array.isArray))
   const current=list.reports.filter(r=>r.current===true)
-  const report=current.find(r=>r.reportId===record.reportId) ?? current[0]
+  const report=requestedId ? current.find(r=>r.reportId===requestedId)
+    : current.find(r=>r.reportId===record.reportId) ?? current[0]
+  if (requestedId) check(!!report)
   if(report) check(report.reportId && report.round==='RELATION' && report.taskId===c.taskId &&
     sameBase(report,c) && report.submissionSetDigest)
   guard()

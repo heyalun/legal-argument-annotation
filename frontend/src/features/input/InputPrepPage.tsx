@@ -1,3 +1,5 @@
+import { useActionTarget } from '../platform/ActionFeedback'
+import { ActionHint } from '../platform/ActionHint'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, getActorId } from '../../api/client'
 import { useActorId } from '../../api/useActor'
@@ -75,6 +77,7 @@ export function InputPrepPage() {
   const [guideSubmitting, setGuideSubmitting] = useState(false)
   const [guideConfirming, setGuideConfirming] = useState<string | null>(null)
   const [guideResult, setGuideResult] = useState<unknown>(null)
+  const actionTarget = useActionTarget()
   const [guideError, setGuideError] = useState<unknown>(null)
   const [serverGuides, setServerGuides] = useState<ServerGuideRecord[]>([])
 
@@ -310,7 +313,7 @@ export function InputPrepPage() {
     <div className="page" data-input-page="prep">
       <PageHeader
         title="输入准备 · 指南与文书导入"
-        subtitle="导入指南与文书，核对裁判理由范围和标签。"
+        subtitle="先确认指南版本，再导入文书并核对裁判理由。完成后前往任务列表配置分工。"
         actions={
           <Link to="/platform/tasks" className="btn btn-secondary">
             前往任务列表
@@ -448,10 +451,11 @@ export function InputPrepPage() {
               type="button"
               className="btn btn-primary"
               disabled={guideAnalysis.bindingBlocked || guideSubmitting}
-              onClick={submitGuideImport}
+              onClickCapture={actionTarget.capture} onClick={submitGuideImport}
             >
               {guideSubmitting ? '提交中…' : '提交指南导入'}
             </button>
+            {guideAnalysis.bindingBlocked && !guideSubmitting && <ActionHint>请先处理下方校验报告中的阻断项</ActionHint>}
             <details className="json-details">
               <summary>填入示例指南（将替换当前正文）</summary>
             <button
@@ -500,7 +504,7 @@ export function InputPrepPage() {
             <div className="input-metric-card">
               <div className="input-metric-label">绑定状态</div>
               <div className="input-metric-value">
-                {guideAnalysis.bindingBlocked ? '阻断绑定' : '待确认绑定'}
+                {guideAnalysis.bindingBlocked ? <span className="badge badge-attention">阻断绑定</span> : '待确认绑定'}
               </div>
             </div>
           </div>
@@ -530,7 +534,7 @@ export function InputPrepPage() {
                           type="button"
                           className="btn btn-primary"
                           disabled={guideConfirming === g.gRev}
-                          onClick={() => confirmGuideBind(g.gRev)}
+                          onClickCapture={actionTarget.capture} onClick={() => confirmGuideBind(g.gRev)}
                         >
                           {guideConfirming === g.gRev ? '绑定中…' : '确认绑定'}
                         </button>
@@ -570,7 +574,7 @@ export function InputPrepPage() {
             ))}
           </ul>
 
-          <ErrorNotice error={guideError} />
+          <ErrorNotice target={actionTarget} error={guideError} />
           {guideResult !== null && <JsonDetails value={guideResult} label="技术详情" />}
         </section>
       )}
@@ -734,7 +738,7 @@ export function InputPrepPage() {
               <h3 className="sub-heading" style={{ marginTop: 0 }}>
                 裁判理由定位预览
               </h3>
-              <p className="muted" style={{ marginTop: 0 }}>
+              <p className={effectiveRange ? 'next-step-note' : 'notice action-required'} style={{ marginTop: 0 }}>
                 {effectiveRange
                   ? `将提交区间 [${effectiveRange.start16}, ${effectiveRange.end16})，初切 U 单元 ${previewInitialUnits.length} 个`
                   : '请先确认有效的裁判理由区间。'}
@@ -775,11 +779,12 @@ export function InputPrepPage() {
             >
               {docSubmitting ? '提交中…' : '确认固定并导入'}
             </button>
+            {!effectiveRange && !docSubmitting && <ActionHint>请先确认裁判理由区间</ActionHint>}
           </div>
 
           <ErrorNotice error={docError} />
           {docResult && (
-            <div data-range-receipt role="status" className={matchesRequest ? 'notice' : 'notice notice-warn'}>
+            <div data-range-receipt role="status" className={matchesRequest ? 'notice notice-ok' : 'notice notice-warn'}>
               <strong>{docResult.receipt.docId} / {docResult.receipt.dRev} · {docResult.receipt.reusedExisting ? '复用已有版本' : '已导入'}</strong>
               <p>
                 提交区间 [{docResult.requested.start16}, {docResult.requested.end16}) · {fixedRange

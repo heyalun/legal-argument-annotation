@@ -4,25 +4,27 @@ import { Board } from '../relation-render/adjudication/WorkAdjudicationPage'
 import type { RelationImpactRanking } from '../proposition/relationImpact'
 import { acceptRelationRanking } from './relationImpact'
 
-export function RelationImpactBoard({ actorId, workId, ranking }: {
+export function RelationImpactBoard({ actorId, workId, ranking, reportId }: {
   actorId: string
   workId: string
   ranking: RelationImpactRanking | null
+  reportId?: string
 }) {
   return <Session
     key={JSON.stringify([
-      actorId, workId, ranking?.reportId, ranking?.pRev, ranking?.submissionSetDigest,
+      actorId, workId, reportId, ranking?.reportId, ranking?.pRev, ranking?.submissionSetDigest,
     ])}
     actorId={actorId}
     workId={workId}
-    ranking={ranking}
+    ranking={ranking} reportId={reportId}
   />
 }
 
-function Session({ actorId, workId, ranking }: {
+function Session({ actorId, workId, ranking, reportId }: {
   actorId: string
   workId: string
   ranking: RelationImpactRanking | null
+  reportId?: string
 }) {
   const [data, setData] = useState<Snapshot>()
   const [message, setMessage] = useState('正在核对版本…')
@@ -50,7 +52,7 @@ function Session({ actorId, workId, ranking }: {
       setData(undefined)
       setMessage('正在核对版本…')
       if (document.hidden) return
-      read(actorId, workId, () => generation === id).then((result) => {
+      read(actorId, workId, () => generation === id, reportId).then((result) => {
         if (id === generation) setData(result)
       }).catch((error: unknown) => {
         if (id === generation) {
@@ -67,16 +69,16 @@ function Session({ actorId, workId, ranking }: {
       document.removeEventListener('visibilitychange', reload)
       window.removeEventListener('focus', reload)
     }
-  }, [actorId, workId, tick])
+  }, [actorId, workId, tick, reportId])
 
   if (!data) {
     return <div role="status">{message} <button type="button" onClick={() => retry(tick + 1)}>重新读取</button></div>
   }
   const accepted = acceptRelationRanking(data, ranking)
   return <div data-relation-impact-board data-ranking={accepted ? 'applied' : 'fallback'}>
-    <p className="muted">{accepted
-      ? '已按当前正式报告、命题轮版本与提交集合摘要应用影响度排名；差异超过 50 处时仅展开前 20 处。'
-      : '未获得与当前报告、命题轮版本及提交集合摘要一致的完整影响度排名，按报告顺序显示；差异超过 50 处时仅展开前 20 处。'}</p>
+    {data.rows.length > 1 && data.rows.length <= 50 && <p className="muted">
+      {accepted ? '按影响范围排序' : '按报告顺序显示'}
+    </p>}
     <Board data={data} ranking={accepted} />
   </div>
 }

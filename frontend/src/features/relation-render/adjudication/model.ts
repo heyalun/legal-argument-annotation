@@ -51,7 +51,7 @@ const side=(r:Row|null)=>r && [r.relationId,signature(r.signature)]
 export function locate(data:Comparison,reportId:string|null) {
   const {versions,comparisons}=data
   const n=versions.length
-  check(n>=2 && n<=5 && comparisons.length===n*(n-1)/2)
+  check(n>=1 && n<=5 && comparisons.length===n*(n-1)/2)
   const byUser=new Map(versions.map(v=>[v.userId,v]))
   check(byUser.size===n && new Set(versions.map(v=>v.draftId)).size===n)
   const submissions=versions.flatMap(v=>v.submissionId?[v.submissionId]:[])

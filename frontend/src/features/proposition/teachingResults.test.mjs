@@ -32,6 +32,17 @@ test('教学报告保留原配置权重、区分不可比，并只呈现传入�
     assert.match(without, /上游未对齐/)
     assert.doesNotMatch(without, /差异讲解/)
 
+    const elementsOnly = renderToStaticMarkup(createElement(TeachingReportPanel, {
+      teacher: true, elementsOnly: true,
+      report: { ...report, excludedRelations: [], overview: { ...report.overview,
+        dimensions: report.overview.dimensions.map(row => ({ ...row, excluded: 0 })) } },
+    }))
+    assert.ok(elementsOnly.includes('学生作答'))
+    assert.ok(elementsOnly.includes('0 / 1'))
+    assert.ok(elementsOnly.includes('本报告仅要素可比，有效权重为 100%'))
+    assert.doesNotMatch(elementsOnly, /关系差异|没有可比关系/)
+    assert.match(renderToStaticMarkup(createElement(TeachingReportPanel, { report, elementsOnly: true })), /上游未对齐/)
+
     const withExplanation = renderToStaticMarkup(createElement(TeachingReportPanel, {
       report,
       explanations: [{ element: row, relation: null, criterionRange: value.range, criterionText: '事实',

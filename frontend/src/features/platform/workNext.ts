@@ -98,6 +98,7 @@ export type PendingTaskSource = {
   taskId: string
   name?: string
   createdBy?: string
+  advanceMode?: string
   taskStatus?: string
   archived?: boolean
   missingForPublish?: string[]
@@ -124,6 +125,8 @@ export type PendingWorkItem = {
   subtitle: string
   state: string
   stateLabel: string
+  advanceOnly?: boolean
+  checkAdvance?: boolean
   actionLabel: string
   to: string
 }
@@ -168,13 +171,14 @@ export function collectPendingWork(
       const assignment: WorkAssignmentLike = {
         current: work.currentAssignments,
         archived: false,
-        manual: true,
+        manual: task.advanceMode === 'MANUAL',
         taskName,
         docTitle: doc?.title?.trim() || doc?.caseNo?.trim() || '',
         docCaseNo: doc?.caseNo?.trim() || '',
       }
       const rights = workRights(me, owner, assignment)
-      if (!rights.writable || !stageResponsible(step, rights)) continue
+      const checkAdvance = rights.manual && ((step === 3 && rights.pa) || (step === 5 && rights.ra))
+      if (!rights.writable || (!checkAdvance && !stageResponsible(step, rights))) continue
       const docName = doc?.title?.trim() || doc?.caseNo?.trim() || work.docId || work.workId
       items.push({
         key: `work:${task.taskId}:${work.workId}`,
@@ -186,6 +190,8 @@ export function collectPendingWork(
         subtitle: `${taskName} · ${stages[step][1]}`,
         state: work.state,
         stateLabel: stages[step][1],
+        checkAdvance,
+        advanceOnly: !stageResponsible(step, rights),
         actionLabel: stages[step][3],
         to: workStagePath(work.workId, step),
       })
