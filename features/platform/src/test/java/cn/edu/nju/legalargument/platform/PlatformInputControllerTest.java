@@ -620,6 +620,21 @@ class PlatformInputControllerTest {
                         && "CUT_ALIGNING".equals(t.fromState())
                         && "CUT_VERIFYING".equals(t.toState())));
 
+    // 一致性通过但尚未生成统一版时，不可提前推进到没有分句的标注工作台。
+    MvcResult prematurePass =
+        mvc.perform(
+                post("/api/v1/annotation/works/{w}/cut-verify-pass", workId)
+                    .header("X-Actor-Id", "pa")
+                    .header("Idempotency-Key", "e2e-pass-before-unified-" + suffix)
+                    .header("If-Match", workEtag)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+            .andReturn();
+    assertEquals(409, prematurePass.getResponse().getStatus());
+    assertEquals("STAGE_CLOSED", json(prematurePass).path("error").path("code").asText());
+    assertEquals("CUT_VERIFYING", store.work(workId).state);
+    assertEquals(workEtag, store.work(workId).etag());
+
     MvcResult unifiedNoIfMatch =
         mvc.perform(
                 post("/api/v1/annotation/works/{w}/cuts/unified", workId)

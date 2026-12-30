@@ -2,7 +2,7 @@ import { apiRequest, getActorId } from '../../api/client'
 import type { ReasoningContext } from './workView'
 
 export type DifferenceCode = 'LABEL_MISMATCH' | 'BOUNDARY_MISMATCH' | 'ORDER_OR_OWNERSHIP_MISMATCH' | 'UNMATCHED_ELEMENT'
-type ComparedElement = { elementId: string; displayNo: number; typeCode: string; start16: number; end16: number }
+type ComparedElement = { quoteHash?: string; elementId: string; displayNo: number; typeCode: string; start16: number; end16: number }
 type Pair = { leftUserId: string; rightUserId: string
   matches: { left: ComparedElement; right: ComparedElement; differences: DifferenceCode[] }[]
   unmatchedLeft: ComparedElement[]; unmatchedRight: ComparedElement[] }
@@ -38,7 +38,7 @@ export function candidatesFor(report: Report, actorId: string): Candidate[] {
       const target: Target = { targetKind: 'ELEMENT', differenceCode: code, elementId: element.elementId, versionUserIds: users }
       entries.push({ ...target, key: JSON.stringify([targetKey(target), sideUser]),
         label: labels[code] + ' · ' + users.join(' / ') + ' · ' + sideUser + ' #' + element.displayNo
-          + ' ' + element.typeCode + ' [' + element.start16 + ', ' + element.end16 + ') · ' + element.elementId,
+          + ' ' + element.typeCode + ' [' + element.start16 + ', ' + element.end16 + ')',
         sideUser, submissionId: report.versions.find(version => version.userId === sideUser)?.submissionId,
         blocked: users.includes(actorId) })
     }

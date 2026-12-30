@@ -1,3 +1,5 @@
+import { elementGroup } from '../../../elementGroup'
+import diagram from '../teaching.svg'
 import { Count } from '../paper/Count'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import dictionary from '../../../../../contracts/input/label-dictionary.json'
@@ -27,6 +29,14 @@ type Props = {
 }
 const base = '/api/v1/teaching/learning/'
 const exampleTab = '示例文书'
+
+function exampleTitle(title: string) {
+  return title === '联调合成示例（非正式候选）' ? '合同成立与付款争议（合成示例）' : title
+}
+
+function labelFor(item: Item) {
+  return dictionary.labels.find(label => label.code === item.typeCode)
+}
 
 export function LearningPage(props: Props) {
   return <Session key={JSON.stringify([props.sessionKey, props.grantRevision, props.gRev, props.target])} {...props}/>
@@ -103,6 +113,7 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
         body: JSON.stringify({ entryKey, version, itemId, gRev })
       })
       if (!res.ok) throw res.status
+      if (!signal.aborted && version) setLast({ entryKey, version, itemId, gRev })
     }).catch(e => { if (!signal.aborted) reject(e) })
   }
   useEffect(() => {
@@ -169,10 +180,20 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     return d
   }
   function browse(q = '') {
-    load(async signal => setRows(await get<Summary[]>(q ? 'search' : 'examples', signal, q ? { q } : {})))
+    load(async signal => {
+      const list = await get<Summary[]>(q ? 'search' : 'examples', signal, q ? { q } : {})
+      // A translated demo title is searchable even when the source uses its internal name.
+      if (q && exampleTitle('联调合成示例（非正式候选）').includes(q)) {
+        const catalog = await get<Summary[]>('examples', signal)
+        list.push(...catalog.filter(row => exampleTitle(row.title) !== row.title &&
+          exampleTitle(row.title).includes(q) && !list.some(found => same(found.version, row.version))))
+      }
+      setRows(list)
+    })
   }
   function resume(saved: Progress) {
     if (!directory?.entries.includes(saved.entryKey) || saved.gRev !== gRev) return
+    shelfY.current = null
     setTab(saved.entryKey); setQuery(''); setCode(''); setAnchor('')
     const version = saved.version
     if (!version) {
@@ -193,6 +214,7 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     })
   }
   function change(t: string) {
+    if (t === tab && !doc && !code) return
     setTab(t); setCode(''); setQuery(''); remember(t)
     if (t === exampleTab) browse()
     else { active.current?.abort(); loading(false); clear() }
@@ -219,11 +241,11 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     })
   }
   function open(d: Detail, id = '') {
-    setDoc(d); select(id); remember(tab, d.version, id || null)
+    setDoc(d); select(id); remember(exampleTab, d.version, id || null)
   }
   function jump(i: number) { setAnchor(hits[i].item.id); open(hits[i].doc, hits[i].item.id) }
   const index = hits.findIndex(h => h.doc === doc && h.item.id === anchor)
-  if (!directory) return <p role="status">{failure || '正在读取学习目录…'}</p>
+  if (!directory) return <p className={failure ? 'notice notice-error' : 'loading-line'} role="status">{failure || '正在读取学习目录…'}</p>
   function readExample(row: Summary, card: HTMLElement) {
     cover.current = card.getBoundingClientRect()
     shelfY.current = window.scrollY
@@ -231,7 +253,7 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
       const d = await detail(row, signal)
       signal.throwIfAborted()
       setRows(rows)
-      open(d)
+      open(d, d.items[0]?.id)
     })
   }
   const canExplore = directory.entries.includes(exampleTab)
@@ -239,17 +261,30 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
     : directory.guideVersion !== 'v1.2' || directory.dictionaryVersion !== dictionary.contractVersion
       ? <p>该版本指南尚未加载。</p>
       : tab === '要素类型' ? <ElementGuide explore={canExplore ? explore : undefined}/> : <TeachingLegend/>
+  const canResume = last && !doc && (last.version || last.entryKey !== tab)
   return <div className="study learning">
     <nav aria-label="学习中心">{directory.entries.map(t =>
       <button key={t} aria-pressed={tab === t} onClick={() => change(t)}>{t}</button>)}</nav>
-    <p>指南 {directory.guideVersion} · {gRev}{last && <>　上次浏览 · {last.entryKey}　<button disabled={busy} onClick={()=>resume(last)}>继续上次学习</button></>}</p>
-    {busy ? <p role="status">正在读取授权示例…</p> : doc ? <section ref={reading} className="study-results paper-reading">
+    <div className="learn-context">
+      <span>指南 {directory.guideVersion}</span>
+      <span>{code ? '按要素查找示例' : doc ? '示例研读' : ({
+        '要素类型':'区分命题要素和非命题要素，查看正例与反例。',
+        '关系类型':'对照图中编号，了解五类关系的含义和方向。',
+        '图示符号':'对照图形和符号表，辨认节点、连线与箭头。',
+        '示例文书':'选择文书，逐项对照原文与图示。',
+      } as Record<string,string>)[tab]}</span>
+      {last && canResume && <div className="learn-resume">
+        <span>上次浏览 · {last.entryKey}</span>
+        <button disabled={busy} onClick={()=>resume(last)}>继续上次学习</button>
+      </div>}
+    </div>
+    {busy ? <p role="status">正在加载示例…</p> : doc ? <section ref={reading} className="study-results paper-reading">
       <button onClick={() => { setDoc(undefined); select('')
         if (!code && shelfY.current !== null) {
           const top = shelfY.current
           requestAnimationFrame(()=>window.scrollTo({top,behavior:'instant'}))
         }
-      }}>← 返回{code ? '命中列表' : '示例目录'}</button>
+      }} data-back>返回{code ? '命中列表' : '示例目录'}</button>
       {code && <div className="study-step">
         <button disabled={index <= 0} onClick={() => jump(index-1)}>上一处</button>
         <strong>{code}　{index+1} / {hits.length}</strong>
@@ -257,10 +292,11 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
       </div>}
       <Reading doc={doc} selected={selected} choose={id => open(doc,id)} />
     </section> : code ? <section className="study-results" ref={hitList}>
-      <button onClick={() => setCode('')}>← 返回类型详情</button>
+      <button onClick={() => setCode('')} data-back>返回类型详情</button>
       <h2>{code} · {rows.length} 篇授权示例中共 {hits.length} 处</h2>
+      {!hits.length && <p>当前示例中没有此类要素，可返回查看定义与例句。</p>}
       <div className="study-list">{hits.map(({doc:d,item:i},n) =>
-        <button key={n} onClick={() => jump(n)}>{d.title} · {i.id}　[{i.start16}, {i.end16})　{d.reasoningText.slice(i.start16,i.end16)}</button>)}</div>
+        <button key={n} onClick={() => jump(n)}><strong>{exampleTitle(d.title)} · 第 {n+1} 处</strong>{d.reasoningText.slice(i.start16,i.end16)}</button>)}</div>
     </section> : tab === exampleTab ? <section className="study-results">
       <div className="case-heading">
         <h2>示例文书</h2>
@@ -270,16 +306,16 @@ function Session({ gRev, request, renderGuide, target, resolvePoint }: Props) {
           <button>搜索</button>
         </form>
       </div>
-      {rows.length > 0 && <article className="case-cover">
+      {rows.length === 1 && <article className="case-cover">
         <span>裁判理由研读</span>
-        <h3>{rows[0].title}</h3>
+        <h3>{exampleTitle(rows[0].title)}</h3>
         <p>共 <Count value={rows[0].count}/>  个要素</p>
         <button onClick={e => readExample(rows[0],e.currentTarget.closest('article')!)}>开始阅读　→</button>
       </article>}
       {rows.length > 1 && <div className="case-shelf">{rows.map((row, index) =>
         <button key={row.version.exampleId} onClick={e => readExample(row,e.currentTarget)}>
           <em>{String(index + 1).padStart(2, '0')}</em>
-          <strong>{row.title}</strong>
+          <strong>{exampleTitle(row.title)}</strong>
           <span>{row.count} 个要素　·　阅读案例 →</span>
         </button>)}</div>}
       {!rows.length && <p>没有符合条件的授权示例。</p>}
@@ -295,24 +331,51 @@ function same(a: Version,b: Version) {
 function Reading({ doc, selected, choose }: { doc: Detail, selected: string, choose: (id:string) => void }) {
   const source = new DOMParser().parseFromString(doc.svg, 'image/svg+xml')
   const boxes = Array.from(source.querySelectorAll('[data-node] rect'))
-  const viewBox = source.documentElement.getAttribute('viewBox') ?? ''
-  const current = doc.items.find(i => i.id === selected)
+  const root = source.documentElement
+  const width = Number(root.getAttribute('width'))
+  const height = Number(root.getAttribute('height'))
+  const viewBox = root.localName === 'svg' && root.querySelector('rect,path,circle,line,text,polygon,polyline,ellipse,use,image')
+    ? root.getAttribute('viewBox') || (width > 0 && height > 0 ? '0 0 ' + width + ' ' + height : '')
+    : ''
+  const current = doc.items.find(i => i.id === selected) ?? doc.items[0]
   const position = current ? doc.items.indexOf(current)+1 : 0
   const mark = useRef<HTMLButtonElement>(null)
-  useEffect(() => { mark.current?.scrollIntoView({ block:'nearest' }) }, [doc, selected])
+  useEffect(() => {
+    const row = mark.current
+    const list = row?.parentElement
+    if (row && list && list.scrollHeight > list.clientHeight) {
+      list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight-row.offsetHeight)/2
+    }
+  }, [doc, selected])
   return <>
-    <h2>{doc.title}</h2>
+    <div className="learn-heading">
+      <h2>{exampleTitle(doc.title)}</h2>
+      {current && <div className="learn-pager">
+        <button disabled={position <= 1} onClick={() => choose(doc.items[position-2].id)}>上一项</button>
+        <span aria-live="polite">{position} / {doc.items.length}</span>
+        <button disabled={position >= doc.items.length} onClick={() => choose(doc.items[position].id)}>下一项</button>
+      </div>}
+    </div>
     {doc.items.length > 0 && <div className="paper-progress" role="progressbar" aria-label="当前要素位置"
       aria-valuenow={position} aria-valuemin={0} aria-valuemax={doc.items.length}>
       <span style={{width:100*(position)/doc.items.length+'%'}}/>
     </div>}
-    <p>{doc.version.standardSetId} · {doc.version.sRev} · {doc.version.cRev}
-      {current && '　' + current.id + ' · ' + current.typeCode + ' · UTF-16 [' + current.start16 + ', ' + current.end16 + ')'}</p>
     <div className="compare">
-      <div>{doc.items.map(i => <button key={i.id} ref={i === current ? mark : null}
-          aria-pressed={i === current} onClick={() => choose(i.id)}>
-        <b>{i.typeCode}</b>　{doc.reasoningText.slice(i.start16,i.end16)}
-      </button>)}</div>
+      <section>
+        <h3>原文标注</h3>
+        <div className="learn-quotes">
+          {doc.items.map((i,n) => <button key={i.id} ref={i === current ? mark : null}
+              aria-pressed={i === current} onClick={() => choose(i.id)}>
+            <span className="learn-number">{String(n+1).padStart(2,'0')}</span>
+            <span><b data-element={elementGroup(i.typeCode)}>{i.typeCode} · {labelFor(i)?.nameZh ?? '其他要素'}</b>
+              <span className="learn-text">{doc.reasoningText.slice(i.start16,i.end16)}</span>
+            </span>
+          </button>)}
+          {!current && <p>{doc.reasoningText || '该文书没有可展示的标注。'}</p>}
+        </div>
+      </section>
+      <section>
+        <h3>{viewBox ? '示例关系图' : current ? '要素结构图' : '关系图例'}</h3>
       {viewBox ? <svg viewBox={viewBox} aria-label="示例关系图">
         <image width="100%" height="100%" href={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(doc.svg)}/>
         {boxes.map((r,n) => {
@@ -324,13 +387,40 @@ function Reading({ doc, selected, choose }: { doc: Detail, selected: string, cho
             return <rect key={n+'-'+k} role="button" tabIndex={0} aria-label={i.id}
               x={Number(r.getAttribute('x')) + k*width} y={Number(r.getAttribute('y'))}
               width={width} height={Number(r.getAttribute('height'))}
-              fill={selected === i.id ? '#ffb00055' : 'transparent'}
+              fill={current === i ? '#ffb00055' : 'transparent'}
               onClick={() => choose(i.id)} onKeyDown={e => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(i.id) }
               }}/>
           })
         })}
-      </svg> : <p>该示例暂无图示。</p>}
+      </svg> : <>
+        {current && <div className="learn-map" role="group" aria-label="按类别查看文书要素">
+          <strong>裁判理由</strong>
+          <div className="learn-branches">
+            {[false,true].map(isProposition => {
+              const group = doc.items.filter(i => (labelFor(i)?.kind === 'PROPOSITION') === isProposition)
+              return group.length ? <div className="learn-branch" key={String(isProposition)}>
+                <span>{isProposition ? '命题要素' : '非命题要素'}</span>
+                <div className="learn-leaves">{group.map(i => <button key={i.id} aria-pressed={i === current}
+                  data-element={elementGroup(i.typeCode)} onClick={() => choose(i.id)}>
+                  {String(doc.items.indexOf(i)+1).padStart(2,'0')} · {labelFor(i)?.nameZh ?? i.typeCode}
+                </button>)}</div>
+              </div> : null
+            })}
+          </div>
+        </div>}
+        <p className="learn-note">本例未提供关系图。{current && '连线仅表示分类，点击节点可定位原文。'}</p>
+        <details className="learn-demo" open={!current}>
+          <summary>查看五类关系图例（独立示例）</summary>
+          <img src={diagram} alt="独立教学示例，展示组合、匹配、支持、反对和同一关系"/>
+        </details>
+      </>}
+      </section>
     </div>
+    {current && <aside className="learn-explain">
+      <strong>{current.typeCode} · {labelFor(current)?.nameZh ?? '要素说明'}</strong>
+      <span>{labelFor(current)?.definition}</span>
+      <small>原文区间 [{current.start16}, {current.end16})</small>
+    </aside>}
   </>
 }

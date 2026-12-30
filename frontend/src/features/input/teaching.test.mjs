@@ -49,6 +49,25 @@ test('#/teaching 路由已替换为真实 F10/F11 教学页，不再渲染页面
   }
 })
 
+test('教师标准和学生作答共用区间检查，允许相邻，标出包含、交叉和重复', async () => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false } })
+  try {
+    const { overlappingElements } = await server.ssrLoadModule('/src/features/input/PracticeAnnotationEditor.tsx')
+    const range = (elementId, start16, end16) => ({elementId, start16, end16})
+    const left = range('left', 0, 21)
+    const right = range('right', 21, 33)
+    assert.equal(overlappingElements([]).size, 0)
+    assert.equal(overlappingElements([right, left]).size, 0)
+    const rows = [right, range('one', 2, 3), left, range('two', 16, 18), range('dup', 2, 3)]
+    assert.deepEqual(overlappingElements(rows), new Set(['left', 'one', 'two', 'dup']))
+    assert.deepEqual(overlappingElements([...rows, range('cross', 20, 22)]),
+      new Set(['left', 'one', 'two', 'dup', 'right', 'cross']))
+    assert.equal(rows[0], right)
+  } finally {
+    await server.close()
+  }
+})
+
 test('学生作答页按原文分句生成可点选区间并与演示标注对齐', async () => {
   const server = await createServer({
     server: { middlewareMode: true },

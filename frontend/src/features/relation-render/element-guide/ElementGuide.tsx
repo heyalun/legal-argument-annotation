@@ -1,3 +1,4 @@
+import { elementGroup } from '../../../elementGroup'
 import dictionary from '../../../../../contracts/input/label-dictionary.json'
 import { contrasts, lessons } from './lessons'
 import './element-guide.css'
@@ -15,7 +16,7 @@ type Actions = { explore?: (code: string) => void }
 function Entry({ label, explore }: { label: Label } & Actions) {
   const [criterion, positive, negative, reason] = lessons[label.code]
   return <article data-element={label.code}>
-    <h4><b>{label.code}</b> {label.nameZh}</h4>
+    <h4><b data-element-group={elementGroup(label.code)}>{label.code}</b> {label.nameZh}</h4>
     <small>{label.dimension && category(label) + " · "}{label.sources[0]}{label.parent && ' · 上位类 ' + label.parent}</small>
     <p>{label.definition}</p>
     <p><strong>判断要点</strong> {criterion}</p>
@@ -35,7 +36,7 @@ export function ElementGuide({ explore }: Actions = {}) {
       {contrasts.map(([a, b, question, rule]) =>
         <article key={a} data-pair={a + '/' + b}>
           <h4>{question}</h4>
-          {[a, b].map(code => <p key={code}><b>{code}</b> {lessons[code][1]}</p>)}
+          {[a, b].map(code => <p key={code}><b data-element-group={elementGroup(code)}>{code}</b> {lessons[code][1]}</p>)}
           <strong>{rule}</strong>
         </article>)}
     </div>

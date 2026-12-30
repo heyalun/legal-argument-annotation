@@ -229,7 +229,7 @@ test('InputPrepPage 与 WorkCutPage SSR 渲染结构完整且无运行时错误'
     assert.ok(cutHtml.includes('data-panel="cut-editor"'))
     assert.ok(cutHtml.includes('切分对齐'))
     assert.ok(cutHtml.includes('差异率阈值'))
-    assert.ok(cutHtml.includes('请求切割校验放行'))
+    assert.ok(cutHtml.includes('3. 确认切割并进入命题标注'))
   } finally {
     await server.close()
     if (prevWindow === undefined) {

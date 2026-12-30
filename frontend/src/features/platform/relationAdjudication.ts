@@ -189,8 +189,8 @@ export function candidatesFor(report: Report, actorId: string): Candidate[] {
         const candidate: Candidate = {
           ...target,
           key: JSON.stringify([targetIdentity(target), user, [...users].sort()]),
-          label: labels[typedCode] + ' · ' + users.join(' / ') + ' · ' + user + ' · '
-            + targetLabel(target) + ' · ' + (side.expression || '表达式为空'),
+          label: labels[typedCode] + ' · ' + user + (report.versions.length > 2 ? '（对照 ' + users.find(id => id !== user) + '）' : '') + ' · '
+            + (side.expression || targetLabel(target)),
           sideUser: user,
           submissionId: submissionByUser.get(user),
           blocked: false,

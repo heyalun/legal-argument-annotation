@@ -1,6 +1,9 @@
+import { elementGroup } from '../../../elementGroup'
+import { WorkContext } from '../../platform/workNavigation'
 import { Count } from '../paper/Count'
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -162,16 +165,17 @@ function roundErrorGuidance(error: unknown): string {
 }
 
 function ViewTabs({
-  activeView,
+  activeView, showComparison,
   onChange,
 }: {
   activeView: GraphView
+  showComparison: boolean
   onChange: (view: GraphView) => void
 }) {
   return (
     <section className="panel wg-view-tabs" aria-label="图示视图切换" data-view-tabs="true">
       <div role="tablist" aria-label="论证图示视图" className="wg-view-tablist">
-        {GRAPH_VIEW_OPTIONS.map((option) => {
+        {GRAPH_VIEW_OPTIONS.filter(o => o.key !== 'COMPARISON' || showComparison).map((option) => {
           const selected = option.key === activeView
           return (
             <button
@@ -180,20 +184,29 @@ function ViewTabs({
               role="tab"
               id={`wg-tab-${option.key}`}
               aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              onKeyDown={event => {
+                if (!['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return
+                event.preventDefault()
+                const buttons = Array.from(event.currentTarget.parentElement!.querySelectorAll('button'))
+                const step = event.key === 'ArrowRight' ? 1 : -1
+                const next = event.key === 'Home' ? buttons[0] : event.key === 'End' ? buttons.at(-1)
+                  : buttons[(buttons.indexOf(event.currentTarget) + step + buttons.length) % buttons.length]
+                next?.focus()
+                next?.click()
+              }}
+              title={option.hint}
               aria-controls={`wg-view-panel-${option.key}`}
               className={selected ? 'wg-view-tab wg-view-tab-active' : 'wg-view-tab'}
               data-view-tab={option.key}
               onClick={() => onChange(option.key)}
             >
               <strong>{option.label}</strong>
-              <small>{option.hint}</small>
+
             </button>
           )
         })}
       </div>
-      <p className="hint wg-view-tab-note">
-        视图切换只改变只读展示与本地视图状态，不写入业务数据；命题轮/对照视图为非正式，不可导出。默认视图为完整视图（FULL）。
-      </p>
     </section>
   )
 }
@@ -324,6 +337,7 @@ function graphNodeAriaLabel(
 }
 
 function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphProps & { actorId: string }) {
+  const navigation = useContext(WorkContext)
   const { location } = useRouter()
   const [activeView, setActiveView] = useState<GraphView>(() =>
     parseGraphView(location.query.get('view')),
@@ -718,8 +732,11 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
         viewport.width,
         viewport.height,
       )
-      adjustedRef.current = true
-      setTransform(centered)
+      // Keep the context of a small graph intact when highlighting a node.
+      const fits = drawing.width * current.scale <= viewport.width &&
+        drawing.height * current.scale <= viewport.height
+      adjustedRef.current = !fits
+      setTransform(fits ? computedFit : centered)
       revealCanvas()
       const detail = nodeDetail(activeGraph.renderInput, activeGraph.layout, nodeId)
       setStatusMessage(`已定位到 ${detail?.node.label ?? nodeId}`)
@@ -874,11 +891,17 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     [data],
   )
   const roundQuotes = roundState.status === 'ready' ? roundState.quotes : null
-  const selectedQuotes = selectedDetail && roundQuotes
-    ? [...new Set(selectedDetail.node.originNodeIds)]
+  const quoteRefs = selectedDetail?.node.kind === 'RELATION'
+    ? selectedDetail.operands.filter(operand => operand.kind !== 'RELATION').map(operand => operand.from)
+    : selectedDetail && (selectedDetail.node.originNodeIds.length ? selectedDetail.node.originNodeIds : [selectedDetail.node.id])
+  const selectedQuotes = quoteRefs && roundQuotes
+    ? [...new Set(quoteRefs)]
         .map(id => roundQuotes.get(id))
         .filter((check): check is QuoteCheck => check !== undefined)
     : []
+  const otherOperands = selectedDetail?.operands.filter(operand =>
+    !selectedQuotes.some(quote => quote.elementId === operand.from)
+  ) ?? []
   const missingDetailFields =
     selectedQuotes.length > 0 && selectedQuotes.every(check => check.verified)
       ? MISSING_DETAIL_FIELDS.filter(
@@ -904,14 +927,16 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
             <Link
               className="text-link"
               to={`/platform/works/${encodeURIComponent(workId)}`}
-            >
-              ← 返回工作项概览
+             data-back>
+              返回工作项概览
             </Link>
-            {' · '}
-            只读图示 · 命题轮仅展示已授权的冻结命题
+            {data?.renderInput.meta.caseNo && <span className="wg-case">{data.renderInput.meta.caseNo}</span>}
           </>
         }
         actions={
+          <div className="btn-row">
+          {activeView === 'FULL' && navigation?.visible('export') && data?.layout.exportReady && !data.renderInput.meta.preview &&
+            <Link to={'/platform/works/' + encodeURIComponent(workId) + '/export?content=diagram'} className="btn btn-primary">导出图示 →</Link>}
           <button
             type="button"
             className="btn btn-secondary"
@@ -920,10 +945,12 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
           >
             刷新
           </button>
+          </div>
         }
       />
 
-      <ViewTabs activeView={activeView} onChange={changeView} />
+      <ViewTabs activeView={activeView} onChange={changeView}
+        showComparison={!navigation || !!authorizedComparison || activeView === 'COMPARISON'} />
 
       {!actorId && <p className="notice notice-warn">请先选择登录主体。</p>}
 
@@ -1113,14 +1140,8 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                   </div>
                 )}
               </div>
-              <p className="hint wg-readonly" data-readonly-notice="true">
-                图示为只读视图，修改请进入裁定流程。滚轮或按钮缩放，拖动空白平移，拖动节点仅调整本地视图；折叠/展开与还原只改视图，不写入业务数据。
-              </p>
               <p className="wg-status" role="status" aria-live="polite">
-                {statusMessage ||
-                  (activeView === 'FULL'
-                    ? '选择命题框可查看类型与详情。'
-                    : '就绪：命题轮视图只显示冻结命题与类型分布，不显示关系（非正式，不可导出）。')}
+                {statusMessage || '点击节点查看原句或关系。滚轮缩放，拖动空白处平移。'}
               </p>
               <div
                 className={
@@ -1453,7 +1474,10 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                   </g>
                 </svg>
               </div>
-              <details className="hint wg-source" data-graph-source="true"><summary>数据来源与技术详情</summary>
+              <details className="hint wg-source" data-graph-source="true"><summary>图示说明与技术详情</summary>
+                <p className="hint wg-readonly" data-readonly-notice="true">
+                  图示为只读视图，修改请进入裁定流程。拖动节点、折叠与缩放仅调整本机视图，不改变定稿内容。
+                </p>
                 {activeView === 'FULL' ? (
                   <>
                     数据来源：GET /api/v1/annotation/works/{workId}/graph?rev=formal · 布局算法 v
@@ -1475,9 +1499,9 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
 
             <aside className="wg-sidebar" aria-label="图示侧栏">
               <section className="panel wg-locator-panel">
-                <h2>节点定位</h2>
+                <h2>查找节点</h2>
                 <label className="wg-field">
-                  <span className="muted">选择节点并居中显示</span>
+
                   <select
                     aria-label="节点定位"
                     data-node-locator="true"
@@ -1487,7 +1511,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                       if (value) locateNode(value)
                     }}
                   >
-                    <option value="">选择节点定位…</option>
+                    <option value="">选择要素或关系…</option>
                     {locator.map((option: LocatorOption) => (
                       <option key={option.id} value={option.id}>
                         {option.label} · {option.detail}
@@ -1495,66 +1519,27 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                     ))}
                   </select>
                 </label>
-              </section>
-
-              <section key={selectedId} className="panel wg-detail-panel" data-node-detail-panel="true">
-                <h2>节点详情</h2>
+                <div key={selectedId} className="wg-detail-panel" data-node-detail-panel="true" aria-live="polite">
                 {selectedDetail ? (
                   <div data-node-detail={selectedDetail.node.id}>
                     <div className="badge-row">
-                      <span className="badge badge-ok">{nodeKindLabel(selectedDetail.node.kind)}</span>
-                      <span className="badge badge-muted">{selectedDetail.typeText}</span>
+                      <strong>{selectedDetail.node.label}</strong>
+                      <span className="pp-tag" data-element={selectedDetail.node.typeCode ? elementGroup(selectedDetail.node.typeCode) : undefined}>
+                        {selectedDetail.typeText}
+                      </span>
                       {selectedDetail.merged && (
                         <span className="badge badge-warn">视觉合并</span>
                       )}
                     </div>
-                    <h3 className="wg-detail-title">{selectedDetail.node.label}</h3>
+
                     <dl className="wg-detail-grid">
-                      <div>
-                        <dt>可视标签</dt>
-                        <dd>{selectedDetail.node.label}</dd>
-                      </div>
-                      <div>
-                        <dt>要素 / 关系类型</dt>
-                        <dd>{selectedDetail.typeText}</dd>
-                      </div>
-                      <div>
-                        <dt>稳定 ID</dt>
-                        <dd>
-                          <code>{selectedDetail.node.id}</code>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>回查 ID（originNodeIds）</dt>
-                        <dd>
-                          <code>
-                            {(selectedDetail.node.originNodeIds.length > 0
-                              ? selectedDetail.node.originNodeIds
-                              : [selectedDetail.node.id]
-                            ).join(' , ')}
-                          </code>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>层号</dt>
-                        <dd>{selectedDetail.node.layer}</dd>
-                      </div>
-                      <div>
-                        <dt>布局坐标 / 尺寸</dt>
-                        <dd>
-                          ({formatNumber(selectedDetail.node.x)},{' '}
-                          {formatNumber(selectedDetail.node.y)}) ·{' '}
-                          {formatNumber(selectedDetail.node.width)}×
-                          {formatNumber(selectedDetail.node.height)}
-                        </dd>
-                      </div>
                       {selectedDetail.node.symbol && (
                         <div>
                           <dt>关系符号</dt>
                           <dd>{selectedDetail.node.symbol}</dd>
                         </div>
                       )}
-                      {selectedDetail.node.expression && (
+                      {selectedDetail.node.expression && selectedDetail.node.expression !== selectedDetail.node.label && (
                         <div>
                           <dt>关系表达式</dt>
                           <dd>
@@ -1570,17 +1555,17 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                         data-quote-element={selectedQuote.elementId}
                         data-quote-verified={selectedQuote.verified ? 'true' : 'false'}
                       >
-                        <h4>原文引文（REASONING_LOCAL）{selectedQuotes.length > 1 && ' · ' + selectedQuote.elementId}</h4>
+                        {selectedDetail.node.kind === 'RELATION' && <button type="button" className="wg-jump"
+                          onClick={() => locateBusinessNode(selectedQuote.elementId)}>
+                          {selectedDetail.operands.filter(operand => operand.from === selectedQuote.elementId)
+                            .map(operand => operandLabel(operand.role).split(' · ').at(-1)).join('、')} ·{' '}
+                          {inputNodeMap.get(selectedQuote.elementId)?.label || '查看原句'} →
+                        </button>}
                         {selectedQuote.verified && selectedQuote.quote !== null ? (
                           <>
                             <blockquote className="wg-quote-text">
                               {selectedQuote.quote}
                             </blockquote>
-                            <p className="hint">
-                              坐标 [start16, end16) = [{selectedQuote.start16},{' '}
-                              {selectedQuote.end16}) · UTF-16 代码单元 · SHA-256 已匹配
-                              quoteHash（{selectedQuote.elementId}）
-                            </p>
                           </>
                         ) : (
                           <p className="notice notice-warn">
@@ -1619,15 +1604,14 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                         </ul>
                       </div>
                     )}
-                    {selectedDetail.operands.length > 0 && (
+                    {otherOperands.length > 0 && (
                       <div className="wg-operand-list">
-                        <h4>操作数 / 成员（renderInput.edges）</h4>
+                        <h4>关联节点</h4>
                         <ul>
-                          {selectedDetail.operands.map((operand) => (
+                          {otherOperands.map((operand) => (
                             <li key={`${operand.role}-${operand.ordinal}-${operand.from}`}>
-                              <span className="badge badge-muted">{operand.ordinal}</span>{' '}
-                              {operandLabel(operand.role)} → <strong>{operand.label}</strong>{' '}
-                              <small>({operand.from})</small>
+                              {operandLabel(operand.role).split(' · ').at(-1)} · <button type="button" className="wg-jump"
+                                onClick={() => locateBusinessNode(operand.from)}>{operand.label} →</button>
                             </li>
                           ))}
                         </ul>
@@ -1651,29 +1635,60 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                             : `折叠子结构（${selectedCollapseCount} 节点）`}
                         </button>
                       )}
-                    <div className="wg-missing" data-missing-fields="true">
-                      <strong>接口未提供字段（不补造详情）</strong>
-                      <ul>
-                        {missingDetailFields.map((field) => (
-                          <li key={field}>{field}</li>
-                        ))}
-                      </ul>
-                    </div>
+                    <details>
+                      <summary>节点技术详情</summary>
+                      {selectedQuotes.filter(q => q.verified).map(q =>
+                        <p key={q.elementId}>原文 [{q.start16}, {q.end16}) · UTF-16 · 引文校验通过</p>)}
+                      <dl className="wg-detail-grid">
+                        <div>
+                          <dt>稳定 ID</dt>
+                          <dd>
+                            <code>{selectedDetail.node.id}</code>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>回查 ID（originNodeIds）</dt>
+                          <dd>
+                            <code>
+                              {(selectedDetail.node.originNodeIds.length > 0
+                                ? selectedDetail.node.originNodeIds
+                                : [selectedDetail.node.id]
+                              ).join(' , ')}
+                            </code>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>层号</dt>
+                          <dd>{selectedDetail.node.layer}</dd>
+                        </div>
+                        <div>
+                          <dt>布局坐标 / 尺寸</dt>
+                          <dd>
+                            ({formatNumber(selectedDetail.node.x)},{' '}
+                            {formatNumber(selectedDetail.node.y)}) ·{' '}
+                            {formatNumber(selectedDetail.node.width)}×
+                            {formatNumber(selectedDetail.node.height)}
+                          </dd>
+                        </div>
+                      </dl>
+                      <div className="wg-missing" data-missing-fields="true">
+                        <strong>当前未提供的信息</strong>
+                        <ul>
+                          {missingDetailFields.map((field) => (
+                            <li key={field}>{field}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </details>
                   </div>
-                ) : (
-                  <p className="muted">
-                    点击图中节点，或从「节点定位」选择节点查看详情。命题框只显示序号，类型统一在本侧栏查看。
-                  </p>
-                )}
+                ) : null}
+                </div>
               </section>
 
               {activeView === 'FULL' ? (
                 <>
-                  <details className="panel wg-types-panel">
-                    <summary>要素类型 · {elementNodes.length}</summary>
-                    <p className="hint">
-                      选择下方条目，在图中定位对应要素。
-                    </p>
+                  <section className="panel wg-types-panel">
+                    <h2>原句与要素 <small>{elementNodes.length}</small></h2>
                     {elementNodes.length === 0 ? (
                       <p className="muted">响应中没有命题或非命题要素。</p>
                     ) : (
@@ -1684,33 +1699,24 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                               type="button"
                               className="wg-type-item"
                               data-type-node={node.id}
+                              aria-pressed={selectedDetail?.inputNodes.some(item => item.id === node.id) ?? false}
+                              title={roundQuotes?.get(node.id)?.verified ? roundQuotes.get(node.id)?.quote ?? undefined : undefined}
                               onClick={() => locateBusinessNode(node.id)}
                             >
                               <strong>{node.label || node.id}</strong>
-                              <span
-                                className={
-                                  node.kind === 'NON_PROPOSITION'
-                                    ? 'badge badge-muted'
-                                    : 'badge badge-ok'
-                                }
-                              >
-                                {node.typeCode ?? '—'}
+                              <span className="pp-tag" data-element={elementGroup(node.typeCode ?? '')}>
+                                {typeLabel(node.typeCode)}
                               </span>
-                              <span>{typeLabel(node.typeCode)}</span>
-                              <small className="muted">
-                                {node.kind === 'NON_PROPOSITION'
-                                  ? '非命题 · 不参与连线'
-                                  : '命题'}
-                              </small>
+                              {roundQuotes?.get(node.id)?.verified && <span className="wg-row-text">{roundQuotes.get(node.id)?.quote}</span>}
                             </button>
                           </li>
                         ))}
                       </ul>
                     )}
-                  </details>
+                  </section>
 
-                  <details className="panel wg-legend-panel">
-                    <summary>关系表达式 · 图例对照</summary>
+                  <section className="panel wg-legend-panel">
+                    <h2>关系定位 <small>{drawing.legend.length}</small></h2>
                     {drawing.legend.length === 0 ? (
                       <p className="muted">当前可见关系为空（无关系连线或关系已被折叠）。</p>
                     ) : (
@@ -1726,14 +1732,15 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                             </dt>
                             <dd>
                               {group.expressions.map((expression) => (
-                                <code key={expression.edgeId}>{expression.text}</code>
+                                <button className="wg-jump" type="button" key={expression.edgeId}
+                                  onClick={() => locateNode(group.relationNodeId)}>{expression.text} →</button>
                               ))}
                             </dd>
                           </div>
                         ))}
                       </dl>
                     )}
-                  </details>
+                  </section>
                 </>
               ) : (
                 <PropositionDistributionPanel data={activeGraph} />
@@ -1783,14 +1790,14 @@ function VersionPanel({
         ) : (
           <span className="badge badge-ok">正式图示</span>
         )}
-        <span className="badge badge-muted">只读</span>
-        <span className={layout.exportReady ? 'badge badge-ok' : 'badge badge-warn'}>
-          {layout.exportReady ? '满足导出条件' : '不满足导出条件'}
-        </span>
-        <span className="badge badge-muted">布局算法 v{layout.algorithmVersion}</span>
+        <span>命题 {propositionCount}</span>
+        {!isRound && <><span>非命题 {nonPropositionCount}</span><span>关系 {relationCount}</span></>}
+        <span>指南 {meta.gRev.replace(/^gRev-/, '')}</span>
+        <span className="badge badge-locked">图示只读</span>
       </div>
       <details className="wg-provenance">
-        <summary>{meta.caseNo || '案号未提供'}　·　版本与来源</summary>
+        <summary>版本与来源</summary>
+        <span className="badge badge-muted">布局算法 v{layout.algorithmVersion}</span>
         <dl className="meta-grid">
         <div>
           <dt>案号</dt>
@@ -1860,13 +1867,12 @@ function VersionPanel({
       </details>
       {isRound ? (
         <p className="notice notice-warn" data-round-nonformal-notice="true">
-          命题轮视图为非正式派生视图：只显示冻结命题与类型分布，不显示关系，不携带关系轮版本 rRev /
-          定稿标识 finalId，不可导出。
+          此视图仅展示已冻结的命题与类型分布。请切回完整视图查看关系并导出。
         </p>
       ) : (
         meta.preview && (
           <p className="notice notice-warn">
-            当前响应标记为未定稿预览（preview=true、半透明）；正式页不提供导出入口。
+            当前仅供预览，定稿后可按权限导出。
           </p>
         )
       )}

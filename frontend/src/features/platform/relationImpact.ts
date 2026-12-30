@@ -9,6 +9,8 @@ export function rankFormalRelationReport(
   report: Report,
   context: AdjudicationContext,
 ): RelationImpactRanking | null {
+  // One submission can be reviewed against the document, but has no pair to rank.
+  if (!Array.isArray(report.versions) || report.versions.length < 2) return null
   const binding = {
     reportId: report.reportId,
     pRev: report.pRev ?? '',

@@ -1,4 +1,4 @@
-import { Count } from '../relation-render/paper/Count'
+import { elementGroup } from '../../elementGroup'
 import { useState } from 'react'
 
 type Interval = { start16: number; end16: number }
@@ -92,7 +92,8 @@ function range(value: Interval) {
 }
 
 function elementValue(value: ElementValue | null) {
-  return value ? <>{value.typeCode} · {range(value.range)} · {value.text}</> : '—'
+  return value ? <><strong className="tp-result-type" data-element={elementGroup(value.typeCode)}>
+    {value.typeCode}</strong> <small>{range(value.range)}</small> {value.text}</> : '—'
 }
 
 function elementKey(row: ElementRow) {
@@ -100,30 +101,42 @@ function elementKey(row: ElementRow) {
 }
 
 /** Host applications only pass a report after verifying standard publication and object access. */
-export function TeachingReportPanel({ report, explanations = [], knowledgePointHref }: {
+export function TeachingReportPanel({ report, explanations = [], knowledgePointHref, teacher = false, elementsOnly, attemptId, paramsDigest }: {
   report: TeachingComparisonReport
+  teacher?: boolean
+  elementsOnly?: boolean
+  attemptId?: string
+  paramsDigest?: string
   explanations?: TeachingExplanation[]
   knowledgePointHref?: (knowledgePointId: string) => string | undefined
 }) {
   const overview = report.overview
   const comparable = overview.dimensions.filter(row => row.comparable > 0)
   const hasComparableRelations = comparable.some(row => row.dimension === 'relation')
+  const omitRelations = elementsOnly && !hasComparableRelations && !report.excludedRelations.length &&
+    !report.relationDifferences.length && !overview.dimensions.some(row => row.dimension === 'relation' && row.excluded)
+  const dimensions = omitRelations ? overview.dimensions.filter(row => row.dimension === 'element') : overview.dimensions
+  const weights = <>配置权重：要素 {percent(overview.weights.element)} / 关系 {percent(overview.weights.relation)}</>
   return <>
     <section className="panel" aria-label="一致率概览">
       <h2>作答与标准比对</h2>
       <p>总一致率 {percent(overview.overallRate)}</p>
-      <p>配置权重：要素 {percent(overview.weights.element)} / 关系 {percent(overview.weights.relation)}</p>
+      {comparable.length !== 1 && <p>{weights}</p>}
       {comparable.length === 1 &&
         <p>本报告仅{dimensionNames[comparable[0].dimension]}可比，有效权重为 100%。</p>}
-      <p>题目 {report.questionId} · 文书 {report.dRev} · 指南 {report.gRev} · 标准集 {overview.standardSetId} · 标准版 {overview.sRev}
-        {' · 算法 '}{overview.algorithmVersion}</p>
+      <details className="tp-report-meta"><summary>比对依据与版本</summary>
+        {comparable.length === 1 && <div>{weights}</div>}
+        题目 {report.questionId} · 文书 {report.dRev} · 指南 {report.gRev} · 标准集 {overview.standardSetId} · 标准版 {overview.sRev}
+        {' · 算法 '}{overview.algorithmVersion}
+        <div>{attemptId && <>作答 {attemptId} · </>}报告 {overview.reportId}{paramsDigest && <> · 参数摘要 {paramsDigest}</>}</div>
+      </details>
       <div className="table-wrap">
         <table className="data-table">
           <caption>各维度一致率</caption>
           <thead><tr><th scope="col">维度</th><th scope="col">一致 / 可比</th>
             <th scope="col">一致率</th><th scope="col">排除数</th></tr></thead>
-          <tbody>{overview.dimensions.map(row => <tr key={row.dimension}>
-            <th scope="row">{dimensionNames[row.dimension]}</th><td><Count value={row.consistent}/> / <Count value={row.comparable}/></td>
+          <tbody>{dimensions.map(row => <tr key={row.dimension}>
+            <th scope="row">{dimensionNames[row.dimension]}</th><td>{row.consistent} / {row.comparable}</td>
             <td>{row.score === null ? '不适用' : percent(row.score)}</td><td>{row.excluded}</td>
           </tr>)}</tbody>
         </table>
@@ -135,8 +148,8 @@ export function TeachingReportPanel({ report, explanations = [], knowledgePointH
       <h2>逐要素对照</h2>
       <div className="table-wrap">
         <table className="data-table">
-          <thead><tr><th scope="col">标准</th><th scope="col">本人作答</th><th scope="col">差异</th></tr></thead>
-          <tbody>{report.elements.map(row => <tr key={elementKey(row)}>
+          <thead><tr><th scope="col">标准</th><th scope="col">{teacher ? '学生作答' : '本人作答'}</th><th scope="col">差异</th></tr></thead>
+          <tbody>{report.elements.map(row => <tr key={elementKey(row)} data-different={row.differences.length > 0 || undefined}>
             <td>{elementValue(row.standard)}</td><td>{elementValue(row.answer)}</td>
             <td>{row.differences.length ? row.differences.map(code => elementNames[code]).join('、') : '一致'}</td>
           </tr>)}</tbody>
@@ -144,17 +157,17 @@ export function TeachingReportPanel({ report, explanations = [], knowledgePointH
       </div>
       {!report.elements.length && <p className="muted">没有可列出的要素。</p>}
     </section>
-    <section className="panel">
+    {!omitRelations && <section className="panel">
       <h2>关系差异</h2>
       {report.relationDifferences.length === 0 ? <p className="muted">
         {hasComparableRelations ? '可比关系未发现差异。' : '没有可比关系。'}
       </p> :
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th scope="col">差异</th><th scope="col">标准</th><th scope="col">本人作答</th></tr></thead>
+            <thead><tr><th scope="col">差异</th><th scope="col">标准</th><th scope="col">{teacher ? '学生作答' : '本人作答'}</th></tr></thead>
             <tbody>{report.relationDifferences.map(row => <tr
               key={JSON.stringify([row.standard?.relationId, row.answer?.relationId])}>
-              <td>{relationNames[row.difference]}</td><td>{row.standard?.expression ?? '—'}</td>
+              <td className="tp-result-diff">{relationNames[row.difference]}</td><td>{row.standard?.expression ?? '—'}</td>
               <td>{row.answer?.expression ?? '—'}</td>
             </tr>)}</tbody>
           </table>
@@ -167,7 +180,7 @@ export function TeachingReportPanel({ report, explanations = [], knowledgePointH
           {row.excludedChildIds.length > 0 && <> · 不可比子关系 {row.excludedChildIds.join('、')}</>}
         </li>)}</ul>
       </>}
-    </section>
+    </section>}
   </>
 }
 
@@ -211,17 +224,20 @@ export function TeachingLearningPanel({ summary }: { summary: TeachingClassSumma
   return <>
     <section className="panel" aria-label="班级学情概览">
       <h2>班级学情</h2>
-      <p>题目 {summary.cohort.questionId} · {attemptPolicyNames[summary.attemptPolicy]}
-        {' · 标准集 '}{summary.cohort.standardSetId} · 标准版 {summary.cohort.sRev} · 算法 {summary.cohort.algorithmVersion}
-        {' · 配置权重 '}{percent(summary.cohort.weights.element)} / {percent(summary.cohort.weights.relation)}</p>
-      <dl>
-        <dt>布置人数</dt><dd>{summary.assigned}</dd>
-        <dt>提交人数及提交率</dt><dd><Count value={summary.submitted}/> · {percent(summary.submissionRate)}</dd>
-        <dt>已取得报告 / 纳入当前一致率</dt><dd>{summary.reported} / {summary.comparable}</dd>
-        <dt>已提交但无报告 / 有报告但未纳入</dt><dd>{summary.submittedWithoutReport} / {summary.reportedWithoutComparableResult}</dd>
-        {summary.pendingComparison != null && <><dt>待比对人数</dt><dd>{summary.pendingComparison}</dd></>}
-        <dt>平均一致率</dt><dd>{percent(summary.averageConsistency)}</dd>
+      <dl className="tp-result-summary">
+        <div><dt>平均一致率</dt><dd>{percent(summary.averageConsistency)}</dd></div>
+        <div><dt>提交人数及提交率</dt><dd>{summary.submitted} · {percent(summary.submissionRate)}</dd></div>
+        <div><dt>已取得报告 / 纳入当前一致率</dt><dd>{summary.reported} / {summary.comparable}</dd></div>
+        <div><dt>布置人数</dt><dd>{summary.assigned}</dd></div>
+        {summary.pendingComparison != null && <div><dt>待比对人数</dt><dd>{summary.pendingComparison}</dd></div>}
+        <div><dt>已提交但无报告 / 有报告但未纳入</dt><dd>{summary.submittedWithoutReport} / {summary.reportedWithoutComparableResult}</dd></div>
       </dl>
+      <details className="tp-report-meta">
+        <summary>统计口径与版本</summary>
+        题目 {summary.cohort.questionId} · {attemptPolicyNames[summary.attemptPolicy]}
+        {' · 标准集 '}{summary.cohort.standardSetId} · 标准版 {summary.cohort.sRev} · 算法 {summary.cohort.algorithmVersion}
+        {' · 配置权重 '}{percent(summary.cohort.weights.element)} / {percent(summary.cohort.weights.relation)}
+      </details>
       {summary.smallSample && <p className="notice notice-warn">样本过小，统计结论仅供参考。</p>}
     </section>
     <section className="panel">

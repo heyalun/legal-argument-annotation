@@ -108,3 +108,42 @@ test('会话过期返回 401 时清理本地登录态', async () => {
     globalThis.fetch = originalFetch
   }
 })
+
+test('重连期间保留会话，后端重启后由 auth/me 的 401 回到登录页', async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    setSession('tok_before_restart', 'u_creator')
+    globalThis.fetch = async () => jsonResponse(503, { error: { code: 'WRITE_UNAVAILABLE' } })
+    await assert.rejects(() => apiRequest('auth/me'), { status: 503 })
+    assert.equal(getSessionToken(), 'tok_before_restart')
+    globalThis.fetch = async () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED' } })
+    await assert.rejects(() => apiRequest('auth/me'), { status: 401 })
+    assert.equal(getSessionToken(), '')
+  } finally {
+    globalThis.fetch = originalFetch
+    clearSession()
+  }
+})
+
+test('旧请求晚到的 401 不会清掉刚登录的新会话，失败的写请求不会自动重发', async () => {
+  const originalFetch = globalThis.fetch
+  let writes = 0
+  try {
+    setSession('tok_old', 'u_creator')
+    globalThis.fetch = async () => {
+      setSession('tok_new', 'u_student')
+      return jsonResponse(401, { error: { code: 'UNAUTHENTICATED' } })
+    }
+    await assert.rejects(() => apiRequest('annotation/tasks'), { status: 401 })
+    assert.equal(getSessionToken(), 'tok_new')
+    globalThis.fetch = async () => {
+      writes++
+      return jsonResponse(503, { error: { code: 'WRITE_UNAVAILABLE' } })
+    }
+    await assert.rejects(() => apiRequest('teaching/attempts/att_test', { method: 'PUT', body: {} }), { status: 503 })
+    assert.equal(writes, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+    clearSession()
+  }
+})

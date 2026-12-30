@@ -29,7 +29,7 @@ test('真实命题草稿接口：显式用途、归属与草稿 ETag、哈希、
     const markup = renderToStaticMarkup(createElement(PropositionWritePanel, {
       source, actorId: 'p1', operation: op, onSubmitted() {}, onDirtyChange() {}, onBusyChange() {},
     }))
-    assert.match(markup, /开通或继续草稿/)
+    assert.match(markup, /开始标注/)
     assert.doesNotMatch(markup, /确认提交/)
 
     const draft = { draftId: 'd', workId: 'w', ownerId: 'p1', kind: 'PROPOSITION', operation: op,
@@ -46,6 +46,17 @@ test('真实命题草稿接口：显式用途、归属与草稿 ETag、哈希、
     assert.deepEqual(JSON.parse(calls[1].init.body), { kind: 'PROPOSITION', operation: op })
     assert.equal(calls[1].init.headers['Idempotency-Key'], 'open-key')
     assert.deepEqual(await flow.readContent(source, opened.content), { elements: [], reason: '', guideClauses: [] })
+    const beforeResume = calls.length
+    responses = [draft]
+    const restored = await flow.resumeDraft(source, 'p1', op, 'd', () => true)
+    assert.equal(restored.draftId, 'd')
+    assert.equal(calls.length, beforeResume + 1)
+    assert.equal(calls.at(-1).init.method, 'GET')
+    assert.match(calls.at(-1).url, /drafts\/d$/)
+    for (const invalid of [{ownerId:'p2'}, {submitted:true}, {operation:'ADJUDICATE_PROPOSITION'}, {draftId:'unrelated'}]) {
+      responses = [{...draft, ...invalid}]
+      await assert.rejects(flow.resumeDraft(source,'p1',op,'d',()=>true), /身份/)
+    }
     const elements = flow.initialElements(source)
     assert.equal(elements.length, 2)
     assert.equal(elements[0].typeCode, '')

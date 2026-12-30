@@ -50,6 +50,22 @@ class PlatformReasoningContextTest {
     putActor("outsider", "PROPOSITION_ADJUDICATOR");
   }
 
+  @Test
+  void assignmentCandidatesRequireAssignmentControlAndMatchRoundRoles() throws Exception {
+    WorkItem item = work("w_staff", "PENDING_ELEMENT_ANNOTATION");
+    putActor("owner", "TASK_CREATOR");
+    item.assigned("TASK_CREATOR").add("owner");
+    store.task("t_ctx").createdBy = "owner";
+    String url = BASE + "w_staff/assignment-candidates";
+    assertEquals(404, getReq(url, "outsider").getResponse().getStatus());
+    assertEquals(403, getReq(url, "pa1").getResponse().getStatus());
+    var result = getReq(url, "owner");
+    assertEquals(200, result.getResponse().getStatus(), raw(result));
+    assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+    assertEquals(mapper.valueToTree(List.of("pa1", "pa2")), json(result).at("/PROPOSITION/annotators"));
+    assertEquals(mapper.valueToTree(List.of("ra")), json(result).at("/RELATION/annotators"));
+  }
+
   private void putActor(String id, String... roles) {
     store.putActor(new Actor(id, new LinkedHashSet<>(List.of(roles)), null));
   }

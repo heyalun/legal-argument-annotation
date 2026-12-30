@@ -95,7 +95,7 @@ export function ConfirmHost() {
         <h2 id={`confirm-title-${request.id}`}>{request.title}</h2>
         <p id={`confirm-message-${request.id}`}>{request.message}</p>
         <div className="form-actions confirm-actions">
-          <button ref={cancelRef} type="button" className="btn btn-secondary" onClick={() => close(false)}>
+          <button ref={cancelRef} type="button" className="btn btn-secondary" onClick={() => close(false)} data-back={request.cancelLabel.startsWith('返回') || undefined}>
             {request.cancelLabel}
           </button>
           <button

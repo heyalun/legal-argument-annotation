@@ -1208,7 +1208,8 @@ public final class InMemoryInputPlatformFacade implements InputPlatformFacade {
         && Character.isLowSurrogate(text.charAt(offset16));
   }
 
-  private static final class WorkCutState {
+  public static final class WorkCutState {
+    private WorkCutState() { this(null); }
     final String workId;
     final List<String> allCRevs = new ArrayList<>();
     final Map<String, String> latestSubmittedCRevByOwner = new LinkedHashMap<>();
@@ -1227,4 +1228,36 @@ public final class InMemoryInputPlatformFacade implements InputPlatformFacade {
       this.workId = workId;
     }
   }
+
+  /** 单机教学演示的完整快照，仅用于同一实例的序列化与恢复。 */
+  public record LocalState(
+      Map<String,GuideText> guideTexts, Map<String,GuideRecord> guidesByRev,
+      Map<String,GuideRecord> guidesByVersion,
+      Map<String,DocumentExtractor.DocumentRevision> docsByKey,
+      Map<String,String> docFullTextsByKey,
+      Map<String,CutRevisionEditor.CutRevision> cutsByRev,
+      Map<String,String> cutDocKeyByRev, Map<String,WorkCutState> workCutStates) {}
+
+  public synchronized LocalState localState() {
+    return new LocalState(
+        new LinkedHashMap<>(guideTexts), new LinkedHashMap<>(guidesByRev),
+        new LinkedHashMap<>(guidesByVersion), new LinkedHashMap<>(docsByKey),
+        new LinkedHashMap<>(docFullTextsByKey), new LinkedHashMap<>(cutsByRev),
+        new LinkedHashMap<>(cutDocKeyByRev), new LinkedHashMap<>(workCutStates));
+  }
+  public synchronized void loadLocal(LocalState s) {
+    if(!s.docsByKey.keySet().equals(s.docFullTextsByKey.keySet()) ||
+       !s.cutsByRev.keySet().equals(s.cutDocKeyByRev.keySet()) ||
+       !s.docsByKey.keySet().containsAll(s.cutDocKeyByRev.values()))
+      throw new IllegalStateException("Missing document or cut data");
+    guideTexts.clear(); guideTexts.putAll(s.guideTexts);
+    guidesByRev.clear(); guidesByRev.putAll(s.guidesByRev);
+    guidesByVersion.clear(); guidesByVersion.putAll(s.guidesByVersion);
+    docsByKey.clear(); docsByKey.putAll(s.docsByKey);
+    docFullTextsByKey.clear(); docFullTextsByKey.putAll(s.docFullTextsByKey);
+    cutsByRev.clear(); cutsByRev.putAll(s.cutsByRev);
+    cutDocKeyByRev.clear(); cutDocKeyByRev.putAll(s.cutDocKeyByRev);
+    workCutStates.clear(); workCutStates.putAll(s.workCutStates);
+  }
+
 }

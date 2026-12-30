@@ -1,3 +1,4 @@
+import { readReceipt, type Receipt } from './receipt'
 import { createContext, useEffect, useState } from 'react'
 import { apiRequest } from '../../api/client'
 import { useActorId } from '../../api/useActor'
@@ -6,6 +7,7 @@ import { useTaskOwner, type MeView } from './access'
 import { loadAssignment, stages, workRights } from './stages'
 
 type WorkDetail = {
+  receipt?: Receipt
   workId: string
   taskId?: string
   docId?: string
@@ -52,7 +54,8 @@ export function useWorkNavigation(workId: string | null, me: MeView | null, over
     apiRequest<WorkDetail>(`annotation/works/${encodeURIComponent(workId)}`)
       .then(async data => {
         const assignment = active && data.taskId ? await loadAssignment(data.taskId, data.workId).catch(() => undefined) : undefined
-        return { ...data, assignment }
+        const receipt = overview && active ? await readReceipt(requestActor, data.workId, data.state, apiRequest) : undefined
+        return { ...data, assignment, receipt }
       })
       .then((data) => {
         if (active) {
@@ -83,7 +86,7 @@ export function useWorkNavigation(workId: string | null, me: MeView | null, over
       case 'input': return rights.pa || rights.annotateP
       case 'compare': return (rights.pa && step >= 3) || (rights.ra && step >= 5)
       case 'proposition': return step >= 3
-      case 'graph': return !!work.activePRev || work.state === 'FINALIZED'
+      case 'graph': return work.state === 'FINALIZED'
       default: return false
     }
   }

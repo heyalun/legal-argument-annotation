@@ -212,6 +212,21 @@ export function localExportName(
   return filename.slice(0, -4) + '_' + suffix + '.zip'
 }
 
+/** Only the local copy is renamed. Keep the server filename and the receipt unchanged. */
+export function suggestedDocumentName(filename: string, caseNo?: string) {
+  const prefix = caseNo?.trim()
+  return prefix && filename.startsWith(prefix + '_' + prefix + '_')
+    ? filename.slice(prefix.length + 1) : filename
+}
+
+export function localNameIssue(stem: string, ext: string) {
+  if (!stem.trim()) return '请填写文件名。'
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(stem)) return '文件名不能包含路径、引号或特殊符号。'
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(stem) || /[. ]$/.test(stem)) return '请更换文件名，末尾不能有空格或句点。'
+  if (new TextEncoder().encode(stem + ext).length > 255) return '文件名过长，请缩短后重试。'
+  return ''
+}
+
 export function triggerBrowserDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')

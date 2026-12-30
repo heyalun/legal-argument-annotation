@@ -40,18 +40,32 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
   const last = Math.max(0,...levels.values())+1
   for (const p of points) {
     const key=keyOf({kind:'PROPOSITION',id:p.id})
+    if (!premises.has(key) && !targets.has(key)) {
+      nodes.set(key,{ key, x:0, y:0, label:'p'+p.seq+' · '+p.type, title:p.text })
+      continue
+    }
     add(key,targets.has(key) && !premises.has(key) ? last : 0,'p'+p.seq+' · '+p.type,p.text)
   }
   for (const r of rows) add(keyOf({kind:'RELATION',id:r.relationId}),levels.get(r.relationId)!,
     '#'+r.seq+' '+names[r.kind],r.expression,r.kind)
   // Keep the initial lanes separate from all presentation-only drag offsets.
   const bottom=new Map<number,number>()
-  for (const row of [...rows].sort((a,b)=>levels.get(a.relationId)!-levels.get(b.relationId)!)) {
+  const relationLevel = (row: Row) => levels.get(row.relationId) ?? 0
+  const sourceY = (row: Row) => {
+    const inputs = row.operands.filter(o => o.role !== 'TARGET')
+    return inputs.reduce((sum, o) => sum + (nodes.get(keyOf(o))?.y ?? 0),0)/Math.max(1,inputs.length)
+  }
+  // Within a column, follow the order of premises rather than the order in which arrows were saved.
+  for (const row of [...rows].sort((a,b) => relationLevel(a)-relationLevel(b) || sourceY(a)-sourceY(b))) {
     const n=nodes.get(keyOf({kind:'RELATION',id:row.relationId}))!
-    const ys=row.operands.map(o=>nodes.get(keyOf(o))?.y).filter((y):y is number=>y!==undefined)
-    if (ys.length) n.y=Math.max(bottom.get(n.x) ?? 44,ys.reduce((a,b)=>a+b,0)/ys.length)
+    n.y=Math.max(bottom.get(n.x) ?? 44,sourceY(row))
     bottom.set(n.x,n.y+82)
   }
+  // Keep unconnected elements in compact rows below the graph, never in the path of a connector.
+  const free = Array.from(nodes.values()).filter(n => !n.kind && !premises.has(n.key) && !targets.has(n.key))
+  const occupied = Array.from(nodes.values()).filter(n => n.kind || premises.has(n.key) || targets.has(n.key))
+  const baseline = occupied.length ? Math.max(...occupied.map(n => n.y)) + 88 : 44
+  free.forEach((node,i) => { node.x = 84 + (i % 3)*165; node.y = baseline + Math.floor(i/3)*65 })
   const all = Array.from(nodes.values())
   for (const node of all) Object.assign(node,positions.get(node.key))
   const width = Math.max(400,...all.map(n=>n.x+100))
@@ -60,14 +74,14 @@ export function DraftMap({points,rows,levels,selected,available,pick,prompt,disa
   return <article className="rr-map">
     <header><strong>草稿图 · {prompt}</strong>
       <button type="button" onClick={()=>move(new Map())}>还原布局</button></header>
-    <small>点选节点与下方表单同步，拖动仅调整本页位置。保存后更新连线，提交前仍需刷新并核查。</small>
+    <small>点选节点可选端点，拖动仅调整布局。</small>
     <div className="paper-tools" role="toolbar" aria-label="草稿图视图">
       <button type="button" onClick={()=>setZoom(Math.max(.2, zoom-.1))} aria-label="缩小草稿图">−</button>
       <button type="button" onClick={()=>setZoom(1)}>{Math.round(zoom*100)}%</button>
       <button type="button" onClick={()=>setZoom(Math.min(2, zoom+.1))} aria-label="放大草稿图">＋</button>
       <button type="button" onClick={()=>setZoom(Math.min(1,(canvas.current!.clientWidth-4)/width,352/height))}>适应窗口</button>
       <button type="button" disabled={!selected.length} onClick={()=>{
-        const node = nodes.get(selected[selected.length-1]), el = canvas.current
+        const node = nodes.get([...selected].reverse().find(Boolean) ?? ''), el = canvas.current
         if (el && node) el.scrollTo({left:node.x*zoom-el.clientWidth/2,top:node.y*zoom-el.clientHeight/2,
           behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
       }}>定位选中</button>

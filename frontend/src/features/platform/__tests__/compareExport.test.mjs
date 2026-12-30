@@ -27,6 +27,8 @@ const { loadCompareReports, submitCompareAction } = await import('../compareActi
 const {
   fetchExportFile,
   localExportName,
+  suggestedDocumentName,
+  localNameIssue,
   parseContentDispositionFilename,
   submitExportJob,
 } = await import('../exportActions.ts')
@@ -39,6 +41,17 @@ test('整任务本地文件名区分格式、批次并保留分卷，单文书�
   assert.equal(localExportName('任务_part02.zip', job), '任务_part02_CSV_exp_400.zip')
   assert.equal(localExportName(name, { ...job, range: 'SINGLE_DOCUMENT' }), name)
   assert.equal(localExportName('摘要.pdf', job), '摘要.pdf')
+})
+
+test('单文书下载时仅移除重复的完整案号，合法扩展名沿用原文件', () => {
+  const doc = '(2026)苏0106民初9601号'
+  assert.equal(suggestedDocumentName(doc+'_'+doc+'_R-01_DIAGRAM.svg',doc),doc+'_R-01_DIAGRAM.svg')
+  assert.equal(suggestedDocumentName('原文_'+doc+'_R-01.svg',doc),'原文_'+doc+'_R-01.svg')
+  assert.equal(suggestedDocumentName('文书_文书.json',doc),'文书_文书.json')
+  assert.equal(localNameIssue('任务3·论证图示', '.svg'), '')
+  for (const bad of ['../test', 'abc\\test', '', '  ', '案号:', 'NUL', 'a.', '是'.repeat(90)]) {
+    assert.ok(localNameIssue(bad, '.svg'))
+  }
 })
 
 function jsonResponse(status, payload) {

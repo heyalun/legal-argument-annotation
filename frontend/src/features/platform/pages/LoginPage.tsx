@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest, setSession } from '../../../api/client'
 import { useRouter } from '../../../router'
 
@@ -37,14 +37,24 @@ export function LoginPage() {
   const { navigate } = useRouter()
   const [actorId, setActorId] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const actorRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (submitting) return
     const trimmed = actorId.trim()
-    if (!trimmed || !password) {
-      setError('请输入账号与密码。')
+    if (!trimmed) {
+      setError('请输入账号。')
+      actorRef.current?.focus()
+      return
+    }
+    if (!password) {
+      setError('请输入密码。')
+      passwordRef.current?.focus()
       return
     }
     setSubmitting(true)
@@ -59,6 +69,8 @@ export function LoginPage() {
       navigate('/platform')
     } catch (failure) {
       setError(loginErrorMessage(failure))
+      passwordRef.current?.focus()
+      passwordRef.current?.select()
     } finally {
       setSubmitting(false)
     }
@@ -66,46 +78,85 @@ export function LoginPage() {
 
   return (
     <div className="login-shell">
-      <form className="login-card" onSubmit={submit}>
+      <form className="login-card" onSubmit={submit} aria-busy={submitting}>
         <div className="brand login-brand">
-          <span className="brand-mark">LA</span>
+          <span className="brand-mark" aria-hidden="true">LA</span>
           <span>
             <strong>法律论证标注与教学支持系统</strong>
             <small>统一身份认证</small>
           </span>
         </div>
-        <h1>登录</h1>
-        <p className="login-hint">
-          请使用管理员分配的账号和密码登录。退出登录或重置密码后需要重新登录。
-        </p>
-        {error && (
-          <div className="login-error" role="alert">
-            {error}
-          </div>
-        )}
+        <div>
+          <h1>登录</h1>
+          <p className="login-hint">登录后进入标注工作台或教学支持。</p>
+        </div>
         <div className="login-field">
           <label htmlFor="login-actor-id">账号</label>
           <input
-            required id="login-actor-id"
+            ref={actorRef}
+            id="login-actor-id"
             value={actorId}
-            onChange={(event) => setActorId(event.target.value)}
+            onChange={(event) => {
+              setActorId(event.target.value)
+              if (error) setError(null)
+            }}
             autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             autoFocus
+            disabled={submitting}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'login-error' : undefined}
+            placeholder="请输入账号"
           />
         </div>
         <div className="login-field">
           <label htmlFor="login-password">密码</label>
-          <input
-            required id="login-password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-          />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              ref={passwordRef}
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                if (error) setError(null)
+              }}
+              autoComplete="current-password"
+              disabled={submitting}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'login-error' : undefined}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((value) => !value)}
+              disabled={submitting}
+              style={{ flexShrink: 0 }}
+            >
+              {showPassword ? '隐藏' : '显示'}
+            </button>
+          </div>
         </div>
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={submitting}
+          style={{ width: '100%' }}
+        >
           {submitting ? '正在登录…' : '登录'}
         </button>
+        {error && (
+          <div className="login-error notice notice-error" id="login-error" role="alert">
+            {error}
+          </div>
+        )}
+        <p className="login-hint" style={{ margin: 0 }}>
+          账号由管理员创建和分配；忘记密码或账号停用请联系管理员重置。
+        </p>
       </form>
     </div>
   )

@@ -23,7 +23,7 @@ export function TeachingLegend() {
     <section className="rr-legend" aria-label="关系图例与符号速查">
       <header>
         <h2>法律论证关系图例</h2>
-        <span>指南 v1.2　·　合成示例　·　只读</span>
+        <span>指南 v1.2 · 合成示例　<span className="badge badge-locked">只读</span></span>
       </header>
       <div className="rr-figure">
         <div className="rr-scroll">
