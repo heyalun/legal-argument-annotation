@@ -1907,7 +1907,8 @@ public class PlatformCommandController {
     kernel.requireWriteScope(actor, work, "ADJUDICATE_PROPOSITION");
     kernel.requireNotArchived(work);
 
-    CutContext cut = projectCutContext(workId, work.cut);
+    Optional<CutContext> inputCut = projectCutContext(workId);
+    CutContext cut = inputCut.orElse(work.cut);
     String route;
 
     if ("CUT_VERIFYING".equals(work.state)) {
@@ -1944,6 +1945,10 @@ public class PlatformCommandController {
     kernel.requireBasePRev(payload, work);
     InputPlatformFacade.PropositionBindingCutPayload projection =
         resolveBindingProjection(workId);
+    // 有实际切割校验记录时，必须先生成统一版。否则下一阶段无法读取分句。
+    if (projection == null && inputCut.isPresent()) {
+      throw kernel.rejectStage(work, "尚未生成统一切分版，不能进入命题标注", "先选择基准并生成统一切分版");
+    }
     PropositionBinding preparedBinding =
         projection == null ? null : prepareBindingFromInput(work, projection);
 
@@ -2025,15 +2030,15 @@ public class PlatformCommandController {
    * 输入域已产出切割校验快照时以其回填平台 CutContext（T02→T03/T04 门禁唯一口径，不在平台层重复计算
    * 差异率与争议轮次）；尚未接入输入状态时沿用工作项既有 cut 值，保持既有行为不变。
    */
-  private CutContext projectCutContext(String workId, CutContext fallback) {
+  private Optional<CutContext> projectCutContext(String workId) {
     InputPlatformFacade input = inputFacadeProvider.getIfAvailable();
     if (input == null) {
-      return fallback;
+      return Optional.empty();
     }
     Optional<InputPlatformFacade.CutVerificationSnapshot> found =
         input.getCutVerificationSnapshot(workId);
     if (found.isEmpty()) {
-      return fallback;
+      return Optional.empty();
     }
     InputPlatformFacade.CutVerificationSnapshot snapshot = found.get();
     CutContext projected = new CutContext();
@@ -2047,7 +2052,7 @@ public class PlatformCommandController {
     projected.independentReports = new ArrayList<>(snapshot.independentReportIds());
     projected.adjudicatorUnifiedCut = snapshot.adjudicatorUnifiedCut();
     projected.adjudicatorBenchmarkCut = snapshot.adjudicatorBenchmarkCut();
-    return projected;
+    return Optional.of(projected);
   }
 
   /**
@@ -2071,7 +2076,7 @@ public class PlatformCommandController {
     return result.data();
   }
 
-  private PropositionBinding prepareBindingFromInput(
+  PropositionBinding prepareBindingFromInput(
       WorkItem work, InputPlatformFacade.PropositionBindingCutPayload payload) {
     if (!Objects.equals(work.id, payload.workId())) {
       throw new ApiException(
