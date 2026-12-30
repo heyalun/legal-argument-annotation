@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useActorId } from '../../../api/useActor'
+import { Link } from '../../../router'
+import { PageHeader } from '../../platform/ui'
+import { FrozenChoices } from './FrozenChoices'
 import { RelationEditor } from './Editor'
 import { discover, openDraft } from './workflow'
 import type { Scope } from './model'
@@ -8,7 +11,7 @@ export function WorkRelationPage({ workId }: { workId: string }) {
   const actor = useActorId()
   return actor && workId
     ? <Work key={JSON.stringify([actor, workId])} actor={actor} workId={workId}/>
-    : <p>请先选择主体和工作项</p>
+    : <p className="notice action-required">请先选择主体和工作项</p>
 }
 
 function Work({ actor, workId }: { actor: string; workId: string }) {
@@ -42,11 +45,15 @@ function Work({ actor, workId }: { actor: string; workId: string }) {
   }
 
   if (scope?.draftId) return <RelationEditor scope={scope}/>
-  return <section className="rr-editor">
-    <h2>关系标注</h2>
-    {error ? <><p role="alert">{error}</p><button onClick={() => retry(n => n + 1)}>重新加载</button></>
-      : !scope ? <p>正在读取本人草稿…</p>
-      : <><p>{actor} · {workId} · {scope.activePRev}　尚无本人关系草稿</p>
-        <button disabled={opening} onClick={open}>开通本人草稿</button></>}
-  </section>
+  return <div className="page rr-work">
+    <PageHeader title="关系标注" subtitle={<Link className="text-link" data-back to={'/platform/works/'+encodeURIComponent(workId)}>返回工作项概览</Link>} />
+    {error ? <div className="notice notice-error"><p role="alert">{error}</p><button type="button" className="btn btn-secondary" onClick={() => retry(n => n + 1)}>重新加载</button></div>
+      : !scope ? <p>正在读取冻结命题…</p>
+      : <section className="pp-paper">
+        <div className="pp-bar"><div className="pp-line"><h2>个人关系草稿</h2><span className="next-step-note">选取命题，保存关系，再核对图示。</span></div>
+          <button className="btn btn-primary" disabled={opening} onClick={open}>{opening ? '打开中…' : '开始标注'}</button>
+        </div>
+        <FrozenChoices points={scope.frozen?.points ?? []} revision={scope.activePRev}/>
+      </section>}
+  </div>
 }

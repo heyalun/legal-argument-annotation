@@ -92,11 +92,11 @@ export function DocumentFields({value,onChange,options=[]}:{value:string;onChang
       <textarea rows={5} value={value} onChange={e=>{onChange(e.target.value);setError('')}}
         placeholder='[{"docId":"doc_1","dRev":"d1"}]'/>
     </label>}
-    {error && <p className="notice notice-error" role="alert">{error}</p>}
     <div className="form-actions">
-      <button type="button" className="btn btn-ghost" onClick={switchMode}>
+      <button type="button" className="btn btn-ghost" onClick={switchMode} data-back={advanced || undefined}>
         {advanced ? '返回选项选择' : '高级：手动录入 JSON'}
       </button>
     </div>
+    {error && <p className="notice notice-error" role="alert">{error}</p>}
   </fieldset>
 }

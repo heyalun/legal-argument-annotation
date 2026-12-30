@@ -529,4 +529,18 @@ public class PlatformLearningService {
       return grants.stream().filter(g -> g.grantId().equals(grantId)).findFirst();
     }
   }
+
+  /** 单机教学演示的学习进度快照。 */
+  public LearningState localState() {
+    synchronized(lock) { return new LearningState(List.copyOf(published),List.copyOf(grants),List.copyOf(progress),sequence); }
+  }
+  public void loadLocal(LearningState s) {
+    synchronized(lock) {
+      published.clear(); published.addAll(s.published());
+      grants.clear(); grants.addAll(s.grants());
+      progress.clear(); progress.addAll(s.progress());
+      sequence=s.sequence();
+    }
+  }
+
 }

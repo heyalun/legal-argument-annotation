@@ -204,12 +204,23 @@ export function TeachingPage() {
           />
         )}
       />
-      <section className="panel" data-teaching-section="f9-learning" style={{ marginTop: 20 }}>
-        <div className="btn-row" style={{ alignItems: 'center' }}>
-          <h2>学习中心 · 论证框架与图例</h2>
+      <section
+        className="panel tp-strip"
+        data-teaching-section="f9-learning"
+        tabIndex={-1}
+        style={{ marginTop: 14 }}
+      >
+        <div className="tp-strip-head">
+          <h2 className="tp-strip-title">
+            <i className="tp-slash" aria-hidden="true" />
+            学习中心
+          </h2>
+          <p className="tp-strip-note">
+            查阅要素定义与关系图例，结合示例文书练习读图。
+          </p>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary tp-strip-btn"
             onClick={() => {
               setRefreshTick((value) => value + 1)
               setManualTick((value) => value + 1)
@@ -218,19 +229,21 @@ export function TeachingPage() {
             刷新学习中心
           </button>
         </div>
-        {!actorId ? (
-          <p className="hint">请先登录，再进入学习中心。</p>
-        ) : (
-          <LearningPage
-            key={actorId}
-            sessionKey={actorId}
-            grantRevision={grantRevision}
-            gRev={gRev}
-            request={learningRequest}
-            target={target}
-            resolvePoint={resolvePoint}
-          />
-        )}
+        <div className="tp-strip-body">
+          {!actorId ? (
+            <p className="notice action-required">请先登录，再进入学习中心。</p>
+          ) : (
+            <LearningPage
+              key={actorId}
+              sessionKey={actorId}
+              grantRevision={grantRevision}
+              gRev={gRev}
+              request={learningRequest}
+              target={target}
+              resolvePoint={resolvePoint}
+            />
+          )}
+        </div>
       </section>
     </>
   )

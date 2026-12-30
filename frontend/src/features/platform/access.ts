@@ -27,21 +27,33 @@ export function showEntry(me: MeView | null, path: string) {
   }
 }
 
-// Task detail has assignments but only the visible task list identifies the owner.
-export function useTaskOwner(taskId: string | undefined, me: MeView | null) {
+type OwnedTaskSummary = {
+  taskId: string
+  createdBy: string
+  etag?: string
+  missingForPublish?: string[]
+}
+
+// The list supplies both ownership and the server's checks for a saved draft.
+export function useOwnedTaskSummary(taskId: string | undefined, me: MeView | null, reloadToken = 0) {
   const actor = useActorId()
   const creator = hasRole(me, 'TASK_CREATOR')
-  const [owner, setOwner] = useState<{actor: string; taskId: string}>()
+  const [owned, setOwned] = useState<OwnedTaskSummary>()
   useEffect(() => {
     let active = true
-    setOwner(undefined)
-    if (!creator || !taskId) return
-    apiRequest<{ tasks: {taskId: string; createdBy: string}[] }>('annotation/tasks')
+    if (!creator || !taskId || !actor) {
+      setOwned(undefined)
+      return
+    }
+    apiRequest<{ tasks: OwnedTaskSummary[] }>('annotation/tasks')
       .then(data => {
-        if (active && data.tasks.some(t => t.taskId === taskId && t.createdBy === actor))
-          setOwner({actor, taskId})
-      }).catch(() => { if (active) setOwner(undefined) })
+        if (active) setOwned(data.tasks.find(t => t.taskId === taskId && t.createdBy === actor))
+      }).catch(() => { if (active) setOwned(undefined) })
     return () => { active = false }
-  }, [actor, taskId, creator])
-  return creator && owner?.actor === actor && owner.taskId === taskId
+  }, [actor, taskId, creator, reloadToken])
+  return creator && owned?.createdBy === actor && owned.taskId === taskId ? owned : undefined
+}
+
+export function useTaskOwner(taskId: string | undefined, me: MeView | null) {
+  return !!useOwnedTaskSummary(taskId, me)
 }

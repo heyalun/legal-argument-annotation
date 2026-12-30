@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { SuccessNotice } from '../../platform/ActionFeedback'
+import { ActionHint } from '../../platform/ActionHint'
+import { FrozenChoices, readingText } from './FrozenChoices'
+import { elementGroup } from '../../../elementGroup'
+import { ErrorNotice, PageHeader } from '../../platform/ui'
+import { useActionTarget } from '../../platform/ActionFeedback'
+import { Link } from '../../../router'
+import { useEffect, useId, useRef, useState } from 'react'
 import { getActorId } from '../../../api/client'
 import { useUnsavedChanges } from '../../../router'
 import { useActorId } from '../../../api/useActor'
@@ -31,7 +38,10 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const [draft, setDraft] = useState<Draft>()
   const [layout, setLayout] = useState<Layout>()
   const [empty, setEmpty] = useState(false)
+  const submitHintId = useId()
   const [busy, setBusy] = useState(true)
+  const actionTarget = useActionTarget()
+  const [operationError, setOperationError] = useState('')
   const [message, setMessage] = useState('')
   const [saveError, setSaveError] = useState('')
   const [template,setTemplate] = useState(0)
@@ -86,13 +96,14 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const pending = selected.flatMap(o => o ? [o] : [])
   const pendingDepth = 1 + Math.max(0,...pending.map(o => o.kind === 'RELATION' ? levels.get(o.id)! : 0))
 
-  // 两个保存入口共享同一份校验结果，端点变化后立即更新。
+  // 原文、端点选择和草稿图共用同一个待保存结构。
   let prepared: Input | undefined
   let hint = ''
   if (draft && !block) {
     if (stale) hint = '所选端点已失效，请重新选择。'
     else if (pending.length < 2) {
-      hint = group ? `已选 ${pending.length} 项，请至少选择两个不同的成员。` : '请选择起点和终点。'
+      hint = group ? `已选 ${pending.length} 项，请至少选择两个不同的成员。`
+        : selected[0] ? '请选择终点。' : selected[1] ? '请选择起点。' : '请选择起点和终点。'
     } else {
       try {
         prepared = prepare(s, draft, kind, ids.map(o => o ?? ''), exception, confirm)
@@ -108,7 +119,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   const memberNote = sameMembers
     ? `这些成员已有${names[sameMembers.kind]}关系 #${sameMembers.seq}。请核对是否还需要${names[kind]}关系。`
     : ''
-  const saveHint = hint || saveError || memberNote
+  const saveHint = unsaved || (!rows.length && !message) ? hint || memberNote : ''
   const version = draft as (Draft & Revision) | undefined
   const hasReview = !!version && version.graphReviewedRevision === version.graphRevision &&
     version.graphReviewedBy === s.actor && version.graphDirty === false &&
@@ -122,6 +133,9 @@ function Session({ s, source }: { s: Scope; source: Source }) {
 
   async function graph(step: 'refresh' | 'review' | 'submit') {
     if (!draft || busy || block || (step !== 'refresh' && !layout) || (step === 'submit' && unsaved)) return
+    if (step === 'submit' && !(await confirmAction('提交后本人草稿将锁定，不能继续修改。', {
+      title: '提交关系标注', confirmLabel: '确认提交', cancelLabel: '继续核对',
+    }))) return
     if (step === 'refresh' && hasReview &&
         !(await confirmAction('刷新预览会清除当前图示的人工核查记录，提交前需要重新核查。确定刷新吗？', {
           title: '刷新预览',
@@ -130,6 +144,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
           danger: true,
         }))) return
     const request = generation.current
+    setOperationError('')
     setBusy(true)
     try {
       const result = await advance(s,draft as Draft & Revision,step,empty)
@@ -141,12 +156,12 @@ function Session({ s, source }: { s: Scope; source: Source }) {
       setDraft(result.draft)
       if (result.layout) setLayout(result.layout)
       setEmpty(false)
-      setMessage(step === 'review' ? '已记录人工核查' : '请核对图示、方向与关系列表')
+      setMessage(step === 'review' ? '已记录人工核查' : '核查图示已生成。')
     } catch (err) {
       if (generation.current !== request) return
       invalidate()
       setDraft(undefined)
-      setMessage(String(err) + '。输入已保留，请读取最新草稿并重新核查。')
+      setOperationError(String(err) + '。输入已保留，请读取最新草稿并重新核查。')
     } finally {
       if (generation.current === request) setBusy(false)
     }
@@ -163,6 +178,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
   }
 
   function resetInput(next: Kind, values: (Endpoint | undefined)[] = [undefined,undefined]) {
+    setMessage('')
     setSaveError('')
     setKind(next)
     setIds(next === 'J' || next === 'I' ? values.filter(Boolean) : values)
@@ -175,6 +191,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     invalidate()
     setSaveError('')
     const request = ++generation.current
+    setOperationError('')
     setBusy(true)
     try {
       const next = await source.read(s)
@@ -186,19 +203,22 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     } catch (error) {
       if (request !== generation.current) return
       setDraft(undefined)
-      setMessage((success === '已读取最新草稿' ? '' : success + '，回读失败。') + String(error))
+      setOperationError((!success || success === '已读取最新草稿' ? '' : success + '，回读失败。') + String(error))
     } finally {
       if (request === generation.current) setBusy(false)
     }
   }
 
   useEffect(() => {
-    void reload()
+    void reload('')
     return () => { generation.current++ }
   }, [])
 
   async function write(id?: string) {
     if (!draft || busy || block || (!id && !prepared)) return
+    if (id && !(await confirmAction('将删除 ' + (rows.find(r => r.relationId === id)?.expression || '这条关系') + '，并清除当前图示核查状态。', {
+      title: '删除关系？', confirmLabel: '删除关系', cancelLabel: '取消', danger: true,
+    }))) return
     if (!id && kind === 'I') {
       const members = pending.map(o => o.label.split('　')[0]).join('、')
       if (!(await confirmAction(`${memberNote}确认 ${members} 表达相同含义，且不存在一方是另一方具体化的情况吗？`, {
@@ -209,6 +229,7 @@ function Session({ s, source }: { s: Scope; source: Source }) {
     }
     setSaveError('')
     const request = generation.current
+    setOperationError('')
     setBusy(true)
     try {
       if (id) {
@@ -229,17 +250,43 @@ function Session({ s, source }: { s: Scope; source: Source }) {
         invalidate()
         setDraft(undefined)
       }
-      setMessage(status === 412 ? '草稿已变更，输入已保留。请读取最新草稿，核对后再保存。' : String(error))
+      setOperationError(status === 412 ? '草稿已变更，输入已保留。请读取最新草稿，核对后再保存。' : String(error))
     } finally {
       setBusy(false)
     }
   }
 
-  return <section className="rr-editor">
-    <header><div><small>{source === platform ? '本人草稿 · ' + s.actor + ' · ' + s.workId : '演示夹具 · 仅当前标签页'}　/　{s.activePRev || '未冻结'}</small>
-      <h2>关系标注</h2></div>
-      <button disabled={busy} onClick={() => void reload()}>读取最新草稿</button></header>
-    <p role="status">{busy ? '处理中…' : message} {busy ? '' : block}</p>
+  const symbols = {S:'●',A:'○',J:'⊕',M:'⊕',I:'/'}
+  const instructions = {
+    S:'起点为结论提供支持，终点是被支持的命题。', A:'起点提出反对，终点是被反对的命题或支持关系。',
+    J:'选择至少两个需共同使用的成员，可引用已保存的匹配关系。', I:'选择至少两个同义命题，具体化不属于同一。',
+    M:'先选个别判断或其组合，再选择与之匹配的一般判断。',
+  }
+  function tone(o?: Endpoint) {
+    const pt = o?.kind === 'PROPOSITION' && points.find(p => p.id === o.id)
+    return pt ? elementGroup(pt.type) : undefined
+  }
+  return <div className="page rr-work">
+    <PageHeader title="关系标注" subtitle={source !== platform ? '演示夹具 · 仅当前标签页' :
+      <Link to={'/platform/works/'+encodeURIComponent(s.workId)} className="text-link" data-back>返回工作项概览</Link>}
+      actions={<div className="pp-line">
+        {version?.submitted ? <Link to="/platform" className="text-link" data-back>已提交 · 返回待办</Link> :
+          version && !block && source === platform && <button type="button" className="btn btn-secondary" onClick={() => {
+            const review = document.getElementById('review-graph')
+            review?.focus({preventScroll:true})
+            review?.scrollIntoView({block:'start'})
+          }}>{reviewed ? '前往提交' : '前往图示核查'} ↓</button>}
+        <button className="btn btn-secondary" disabled={busy} onClickCapture={actionTarget.capture}
+          onClick={() => void reload()}>刷新草稿</button>
+      </div>} />
+    <section className="rr-editor">
+    <ErrorNotice target={actionTarget} error={operationError || saveError} />
+    <SuccessNotice target={actionTarget}>{!busy && !operationError && !saveError && message}</SuccessNotice>
+    {(busy || block) && <div className="rr-status">
+      <ActionHint state={busy ? 'pending' : version?.submitted || (draft && (!s.canAnnotate || s.state !== 'PENDING_RELATION_ANNOTATION')) ? 'readonly' : 'attention'}>
+        {busy ? '处理中…' : version?.submitted ? '本人已提交，关系草稿已锁定。' : block}
+      </ActionHint>
+    </div>}
     <dialog ref={dialog} className="rr-switch-dialog" aria-labelledby="rr-change-title"
       aria-describedby="rr-change-info" onCancel={() => setChange(undefined)}>
       {change && <>
@@ -263,27 +310,56 @@ function Session({ s, source }: { s: Scope; source: Source }) {
         </div>
       </>}
     </dialog>
+
+    {draft && <div className="rr-top">
+      <FrozenChoices points={points} keys={keys} group={group} slot={slot} revision={s.activePRev} submitted={version?.submitted}
+        choose={block ? undefined : point => {
+          if (busy) return undefined
+          const endpoint: Endpoint = { kind:'PROPOSITION', id:point.id }
+          const key = keyOf(endpoint)
+          if (keys.includes(key) && !group) return () => select(kind,ids.map(o => o && keyOf(o) === key ? undefined : o))
+          return available.some(o => keyOf(o) === key) ? () => pick(endpoint) : undefined
+        }} />
+      {!block && <article className="rr-form pp-paper">
+        <header><h3>添加关系</h3><button type="button" className="rr-clean" disabled={busy || !unsaved} onClick={() => select(kind)}>清空端点</button></header>
     <nav className="rr-kinds" aria-label="关系类型">
       {(Object.keys(names) as Kind[]).map(k =>
-        <button key={k} type="button" disabled={busy || !!block}
-          aria-pressed={k === kind} onClick={() => { if (k !== kind) select(k) }}>{k} {names[k]}</button>)}
+        <button key={k} data-kind={k} type="button" disabled={busy || !!block}
+          aria-pressed={k === kind} onClick={() => { if (k !== kind) select(k) }}><span aria-hidden="true">{symbols[k]}</span> {k} {names[k]}</button>)}
     </nav>
-    {draft && points.length>0 && <>
-    <DraftMap points={points} rows={rows} levels={levels}
-      selected={keys} available={available} pick={pick} disabled={busy || !!block}
-      prompt={block ? '只读' : names[kind]+' · '+(group ? '点选或取消成员' : !ids[0] ? '选择起点' : '选择或更换终点')}/>
-    {!block && <header className="rr-map-tools">
-      <strong>{kind}({slots.map(o=>o?.label.split('　')[0] ?? '___').join(', ')})</strong>
-      <button disabled={busy} onClick={()=>select(kind)}>清空端点</button>
-      {saveHint && <span>{saveHint}</span>}
-      <button disabled={busy || !prepared} onClick={()=>void write()}>保存图中关系</button>
-    </header>}
-    </>}
-    <div className="rr-cols">
-      <article><h3>新增关系　·　{names[kind]}</h3>
-        <fieldset disabled={busy || !!block}>
-          <details className="rr-template">
+
+        <fieldset disabled={busy}>
+          <p className="rr-rule">{instructions[kind]}</p>
+          {rows.some(r => r.kind === 'I') && kind !== 'I' && <small>同一组只列出最大序号的命题。</small>}
+          {group ? <div className="rr-members" aria-label="可选成员">
+            {options[0].map(o => <label key={keyOf(o)} title={o.label} data-element={tone(o)}><input type="checkbox"
+              checked={keys.includes(keyOf(o))} onChange={() => pick(o)}/>{o.label.split('　')[0]}</label>)}
+          </div> : options.map((list,i) => <label key={i} className="rr-end" data-element={tone(selected[i])}>
+              <b>{kind === 'M' ? ['个别判断','一般判断'][i] : kind === 'A' ? ['反对者','被反对者'][i] : ['支持者','被支持者'][i]}</b>
+              <select value={keys[i]} onChange={e => select(kind,ids.map((id,j) => i === j ?
+                list.find(o => keyOf(o) === e.target.value) : id))}>
+                <option value="">{i ? '选择终点' : '选择起点'}{list.some(o => o.kind === 'RELATION') ? '（可选已存关系）' : ''}</option>
+                {list.map(o => <option key={keyOf(o)} value={keyOf(o)} disabled={keys[1-i] === keyOf(o)} data-element={tone(o)}>
+                  {readingText(o.label)}</option>)}
+              </select>
+              {selected[i] && <span className="rr-reading">{readingText(selected[i]!.label).split('　').slice(1).join('　') || selected[i]!.label}</span>}
+            </label>)}
+          {(hint.includes('例外理由') || exception) && <label>例外理由 · 同向支持与反对并存<input maxLength={500} value={exception} onChange={e => { setSaveError(''); setException(e.target.value) }}/></label>}
+          {(hint.includes('确认理由') || confirm) && <label>确认理由 · 跨类型反对或不典型支持<input maxLength={500} value={confirm} onChange={e => { setSaveError(''); setConfirm(e.target.value) }}/></label>}
+          {!stale && pending.length >= 2 && pendingDepth > 1 && <Tree rows={rows} points={points}
+            depth={pendingDepth} row={{kind,operands:pending.map(({kind,id},i) => ({
+              kind,id,role:group ? 'MEMBER' : i ? 'TARGET' : 'SOURCE'
+            }))}}/>}
+          <div className="rr-commit">
+            <div>
+              <strong>{kind}({slots.map(o=>o?.label.split('　')[0].split(' · ')[0] ?? '…').join(', ')})</strong>
+              {!busy && saveHint && <div className="rr-save-hint"><ActionHint>{saveHint}</ActionHint></div>}
+            </div>
+            <button className="rr-save" disabled={busy || !prepared} onClickCapture={actionTarget.capture} onClick={() => void write()}>保存关系</button>
+          </div>
+          {rows.length > 0 && <details className="rr-template">
             <summary>按嵌套模板填入端点</summary>
+            <p>先保存内层关系，再选外层类型。要修改内层，请先删除引用它的外层关系。</p>
             <select aria-label="嵌套模板" value={template} onChange={e=>setTemplate(Number(e.target.value))}>
               {templates.map((t,i)=><option key={t.label} value={i}>{i+1} · {t.label}</option>)}
             </select>
@@ -301,54 +377,26 @@ function Session({ s, source }: { s: Scope; source: Source }) {
                 </button>
               })}
             </>}
-          </details>
-          <div className="rr-template">
-            <b>{kind}({slots.map(o => o?.label.split('　')[0] ?? '___').join(', ')})</b>
-            <small>{{S:'S(J, pj) 或 S(M, pj)',A:'A(po, S)',M:'M(J, pg) · 组合成员须全为个别判断',
-              J:'J(M1, M2, …) · 可混选命题',I:'I(p1, p2, …) · 仅同义命题'}[kind]}</small>
-            {kind !== 'I' && <small>多层嵌套请先保存内层，再按 # 序号引用。</small>}
-            {rows.some(r => r.kind === 'I') && kind !== 'I' && <small>同一组只列出最大序号命题。</small>}
-          </div>
-          {stale && <p role="alert">所选端点已失效，请重新选择。<button onClick={() => select(kind)}>清空选择</button></p>}
-          {group ? <><p>{kind === 'I' ? '至少选择两个语义相同的命题。仅有具体化关系时，请勿标为同一。' : '至少选两项，命题在前，关系在后'}</p>
-            {options[0].map(o => <label key={keyOf(o)}><input type="checkbox"
-              checked={keys.includes(keyOf(o))} onChange={e => select(kind,e.target.checked ?
-                [...ids,o] : ids.filter(x => x && keyOf(x) !== keyOf(o)))}/>
-              {o.label}</label>)}</> :
-            options.map((list,i) => <label key={i}>
-              {kind === 'M' ? ['个别判断','一般判断'][i] : kind === 'A' ? ['反对者','被反对者'][i] : ['支持者','被支持者'][i]}
-              <select value={keys[i]} onChange={e => select(kind,ids.map((id,j) => i === j ?
-                list.find(o => keyOf(o) === e.target.value) : id))}>
-                <option value="">请选择{list.some(o => o.kind === 'RELATION') ? '命题或已存关系' : '命题'}</option>
-                {list.map(o => <option key={keyOf(o)} value={keyOf(o)} disabled={keys[1-i] === keyOf(o)}>
-                  {o.label}</option>)}
-              </select>
-            </label>)}
-          {(kind === 'S' || kind === 'A') && <>
-            <label>例外理由 · 支持与反对并存时必填<input maxLength={500} value={exception} onChange={e => { setSaveError(''); setException(e.target.value) }}/></label>
-            <label>确认理由 · 跨类型反对或不典型支持时必填<input maxLength={500} value={confirm} onChange={e => { setSaveError(''); setConfirm(e.target.value) }}/></label>
-          </>}
-          {!stale && pending.length >= 2 && pendingDepth > 1 && <Tree rows={rows} points={points}
-            depth={pendingDepth} row={{kind,operands:pending.map(({kind,id},i) => ({
-              kind,id,role:group ? 'MEMBER' : i ? 'TARGET' : 'SOURCE'
-            }))}}/>}
-          {saveHint && <p role="status" className="rr-save-hint">{saveHint}</p>}
-          <button className="rr-save" disabled={busy || !prepared} onClick={() => void write()}>保存关系</button>
+          </details>}
         </fieldset>
-      </article>
-      <article><h3>关系列表　{draft?.relations.length ?? '—'}</h3>
-        {draft && <div className="rr-template">本地统计 · 最深 {Math.max(0,...levels.values())} 层　超过 5 层 {deep.length} 条
-          <small>按每条关系的最长引用路径计层，命题不计层。</small>
+      </article>}
+    </div>}
+    {draft && <div className="rr-cols">
+    <DraftMap points={points} rows={rows} levels={levels}
+      selected={keys.filter(Boolean)} available={available} pick={pick} disabled={busy || !!block}
+      prompt={block ? '只读' : names[kind]+' · '+(group ? '点选或取消成员' : !ids[0] ? '选择起点' : '选择或更换终点')}/>
+      <article className="rr-saved"><h3>已保存关系 · {rows.length} 条</h3>
+        {(warnings.length > 0 || deep.length > 0) && <div className="rr-template">
           {warnings.map(({r,w}) => <button type="button" key={r.relationId+w.code} onClick={() => focusRelation(r.seq)}>#{r.seq} {w.message}　</button>)}
           {deep.filter(r => !r.warnings?.some(w => w.code === 'NESTING_TOO_DEEP')).map(r => <button type="button" key={r.relationId} onClick={() => focusRelation(r.seq)}>#{r.seq} 层级过深，建议拆分　</button>)}
         </div>}
         {!source.remove && <small>当前草稿不支持删除。</small>}
-        {draft?.relations.length === 0 && <p>草稿暂无关系</p>}
+        {!rows.length && <p className="hint">{block ? '本次未标注关系。' : '选择端点并保存后，关系会显示在这里和草稿图中。'}</p>}
         {draft?.relations.map(r => {
           const refs = dependencies(draft.relations,r.relationId)
           return <div id={'rr-'+r.seq} className="rr-row" tabIndex={-1} key={r.relationId}>
-            <button disabled={busy || !!block || !!refs.length || !source.remove}
-              onClick={() => void write(r.relationId)}>删除</button>
+            {!block && <button disabled={busy || !!refs.length || !source.remove}
+              onClickCapture={actionTarget.capture} onClick={() => void write(r.relationId)}>删除</button>}
             <small>#{r.seq}　{names[r.kind]}</small><strong>{r.expression}</strong>
             <Tree row={r} rows={rows} points={points} depth={levels.get(r.relationId)!}/>
             {r.warnings?.map(w => <p key={w.code}>服务端提示 · {w.message}</p>)}
@@ -358,23 +406,27 @@ function Session({ s, source }: { s: Scope; source: Source }) {
           </div>
         })}
       </article>
-    </div>
-    {source === platform && version && !version.submitted && <article style={{marginTop:18}}>
-      <header><h3>提交前核查　·　图版本 {version.graphRevision}</h3>
-        <button disabled={busy || !!block} onClick={() => void graph('refresh')}>刷新预览</button>
+    </div>}
+    {source === platform && version && !version.submitted && <article id="review-graph" tabIndex={-1} style={{marginTop:18}}>
+      <header><h3>图示核查与提交</h3>
+        <button disabled={busy || !!block} onClickCapture={actionTarget.capture} onClick={() => void graph('refresh')}>{layout || hasReview ? '刷新预览' : '生成核查图示'}</button>
       </header>
       {hasReview && <p className="notice notice-ok" role="status">图版本 {version.graphRevision} 已核查。重新刷新预览或增删关系后需再次核查。</p>}
       {layout ? <>
         <GraphPreview layout={layout}/>
-        <p>● 支持　○ 反对　⊕ 组合或匹配　/ 同一</p>
-        <button disabled={busy || !!block || !!reviewed} onClick={() => void graph('review')}>
+        <p>● 支持　○ 反对　⊕ 组合或匹配　/ 同一　·　图版本 {version.graphRevision}</p>
+        <div className="rr-commit">
+        <button disabled={busy || !!block || !!reviewed} onClickCapture={actionTarget.capture} onClick={() => void graph('review')}>
           {reviewed ? '已核查当前图示' : '我已核查当前图示'}</button>
         {!version.relations.length && <label><input type="checkbox" checked={empty}
           disabled={busy || !reviewed} onChange={e => setEmpty(e.target.checked)}/>确认本案无关系</label>}
-        {unsaved && <p className="notice notice-warn">有未保存的关系输入，请先保存关系或清空端点，再提交草稿。</p>}
-        <button className="rr-save" disabled={unsaved || busy || !!block || !reviewed || (!version.relations.length && !empty)}
-          onClick={() => void graph('submit')}>提交并锁定草稿</button>
-      </> : <p>{hasReview ? '本页未加载预览，重新生成预览后需再次核查才能提交。' : '请刷新预览并核查。'}</p>}
+        <ActionHint id={submitHintId} state={busy ? 'pending' : !unsaved && reviewed && (version.relations.length || empty) ? 'ready' : 'attention'}>
+          {busy ? '处理中…' : unsaved ? '请先保存关系或清空端点' : !reviewed ? '请先核查当前图示'
+            : !version.relations.length && !empty ? '请勾选确认本案无关系' : '已核查，可以提交'}
+        </ActionHint>
+        <button className="rr-save" aria-describedby={submitHintId} disabled={unsaved || busy || !!block || !reviewed || (!version.relations.length && !empty)}
+          onClickCapture={actionTarget.capture} onClick={() => void graph('submit')}>提交并锁定草稿</button></div>
+      </> : <p>{hasReview ? '本页未加载预览，重新生成预览后需再次核查才能提交。' : '保存关系后生成图示，核对方向、嵌套和完整性，再提交锁定。'}</p>}
     </article>}
-  </section>
+  </section></div>
 }

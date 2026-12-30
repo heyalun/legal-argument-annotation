@@ -66,9 +66,9 @@ export function Reader({ doc, initialId = '' }: { doc: ExampleDocument; initialI
 
   return <>
     <h2>{doc.question}</h2>
-    <p>{candidate
-      ? '脱敏教学示例 · 候选关系快照（非正式定稿，待人工审定）· 只读　选取原文或图中命题框，查看对应位置。键盘可用 Tab、回车或空格。'
-      : '合成教学文书 · 只读　选取原文或图中命题框，查看对应位置。键盘可用 Tab、回车或空格。'}</p>
+    <p><span className="badge badge-locked">只读</span> {candidate
+      ? '脱敏教学示例 · 候选关系快照（非正式定稿，待人工审定）'
+      : '合成教学文书'}　选取原文或图中命题框，查看对应位置。键盘可用 Tab、回车或空格。</p>
     {candidate && <p className="ex-meta">
       <span>{candidate.workId} · {candidate.dRev} · {candidate.cRev} · {candidate.pRev}（{candidate.pRevStatus} / seq {candidate.pRevSequence}）· {candidate.gRev}</span>
       <span>裁判理由全文 [{candidate.reasoningRange.start16}, {candidate.reasoningRange.end16}) · 本文局部区间 0–{candidate.reasoningLength16} · 局部 UTF-16 半开 [start16, end16) · 已校验 {candidate.coverage.quoteHashVerified} 个要素哈希</span>

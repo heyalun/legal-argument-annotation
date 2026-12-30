@@ -74,15 +74,26 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    // Back/forward can emit both popstate and hashchange for one transition.
+    let checkingHistory = false
     const sync = async () => {
+      if (checkingHistory) return
       const next = parseLocation()
       if (next.raw === accepted.current.raw) return
-      if (next.path !== accepted.current.path && !(await canLeave())) {
-        window.history.replaceState(window.history.state, '', '#' + accepted.current.raw)
-        return
+      if (next.path !== accepted.current.path) {
+        checkingHistory = true
+        try {
+          if (!(await canLeave())) {
+            window.history.replaceState(window.history.state, '', '#' + accepted.current.raw)
+            return
+          }
+        } finally {
+          checkingHistory = false
+        }
       }
-      accepted.current = next
-      setLocation(next)
+      // The user may have traversed more history while the dialog was open.
+      accepted.current = parseLocation()
+      setLocation(accepted.current)
     }
     const handleSync = () => { void sync() }
     window.addEventListener('hashchange', handleSync)
@@ -101,8 +112,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     if (changingPage && !(await canLeave())) return
     if (options?.replace) {
       window.history.replaceState(null, '', `#${target}`)
-    } else {
-      window.location.hash = target
+    } else if (window.location.hash !== '#' + target) {
+      // This navigation already passed the guard. Assigning location.hash
+      // would synchronously re-enter the history listener in Chromium.
+      window.history.pushState(null, '', '#' + target)
     }
     accepted.current = parseLocation()
     setLocation(accepted.current)

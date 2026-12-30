@@ -85,8 +85,8 @@ export function WorkSectionPage({ workId, section }: { workId: string; section: 
       <PageHeader title="未知工作项页面" subtitle={`section=${section}`} />
       <div className="panel">
         <p>该工作项子路由尚未定义。</p>
-        <Link to={workBase} className="text-link">
-          ← 返回工作项概览
+        <Link to={workBase} className="text-link" data-back>
+          返回工作项概览
         </Link>
       </div>
     </div>

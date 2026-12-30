@@ -9,7 +9,7 @@
 .rr-editor h2,.rr-editor h3 { margin:0 }
 .rr-editor h3 { margin-bottom:16px }
 .rr-editor small,.rr-editor label { color:#496078; font-size:14px }
-.rr-editor [role=status] { color:#085f56 }
+.rr-editor [role=status]:not(.action-hint,.notice) { color:#085f56 }
 .rr-cols { display:grid; align-items:start; gap:18px; grid-template-columns:1fr 1fr }
 .rr-editor article { background:white; padding:clamp(14px,2vw,24px); border:1px solid #dbe4ec; border-radius:14px; min-width:0 }
 .rr-editor fieldset { margin:0; border:none; padding:0; min-width:0 }

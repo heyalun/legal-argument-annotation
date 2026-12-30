@@ -1,11 +1,17 @@
 import { DocumentFields, parseDocuments } from './DocumentFields'
 import { GuidePicker } from './GuidePicker'
 import { AdjudicatorPicker, AnnotatorPicker } from './ActorPickers'
-import { useState, type FormEvent } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { submitUpdateTask } from '../taskUpdate'
-import { ErrorNotice } from '../ui'
 import { useReferenceOptions } from '../referenceOptions'
 import { formatLocalDateTimeLabel, fromLocalDateTimeValue, toLocalDateTimeValue } from '../time'
 
@@ -50,6 +56,23 @@ export type EditableTaskConfig = {
   etag?: string
 }
 
+export type SaveDraftOutcome =
+  | {
+      kind: 'saved'
+      missingForPublish: string[]
+      etag?: string
+      revision?: number
+      hasUnsavedChanges: boolean
+    }
+  | { kind: 'invalid'; error: unknown }
+  | { kind: 'error'; error: unknown }
+  | { kind: 'stale' }
+
+export type TaskConfigEditorHandle = {
+  saveDraft: () => Promise<SaveDraftOutcome>
+  isDirty: () => boolean
+}
+
 type DocumentEntry = {
   docId: string
   dRev: string
@@ -78,13 +101,11 @@ function initialDocumentsText(documents: unknown[] | undefined): string {
   return JSON.stringify(cleaned, null, 2)
 }
 
-export function TaskConfigEditor({
-  task,
-  onSaved,
-}: {
+export const TaskConfigEditor = forwardRef<TaskConfigEditorHandle, {
   task: EditableTaskConfig
-  onSaved: () => void
-}) {
+  onRequestSave: () => void
+  onDirtyChange?: (dirty: boolean) => void
+}>(function TaskConfigEditor({ task, onRequestSave, onDirtyChange }, ref) {
   const actorId = useActorId()
   const reference = useReferenceOptions()
   const [name, setName] = useState(task.name ?? '')
@@ -109,7 +130,7 @@ export function TaskConfigEditor({
     task.advanceMode === 'AUTO' ? 'AUTO' : 'MANUAL',
   )
   const [propAnnotators, setPropAnnotators] = useState<string[]>(
-    () => task.rounds?.proposition?.annotatorIds ?? [],
+    task.rounds?.proposition?.annotatorIds ?? [],
   )
   const [propAdjudicator, setPropAdjudicator] = useState(
     task.rounds?.proposition?.adjudicatorId ?? '',
@@ -118,7 +139,7 @@ export function TaskConfigEditor({
     !!task.rounds?.proposition?.coAssignmentAcknowledged,
   )
   const [relAnnotators, setRelAnnotators] = useState<string[]>(
-    () => task.rounds?.relation?.annotatorIds ?? [],
+    task.rounds?.relation?.annotatorIds ?? [],
   )
   const [relAdjudicator, setRelAdjudicator] = useState(
     task.rounds?.relation?.adjudicatorId ?? '',
@@ -126,11 +147,41 @@ export function TaskConfigEditor({
   const [relCoAck, setRelCoAck] = useState(
     !!task.rounds?.relation?.coAssignmentAcknowledged,
   )
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  const [result, setResult] = useState<string | null>(null)
+
+  const snapshot = JSON.stringify({
+    name,
+    description,
+    course,
+    guideRevisionId,
+    deadlineAt,
+    documentsText,
+    enabledCodes,
+    cancelAck,
+    diffThreshold,
+    cutToleranceChars,
+    advanceMode,
+    propAnnotators,
+    propAdjudicator,
+    propCoAck,
+    relAnnotators,
+    relAdjudicator,
+    relCoAck,
+  })
+  const snapshotRef = useRef(snapshot)
+  snapshotRef.current = snapshot
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot)
+  const dirty = snapshot !== savedSnapshot
+  const onDirtyChangeRef = useRef(onDirtyChange)
+  onDirtyChangeRef.current = onDirtyChange
+
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty)
+  }, [dirty])
+
+  useEffect(() => () => onDirtyChangeRef.current?.(false), [])
 
   const toggleCode = (code: string) => {
+    if (code === 'SM-C') setCancelAck(false)
     setEnabledCodes((previous) =>
       previous.includes(code)
         ? previous.filter((item) => item !== code)
@@ -138,41 +189,34 @@ export function TaskConfigEditor({
     )
   }
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault()
+  const saveDraft = async (): Promise<SaveDraftOutcome> => {
     if (!actorId || !task.etag) {
-      return
+      return { kind: 'error', error: new Error('当前缺少保存所需的任务版本，请刷新后重试。') }
     }
-    setError(null)
-    setResult(null)
 
     let documents: DocumentEntry[]
     try {
       documents = parseDocuments(documentsText)
     } catch (parseError) {
-      setError(parseError)
-      return
+      return { kind: 'invalid', error: parseError }
     }
 
     const threshold = Number(diffThreshold)
     if (!Number.isFinite(threshold) || threshold < 0.05 || threshold > 0.3) {
-      setError(new Error('差异阈值应为 0.05~0.30 之间的数值'))
-      return
+      return { kind: 'invalid', error: new Error('差异阈值应为 0.05~0.30 之间的数值') }
     }
     const tolerance = Number(cutToleranceChars)
     if (!Number.isInteger(tolerance) || tolerance < 0 || tolerance > 10) {
-      setError(new Error('切点容差应为 0~10 之间的整数'))
-      return
+      return { kind: 'invalid', error: new Error('切点容差应为 0~10 之间的整数') }
     }
     if (enabledCodes.length === 0) {
-      setError(new Error('至少启用 1 个要素类型编码'))
-      return
+      return { kind: 'invalid', error: new Error('至少启用 1 个要素类型编码') }
     }
     if (!enabledCodes.includes('SM-C') && !cancelAck) {
-      setError(
-        new Error('取消必备子类 SM-C 须勾选二次确认（取消后该类型要素将无处可标）'),
-      )
-      return
+      return {
+        kind: 'invalid',
+        error: new Error('取消必备子类 SM-C 须勾选二次确认（取消后该类型要素将无处可标）'),
+      }
     }
 
     const payload: Record<string, unknown> = {
@@ -203,42 +247,52 @@ export function TaskConfigEditor({
     if (deadlineIso) payload.deadlineAt = deadlineIso
 
     const requestActor = actorId
-    setBusy(true)
-    try {
-      const outcome = await submitUpdateTask({
-        taskId: task.taskId,
-        etag: task.etag,
-        payload,
-        requestActor,
-      })
-      if (outcome.kind === 'stale') {
-        return
-      }
-      if (outcome.kind === 'error') {
-        setError(outcome.error)
-        return
-      }
-      const missing = outcome.response.missingForPublish ?? []
-      setResult(
-        `草稿已保存，发布前还需补齐 ${missing.length} 项。`,
-      )
-      onSaved()
-    } finally {
-      if (requestActor === getActorId()) {
-        setBusy(false)
-      }
+    const requestSnapshot = snapshot
+    const outcome = await submitUpdateTask({
+      taskId: task.taskId,
+      etag: task.etag,
+      payload,
+      requestActor,
+    })
+    if (outcome.kind === 'stale') {
+      return { kind: 'stale' }
+    }
+    if (outcome.kind === 'error') {
+      return { kind: 'error', error: outcome.error }
+    }
+    const hasUnsavedChanges = snapshotRef.current !== requestSnapshot
+    if (requestActor === getActorId()) {
+      setSavedSnapshot(requestSnapshot)
+    }
+    return {
+      kind: 'saved',
+      missingForPublish: outcome.response.missingForPublish ?? [],
+      etag: outcome.response.etag,
+      revision: outcome.response.revision,
+      hasUnsavedChanges,
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDraft,
+    isDirty: () => snapshot !== savedSnapshot,
+  }))
 
   return (
     <section className="panel" id="task-config-editor">
       <div className="section-head">
         <h2>编辑草稿配置</h2>
-        <span className="muted">保存将替换当前草稿配置。</span>
+        {dirty ? <span className="badge badge-attention" role="status">草稿有未保存的修改</span> :
+          <span className="hint">保存后可继续编辑，发布前请核对人员分配。</span>}
       </div>
-      <ErrorNotice error={error} />
-      {result && <p className="notice notice-ok" role="status">{result}</p>}
-      <form className="form-grid" onSubmit={save}>
+
+      <form
+        className="form-grid"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault()
+          onRequestSave()
+        }}
+      >
         <label className="field">
           <span>任务名称</span>
           <input
@@ -323,15 +377,14 @@ export function TaskConfigEditor({
               </label>
             ))}
           </div>
-          <label className="checkbox">
+          {!enabledCodes.includes('SM-C') && <label className="checkbox">
             <input
               type="checkbox"
               checked={cancelAck}
-              disabled={enabledCodes.includes('SM-C')}
               onChange={(event) => setCancelAck(event.target.checked)}
             />
-            <span>确认取消必备子类 SM-C（取消后该类型要素将无处可标）</span>
-          </label>
+            <span className="lock-warning">确认取消必备子类 SM-C，取消后将无法标注合同及合同解释</span>
+          </label>}
         </fieldset>
 
         <fieldset className="fieldset field-wide">
@@ -391,14 +444,7 @@ export function TaskConfigEditor({
             <span>确认同轮标注员与裁定者可兼任</span>
           </label>
         </fieldset>
-
-        <div className="form-actions field-wide">
-          <button type="submit" className="btn btn-primary" disabled={busy || !actorId || !task.etag}>
-            {busy ? '保存中…' : '保存草稿配置'}
-          </button>
-          <span className="hint">保存后可继续编辑，发布前请核对人员分配。</span>
-        </div>
       </form>
     </section>
   )
-}
+})

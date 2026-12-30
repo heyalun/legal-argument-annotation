@@ -69,10 +69,10 @@ h1, h2, h3, .brand strong { font-family: var(--song); color: inherit }
   border-bottom: 1px solid var(--border);
   background: #fffaf4;
 }
-.sidebar .nav-group { display: flex; flex-flow: row wrap; align-items: center; gap: 4px; min-width: 0 }
-.sidebar .nav-link { padding: 5px 12px; color: var(--ink); white-space: nowrap }
+.sidebar .nav-group { display: flex; flex-flow: row wrap; align-items: center; gap: 4px; min-width: 0; margin-left: clamp(14px,2.4vw,42px) }
+.sidebar .nav-link { padding: 5px 12px; color: var(--ink); white-space: nowrap; font-size: 15px }
 .sidebar .nav-title, .sidebar .nav-note { display: none }
-.sidebar .work-id-chip { max-width: 18em; margin: 0; overflow-wrap: anywhere }
+.sidebar .work-id-chip { max-width: 18em; margin: 0; overflow-wrap: anywhere; font-size: 13px }
 .work-heading-meta {
   display: inline-flex;
   flex-wrap: wrap;
@@ -250,7 +250,7 @@ h1, h2, h3, .brand strong { font-family: var(--song); color: inherit }
   .session-roles { font-size: 11px; max-width: 100%; overflow-wrap: anywhere; text-align: left }
   .session-box .btn { min-height: 0; padding: 5px 10px; font-size: 12px }
   .sidebar { gap: 4px 10px; padding: 4px 12px 6px }
-  .sidebar .nav-group { width: auto; max-width: 100%; flex-wrap: wrap; overflow-x: visible; padding: 2px 0; row-gap: 2px }
+  .sidebar .nav-group { width: auto; max-width: 100%; flex-wrap: wrap; overflow-x: visible; padding: 2px 0; row-gap: 2px; margin-left: 0 }
   .sidebar .nav-link { padding: 4px 9px; font-size: 13px }
   .sidebar .work-id-chip { flex-shrink: 1; max-width: 100%; font-size: 12px }
   .page-header h1 { font: bold clamp(22px, 6.4vw, 30px)/1.25 var(--song); letter-spacing: .02em }
