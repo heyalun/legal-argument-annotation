@@ -70,6 +70,67 @@ function foldedVariant(input, layout) {
   }
 }
 
+test('图示布线按可见障碍避让，拖动或远处的孤立节点不应触发全图绕行', async () => {
+  const { server, model } = await loadModules()
+  try {
+    const { renderInput, layout } = model.readGraphResponse(
+      JSON.parse(await readFile(sampleUrl, 'utf8')), 'w_t_1_doc_001',
+    )
+    const edge = layout.edges.find((e) => e.id === 'e_5')
+    const original = (id) => layout.nodes.find((n) => n.id === id)
+    const nodes = [original('p3'), original('R-03'), original('p4'), { ...original('p5'), x: 1800 }]
+    const draw = (more = [], offsets = {}) => model.buildDrawing(
+      renderInput, { ...layout, nodes: [...nodes, ...more], edges: [edge] },
+      { nodeOffsets: { p3: { dx: 0, dy: 160 }, 'R-03': { dx: 2.5, dy: 60 }, ...offsets } },
+    )
+
+    const straight = draw()
+    assert.deepEqual(straight.routes.map((r) => r.points), [
+      [[126.5, 488], [126.5, 340]], [[126.5, 300], [126.5, 192]],
+    ])
+    assert.deepEqual(straight.routes[0].head, [])
+    assert.deepEqual(straight.routes[1].head[0], [126.5, 192])
+    const offset = draw([], { p4: { dx: 130, dy: 0 } }).routes[1]
+    assert.equal(offset.points.length, 4)
+    assert.ok(offset.points.every(([x]) => x >= 126.5 && x <= 254))
+
+    const blocker = { ...original('p1'), x: 88, y: 226 }
+    const detour = draw([blocker]).routes[1]
+    assert.ok(detour.points.some(([x]) => x < 88 || x > 160))
+    assert.ok(detour.points.every(([x]) => x > 0 && x < 220))
+    assert.deepEqual(detour.head[0], [126.5, 192])
+    for (const [i, [x, y]] of detour.points.entries()) {
+      if (!i) continue
+      const [u, v] = detour.points[i - 1]
+      assert.ok((x === u) !== (y === v), '每段非零且正交')
+      assert.ok(Math.max(x, u) < 88 || Math.min(x, u) > 160 ||
+        Math.max(y, v) < 226 || Math.min(y, v) > 266, '连线不得穿过遮挡命题')
+    }
+    assert.deepEqual(draw([blocker], { p1: { dx: 300, dy: 0 } }).routes, straight.routes)
+
+    // An obstacle ten pixels below the target leaves no room for a normal arrow.
+    const tight = draw([{ ...blocker, y: 202 }]).routes[1]
+    const [tipX, tipY] = tight.head[0]
+    assert.equal(tipY, 172)
+    assert.ok(tipX === 88 || tipX === 160)
+    assert.ok(tight.points.every(([x]) => x < 220))
+
+    // A lone source and relation initially sit below an unrelated leftmost node.
+    const sparse = { ...layout, edges: [edge], nodes: [
+      original('p3'), original('R-03'), { ...original('p4'), x: 856 }, { ...original('p5'), y: 152 },
+    ] }
+    const aligned = model.buildDrawing(renderInput, sparse)
+    assert.ok(aligned.routes.every((r) => r.points.length === 2 && r.points.every(([x]) => x === 892)))
+    const saved = { p3: { dx: 779, dy: 12 } }
+    const moved = model.buildDrawing(renderInput, sparse, { nodeOffsets: saved })
+    assert.equal(moved.nodeById.get('p3').x, 867, '手动位置覆盖默认对齐，不能叠加')
+    assert.equal(moved.displayOffsets.p3.dx, 779)
+    assert.equal(sparse.nodes[0].x, 88, '显示时不改写服务端布局')
+  } finally {
+    await server.close()
+  }
+})
+
 test('PORT-40 真实去敏正式响应：模型解析、顶点/边/折叠/路径语义与缺失字段口径', async () => {
   const { server, model } = await loadModules()
   try {
