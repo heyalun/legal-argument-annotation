@@ -22,7 +22,6 @@ final class GraphDrawing {
   final Map<String, List<String>> members = new HashMap<>();
   int width, height;
   double divider, top;
-  private double lane;
 
   GraphDrawing(RenderInput input, LayoutResult layout) {
     Set<String> hidden = layout.exportReady() && !layout.preview()
@@ -30,6 +29,7 @@ final class GraphDrawing {
     for (var n : layout.nodes()) {
       if (n.originNodeIds().stream().anyMatch(id -> !hidden.contains(id))) nodes.put(n.id(), n);
     }
+    GraphRouting.alignColumns(layout, nodes);
     var owners = new HashMap<String, Integer>();
     input.edges().forEach(e -> owners.merge(e.from(), 1, Integer::sum));
     var groups = new LinkedHashMap<String, Map<String, LayoutEdge>>();
@@ -57,7 +57,6 @@ final class GraphDrawing {
       }
       bottom = Math.max(bottom, n.y() + n.height());
     }
-    lane = right + 48;
     for (var e : layout.edges()) {
       if (!Collections.disjoint(e.relationIds(), hidden)) continue;
       var a = nodes.get(e.from());
@@ -71,7 +70,13 @@ final class GraphDrawing {
       if (a != via && b != via) connect(e, a, via, false);
       connect(e, b == via ? a : via, b, e.arrow());
     }
-    divider = lane;
+    for (var route : routes) {
+      for (var p : route.points()) {
+        right = Math.max(right, p.x());
+        bottom = Math.max(bottom, p.y());
+      }
+    }
+    divider = right + 48;
     width = Math.max(width, (int) right + 48);
     if (!groups.isEmpty()) legend(groups, bottom);
     height = Math.max(height, (int) bottom + 24);
@@ -127,32 +132,8 @@ final class GraphDrawing {
 
   private void connect(LayoutEdge e, LayoutNode a, LayoutNode b, boolean arrow) {
     if (a == b) return;
-    double x = cx(a), y = cy(a), u = cx(b), v = cy(b);
-    double dx = Math.signum(u - x), dy = Math.signum(v - y);
-    var path = new ArrayList<Point>();
-    if (dy == 0) {
-      path.add(new Point(x + dx * a.width() / 2, y));
-      path.add(new Point(u - dx * b.width() / 2, v));
-    } else {
-      path.add(new Point(x, y + dy * a.height() / 2));
-      if (Math.abs(v - y) > 88) {
-        path.add(new Point(x, y + dy * 44));
-        path.add(new Point(lane, y + dy * 44));
-        path.add(new Point(lane, v - dy * 44));
-        path.add(new Point(u, v - dy * 44));
-        lane += 14;
-      } else if (dx != 0 && !arrow && b.style().shape() == NodeShape.CIRCLE
-          && Math.abs(x - u) > b.width() / 2
-          && nodes.values().stream().noneMatch(n -> n != b && cy(n) == v
-              && n.x() < Math.max(x,u) && n.x() + n.width() > Math.min(x,u))) {
-        path.add(new Point(x, v));
-        path.add(new Point(u - dx * b.width() / 2, v));
-      } else if (dx != 0) {
-        path.add(new Point(x, (y + v) / 2));
-        path.add(new Point(u, (y + v) / 2));
-      }
-      if (path.getLast().y() != v) path.add(new Point(u, v - dy * b.height() / 2));
-    }
+    var path = GraphRouting.between(a, b, arrow, nodes.values(), top);
+    if (path.size() < 2) return;
     var tip = path.getLast();
     var prev = path.get(path.size() - 2);
     double ax = Math.signum(tip.x() - prev.x()), ay = Math.signum(tip.y() - prev.y());

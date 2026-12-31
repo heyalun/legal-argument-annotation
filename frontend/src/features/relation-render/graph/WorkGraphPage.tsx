@@ -716,7 +716,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
         setCollapsedRoots(new Set())
       }
       setSelectedId(nodeId)
-      const offset = nodeOffsets[nodeId]
+      const offset = drawing.displayOffsets[nodeId]
       const center = nodeCenter({
         x: layoutNode.x + (offset?.dx ?? 0),
         y: layoutNode.y + (offset?.dy ?? 0),
@@ -747,7 +747,6 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
       drawing,
       foldExpanded,
       collapsedRoots,
-      nodeOffsets,
       transform,
       computedFit,
       viewport.width,
@@ -793,7 +792,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
     const target = event.target as Element | null
     if (target?.closest('[data-collapse-badge]')) return
     event.stopPropagation()
-    const offset = nodeOffsets[nodeId]
+    const offset = drawing?.displayOffsets[nodeId]
     const base = transform ?? computedFit
     dragRef.current = {
       kind: 'node',

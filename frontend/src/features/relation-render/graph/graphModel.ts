@@ -9,6 +9,8 @@
  * SR-F8-05 与 layout-rules viewport，仅将视图状态按用户本地保存（localStorage，结构版本变化即失效）。
  */
 
+import { columnOffsets, routeBetween } from './graphRouting'
+
 export type NodeKind = 'PROPOSITION' | 'NON_PROPOSITION' | 'RELATION'
 export type RelationKind = 'S' | 'A' | 'J' | 'M' | 'I'
 export type StyleCategory =
@@ -1281,6 +1283,7 @@ export type Drawing = {
   divider: number
   nodes: DrawNode[]
   nodeById: Map<string, DrawNode>
+  displayOffsets: Readonly<Record<string, NodeOffset>>
   routes: DrawRoute[]
   captions: DrawCaption[]
   legend: LegendGroup[]
@@ -1485,7 +1488,7 @@ export function buildDrawing(
   layout: LayoutResult,
   options: DrawingOptions = {},
 ): Drawing {
-  const nodeOffsets = options.nodeOffsets ?? {}
+  const nodeOffsets = { ...columnOffsets(layout), ...options.nodeOffsets }
   const offsetsApplied = new Map<string, LayoutNode>()
   for (const node of layout.nodes) {
     const offset = nodeOffsets[node.id]
@@ -1554,52 +1557,15 @@ export function buildDrawing(
     }
     bottom = Math.max(bottom, node.y + node.height)
   }
-  let lane = right + 48
-
   const routes: DrawRoute[] = []
   const connect = (edge: LayoutEdge, a: DrawNode, b: DrawNode, arrow: boolean) => {
     if (a.id === b.id) return
-    const x = a.x + a.width / 2
-    const y = a.y + a.height / 2
-    const u = b.x + b.width / 2
-    const v = b.y + b.height / 2
-    const dx = sign(u - x)
-    const dy = sign(v - y)
-    const path: Point[] = []
-    if (dy === 0) {
-      path.push([x + (dx * a.width) / 2, y])
-      path.push([u - (dx * b.width) / 2, v])
-    } else {
-      path.push([x, y + (dy * a.height) / 2])
-      if (Math.abs(v - y) > 88) {
-        path.push([x, y + dy * 44])
-        path.push([lane, y + dy * 44])
-        path.push([lane, v - dy * 44])
-        path.push([u, v - dy * 44])
-        lane += 14
-      } else if (
-        dx !== 0 &&
-        !arrow &&
-        b.style.shape === 'CIRCLE' &&
-        Math.abs(x - u) > b.width / 2 &&
-        !Array.from(nodes.values()).some(
-          (n) =>
-            n.id !== b.id &&
-            n.y + n.height / 2 === v &&
-            n.x < Math.max(x, u) &&
-            n.x + n.width > Math.min(x, u),
-        )
-      ) {
-        path.push([x, v])
-        path.push([u - (dx * b.width) / 2, v])
-      } else if (dx !== 0) {
-        path.push([x, (y + v) / 2])
-        path.push([u, (y + v) / 2])
-      }
-      const last = path[path.length - 1]
-      if (last[1] !== v) path.push([u, v - (dy * b.height) / 2])
-    }
+    const path = routeBetween(a, b, arrow, nodes.values(), top)
     if (path.length < 2) return
+    for (const [x, y] of path) {
+      right = Math.max(right, x)
+      bottom = Math.max(bottom, y)
+    }
     const tip = path[path.length - 1]
     const prev = path[path.length - 2]
     const ax = sign(tip[0] - prev[0])
@@ -1632,7 +1598,7 @@ export function buildDrawing(
     connect(edge, b.id === via.id ? a : via, b, edge.arrow)
   }
 
-  const divider = lane
+  const divider = right + 48
   width = Math.max(width, right + 48)
   const captions: DrawCaption[] = []
   const legend: LegendGroup[] = []
@@ -1777,6 +1743,7 @@ export function buildDrawing(
     divider,
     nodes: Array.from(nodes.values()),
     nodeById: nodes,
+    displayOffsets: nodeOffsets,
     routes,
     captions,
     legend,
