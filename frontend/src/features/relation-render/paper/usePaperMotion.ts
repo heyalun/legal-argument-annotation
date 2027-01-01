@@ -53,14 +53,18 @@ export function usePaperMotion(path: string) {
     function remember(event: MouseEvent) {
       const el = event.target instanceof Element && event.target.closest('button,a')
       if (!el) return
+      // React may remove the clicked button before the next frame. Check its
+      // origin now so navigating inside a dialog never replays its entrance.
+      if (el.closest('dialog')) return
       const rect = el.getBoundingClientRect()
       if (el instanceof HTMLAnchorElement && el.matches('.entry-card,.flow-card,.main-content a') && !event.ctrlKey && !event.metaKey) {
         origin.current = rect
         if (el.matches('.entry-card,.flow-card')) lastCard.current = el.href
       } else origin.current = undefined
+      const existing = document.querySelector('dialog[open]')
       requestAnimationFrame(() => {
         const dialog = document.querySelector('dialog[open]')
-        if (!dialog || el.closest('dialog') || !enabled() || !dialog.animate) return
+        if (!dialog || dialog === existing || dialog.hasAttribute('data-own-motion') || !enabled() || !dialog.animate) return
         const box = dialog.getBoundingClientRect()
         dialog.animate([{opacity:0,transform:'translate('+(rect.x+rect.width/2-box.x-box.width/2)+'px,'+(rect.y+rect.height/2-box.y-box.height/2)+'px) scale(.35)'},
           {opacity:1,transform:'none'}],{duration:270,easing:ease})

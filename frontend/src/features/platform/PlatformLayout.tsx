@@ -1,4 +1,5 @@
 import { useWorkNavigation, WorkContext } from './workNavigation'
+import { DiscussionButton } from './discussion/TaskDiscussion'
 import { AccountContext, showEntry, type MeView } from './access'
 import { shortWorkId, workLabel } from './stages'
 import { usePaperMotion } from '../relation-render/paper/usePaperMotion'
@@ -364,6 +365,8 @@ export function PlatformLayout({ children }: { children: ReactNode }) {
           <div className="nav-note">
             选择工作项后可按阶段切换页面。
           </div>
+          {workId && workNav.work?.taskId && <DiscussionButton variant="work" key={workId}
+            taskId={workNav.work.taskId} workId={workId}/>}
           <span className="sidebar-date">{todayLabel()}</span>
         </aside>}
 

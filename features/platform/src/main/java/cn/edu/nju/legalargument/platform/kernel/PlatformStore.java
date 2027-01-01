@@ -686,7 +686,9 @@ public class PlatformStore {
                     + "|"
                     + t.archivedBy
                     + "|"
-                    + t.deadlineAt));
+                    + t.deadlineAt
+                    + "|"
+                    + t.discussions));
     List<String> notificationSig = new java.util.ArrayList<>();
     for (Notification n : notifications) {
       notificationSig.add(n.signature());

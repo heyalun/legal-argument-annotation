@@ -55,6 +55,9 @@ public class Task {
   /** 发布生成的工作项 ID（每份选入文书一个，(taskId, docId) 唯一）。 */
   public List<String> workIds = new ArrayList<>();
 
+  // Included only by PlatformStateCodec. Publish a complete immutable list for concurrent readers.
+  volatile List<TaskDiscussion> discussions = List.of();
+
   public String createdBy;
 
   /** 任务配置并发修订（ETag）。 */

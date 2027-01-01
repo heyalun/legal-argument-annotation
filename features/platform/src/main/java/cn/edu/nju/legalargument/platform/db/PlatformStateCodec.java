@@ -11,8 +11,10 @@ import cn.edu.nju.legalargument.platform.kernel.PropositionBinding;
 import cn.edu.nju.legalargument.platform.kernel.ReopenRequest;
 import cn.edu.nju.legalargument.platform.kernel.StoredRelation;
 import cn.edu.nju.legalargument.platform.kernel.Task;
+import cn.edu.nju.legalargument.platform.kernel.TaskDiscussion;
 import cn.edu.nju.legalargument.platform.kernel.WorkItem;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -98,6 +100,10 @@ public final class PlatformStateCodec {
   }
 
   abstract static class TaskMixin {
+    @JsonProperty("discussions")
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    List<TaskDiscussion> discussions;
+
     @JsonCreator
     TaskMixin(@JsonProperty("id") String id) {}
   }
