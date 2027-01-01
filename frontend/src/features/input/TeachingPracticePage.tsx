@@ -407,6 +407,8 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
   const targetStandard = selectedRelease && isTeacherForSelected
     ? standardSets.find(s => s.classId === selectedRelease.classId && s.standardSetId === selectedRelease.standardSetId)
     : undefined
+  const managingAsTeacher = teacherClasses.length > 0 && !composing
+  const otherStandards = targetStandard ? standardSets.filter(s => s !== targetStandard) : standardSets
   const textChanged = formReasoning.trim() !== standardText
   const elementsOnly = formAnnotationScope === 'ELEMENTS_ONLY'
   const standardOverlaps = useMemo(() => overlappingElements(standardElements).size > 0, [standardElements])
@@ -852,14 +854,16 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           )}
           {/* 已发布练习与待发布的题目分开显示。 */}
           <section className="tp-ctx-bar" ref={catalog} data-teaching-section="catalog">
-            <span className="tp-ctx-label">
-              <i className="tp-slash" aria-hidden="true" />
-              当前练习
-            </span>
+            {releases.length > 0 && (
+              <span className="tp-ctx-label">
+                <i className="tp-slash" aria-hidden="true" />
+                当前练习
+              </span>
+            )}
             {releases.length === 0 ? (
               <span className="tp-ctx-empty">
                 {teacherClasses.length
-                  ? '还没有练习，点击「新建练习」开始。'
+                  ? '暂无已发布的练习'
                   : '尚无可领取的练习，可先进入学习中心。'}
               </span>
             ) : (
@@ -917,7 +921,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
           </section>
 
           {/* 2. F10 教师工作区 */}
-          {teacherClasses.length > 0 && (composing ? (
+          {teacherClasses.length > 0 && composing && (
             <section className="panel tp-workspace tp-composer" data-teaching-section="f10-teacher">
               <div className="tp-ws-head">
                 <h2 className="tp-ws-title">新建练习</h2>
@@ -1074,9 +1078,12 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                 </div>
               </div>
             </section>
-          ) : (
+          )}
+          {managingAsTeacher && !isStudentForSelected && (
+            <SuccessNotice target={actionTarget}>{notice}</SuccessNotice>
+          )}
+          {managingAsTeacher && (isTeacherForSelected || otherStandards.length > 0) && (
             <section className="panel tp-teacher" data-teaching-section="f10-teacher">
-              <SuccessNotice target={actionTarget}>{!isStudentForSelected && notice}</SuccessNotice>
               {selectedRelease && isTeacherForSelected && <>
                 <header className="tp-teacher-summary">
                   <div>
@@ -1111,11 +1118,11 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                     </ul> : <p className="tp-hint">本次发布没有可作答的学生。</p>}
                 </> : !error && <LoadingLine label="正在读取班级提交情况…" />}
               </>}
-              {standardSets.length > (targetStandard ? 1 : 0) &&
+              {otherStandards.length > 0 &&
                 <details className="tp-other-standards">
-                  <summary>其他标准集（{standardSets.length - (targetStandard ? 1 : 0)}）</summary>
+                  <summary>{targetStandard ? '其他标准集' : '标准集'}（{otherStandards.length}）</summary>
                   <ul className="tp-students">
-                    {standardSets.filter(s => s !== targetStandard).map(s => <li key={s.standardSetId}>
+                    {otherStandards.map(s => <li key={s.standardSetId}>
                       <strong>{s.title}</strong>
                       <span className="tp-hint">{s.classId} · {s.standardSetId}</span>
                       {s.published ? <span className="tp-chip tp-chip-sage">已公开</span> :
@@ -1125,7 +1132,7 @@ function ScopedTeachingPracticePage({ actorId, renderResults }: PracticeProps & 
                   </ul>
                 </details>}
             </section>
-          ))}
+          )}
 
           {/* 3. F11 学生作答工作台：左原文分句 / 右标注面板 / 底部清单与操作 */}
           {!composing && selectedRelease && isStudentForSelected && (
