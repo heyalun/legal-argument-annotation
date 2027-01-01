@@ -1,7 +1,7 @@
 import { useActionTarget } from '../ActionFeedback'
 import { ActionHint } from '../ActionHint'
 import { shortWorkId, stateLabel, workLabel } from '../stages'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WorkContext } from '../workNavigation'
 import { getActorId, newIdempotencyKey } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
@@ -10,6 +10,7 @@ import { submitCompareAction, type CompareOutcome } from '../compareActions'
 import { RelationDraftPanel } from '../RelationDraftPanel'
 import { RelationImpactBoard } from '../RelationImpactBoard'
 import { rankFormalRelationReport } from '../relationImpact'
+import { relationReview, type ReviewRow } from '../relationReview'
 import { ErrorNotice, LoadingLine, PageHeader } from '../ui'
 import { RecordSaveHint } from '../RecordSaveHint'
 import {
@@ -70,6 +71,15 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
   const [items, setItems] = useState<Item[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
   const [selected, setSelected] = useState('')
+  const board = useRef<HTMLDivElement>(null)
+  const records = useRef<HTMLElement>(null)
+  const [entry, goTo] = useState<{ id: string }>()
+  useLayoutEffect(() => {
+    if (!entry) return
+    const form = records.current?.querySelector<HTMLElement>('[data-entry="' + entry.id + '"]')
+    form?.scrollIntoView({ block: 'start' })
+    form?.querySelector<HTMLElement>(entry.id.startsWith('issue-') ? 'input' : 'textarea')?.focus({ preventScroll: true })
+  }, [entry])
   const actionTarget = useActionTarget()
   const [error, setError] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
@@ -136,7 +146,9 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
     () => context && report ? rankFormalRelationReport(report, context) : null,
     [context, report],
   )
-  const candidates = report ? candidatesFor(report, actorId) : []
+  const candidates = useMemo(() => report ? candidatesFor(report, actorId) : [], [report, actorId])
+  const review = useMemo(() => report && record && !readOnly ? relationReview(report, record, candidates) : null,
+    [report, record, candidates, readOnly])
   const body = toPayload(reportId, items, issues)
   const problems = report ? payloadProblems(body, candidates) : []
   // 浏览报告不修改认定。仅在确认复核后才把新报告绑定计入待保存内容。
@@ -172,6 +184,40 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
       ...targetOf(candidate), title: '', description: '', status: 'OPEN', guideClauses: [],
     }])
     setError(null)
+  }
+
+  function backToReview() {
+    const focus = board.current?.querySelector<HTMLElement>('.rr45-focus')
+    focus?.scrollIntoView({ block: 'start' })
+    focus?.focus({ preventScroll: true })
+  }
+
+  function controls(row: ReviewRow) {
+    const options = review?.optionsFor(row) ?? []
+    if (!options.length) return null
+    const current = options.find(c => !c.blocked && c.key === selected)
+      ?? options.find(c => items.some(item => matchingCandidate(item, [c], item.sourceSubmissionId)))
+      ?? options.find(c => !c.blocked)
+    if (!current) return <p>涉及本人提交，须回避此项差异。</p>
+    const item = items.findIndex(i => matchingCandidate(i, [current], i.sourceSubmissionId))
+    const issue = issues.findIndex(i => matchingCandidate(i, [current]))
+    return <div className="rr45-actions">
+      <select value={current.key} aria-label="本处关系差异及来源" disabled={busy || comparing}
+        onChange={event => setSelected(event.target.value)}>
+        {options.map(c => <option key={c.key} disabled={c.blocked} value={c.key}>
+          {c.sideUser} · {c.sideUser === row.a.userId ? row.left?.expression : row.right?.expression}
+          {c.blocked ? '（须回避）' : items.some(i => matchingCandidate(i, [c], i.sourceSubmissionId)) ? '（已有记录）' : ''}
+        </option>)}
+      </select>
+      <button type="button" disabled={busy || comparing} onClick={() => {
+        if (item < 0) addItem(current)
+        goTo({ id: 'item-' + (item < 0 ? items.length : item) })
+      }}>{item < 0 ? '填写认定依据' : '查看认定记录'}</button>
+      <button type="button" disabled={busy || comparing} onClick={() => {
+        if (issue < 0) addIssue(current)
+        goTo({ id: 'issue-' + (issue < 0 ? issues.length : issue) })
+      }}>{issue < 0 ? '登记疑难' : '查看疑难'}</button>
+    </div>
   }
 
   async function save() {
@@ -304,8 +350,9 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
             </label>}
             {report && <div data-relation-report={report.reportId}>
               {readOnly ? <ReportSummary report={report} /> :
-                <div data-relation-impact-panel>
-                  <RelationImpactBoard actorId={actorId} workId={workId} ranking={impactRanking} reportId={report.reportId} />
+                <div data-relation-impact-panel ref={board}>
+                  <RelationImpactBoard actorId={actorId} workId={workId} ranking={impactRanking} reportId={report.reportId}
+                    review={review ? { isSaved: review.isSaved, controls } : undefined} />
                   <details className="json-details"><summary>查看完整报告与提交记录</summary><ReportSummary report={report}/></details>
                 </div>}
             </div>}
@@ -314,7 +361,7 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
 
         {context.permissions.adjudicateRelation && record && <>
           {(candidates.length > 0 || items.length > 0 || issues.length > 0 || pendingHandover.length > 0 || dirty) &&
-          <section className="panel pp-review pp-paper" data-relation-adjudication-record>
+          <section className="panel pp-review pp-paper" data-relation-adjudication-record ref={records}>
             <h2>差异认定与疑难</h2>
             {report && !readOnly && candidates.length > 0 && <>
               <p className="next-step-note">认定记录用于说明理由。请在下方草稿中带入或补画最终关系。</p>
@@ -353,7 +400,8 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
                 candidates,
                 item.method === 'ADOPT_ANNOTATOR' ? item.sourceSubmissionId : undefined,
               )
-              return <article key={item.recordId ?? 'item-' + index} className="proposition-element rr-record">
+              return <article key={item.recordId ?? 'item-' + index} className="proposition-element rr-record" data-entry={'item-' + index}>
+                {review && <button className="btn btn-ghost rr45-return" type="button" onClick={backToReview}>↑ 返回分歧</button>}
                 {(readOnly || !matched) && <p>{matched?.label ?? item.differenceCode + ' · ' + targetSummary(item)
                   + ' · ' + item.versionUserIds.join(' / ')}</p>}
                 {!readOnly && <TargetSelect
@@ -447,7 +495,8 @@ function Adjudication({ actorId, workId }: { actorId: string; workId: string }) 
             {!!issues.length && <h3>我的疑难（{issues.length}）</h3>}
             {issues.map((issue, index) => {
               const matched = matchingCandidate(issue, candidates)
-              return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element">
+              return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element" data-entry={'issue-' + index}>
+                {review && <button className="btn btn-ghost rr45-return" type="button" onClick={backToReview}>↑ 返回分歧</button>}
                 <p>{matched?.label ?? issue.differenceCode + ' · ' + targetSummary(issue)
                   + ' · ' + issue.versionUserIds.join(' / ')}</p>
                 {!readOnly && <TargetSelect

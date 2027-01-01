@@ -308,11 +308,12 @@ export function PracticeAnnotationEditor({
     id: e.elementId,
     seq: e.displayNo,
     type: e.typeCode,
-    text: truncateQuote(elementQuote(e, reasoningText), 36),
+    text: elementQuote(e, reasoningText),
   }))
+  const choicePoints = points.map(p => ({ ...p, text: truncateQuote(p.text, 36) }))
   const rows = draftRelations.map(r => ({ ...r, expression: r.expression || '#' + r.seq }))
-  const sources = choices(points, rows, newRelKind, false)
-  const targets = choices(points, rows, newRelKind, true)
+  const sources = choices(choicePoints, rows, newRelKind, false)
+  const targets = choices(choicePoints, rows, newRelKind, true)
 
   function endpointColor(o?: Endpoint) {
     if (!o) return {}

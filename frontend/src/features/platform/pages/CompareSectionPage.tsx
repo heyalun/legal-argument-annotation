@@ -1,16 +1,19 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { ActionHint } from '../ActionHint'
 import { citations, type Frozen } from '../../relation-render/adjudication/model'
 import { loadFrozenSnapshot } from '../relationDraft'
 import { referenceIds, relationKey } from '../relationEvidence'
 import { elementGroup } from '../../../elementGroup'
 import { availableLabels, validInterval } from '../../proposition/model'
+import { buildHeatMap } from '../../proposition/disagreement'
+import { DisagreementMap } from '../../proposition/DisagreementMap'
 import type { ReasoningContext } from '../../proposition/workView'
 import { apiRequest, getActorId } from '../../../api/client'
 import { useActorId } from '../../../api/useActor'
 import { Link } from '../../../router'
 import { shortWorkId, workLabel } from '../stages'
 import { WorkContext } from '../workNavigation'
+import { DiscussionButton } from '../discussion/TaskDiscussion'
 import {
   loadCompareReports,
   submitCompareAction,
@@ -143,7 +146,7 @@ const differencesZh: Record<string,string> = {
   ORDER_OR_OWNERSHIP_MISMATCH: '序号或归属不同', UNMATCHED_ELEMENT: '单方标注',
 }
 
-function PropositionResult({ report, source }: { report: CompareReport; source?: ReasoningContext }) {
+function PropositionResult({ report, source, onSelect }: { report: CompareReport; source?: ReasoningContext; onSelect?: (unit: number) => void }) {
   const [onlyDifferences, setOnlyDifferences] = useState(false)
   const [pairIndex, setPairIndex] = useState(0)
   const versions = (report.versions ?? []).filter(v => Array.isArray(v.elements))
@@ -155,6 +158,7 @@ function PropositionResult({ report, source }: { report: CompareReport; source?:
       && (!report.gRev || source.gRev === report.gRev) && (!report.cRev || source.cRev === report.cRev)
     : source.taskId === report.taskId && source.docId === report.docId && source.dRev === report.dRev
       && source.gRev === report.gRev && source.cRev === report.cRev) ? source : null
+  const heat = useMemo(() => bound && onSelect ? buildHeatMap(bound, report) : null, [bound, report, onSelect])
   const labels = bound ? availableLabels(bound) : []
   function quote(value?: ElementView) {
     if (!value) return ''
@@ -162,6 +166,15 @@ function PropositionResult({ report, source }: { report: CompareReport; source?:
     if (typeof start16 !== 'number' || typeof end16 !== 'number') return '区间未知'
     if (!bound || !validInterval(bound.reasoningText, { start16, end16 })) return '[' + start16 + ', ' + end16 + ')'
     return bound.reasoningText.slice(start16, end16)
+  }
+  function reference(value?: ElementView) {
+    if (!bound || !onSelect || bound.archived || !bound.permissions?.adjudicateProposition
+      || bound.state !== 'PENDING_PROPOSITION_ADJUDICATION' || !value) return null
+    const { start16, end16 } = value
+    if (start16 == null || end16 == null || end16 - start16 > 500
+      || !validInterval(bound.reasoningText, { start16, end16 })) return null
+    return <DiscussionButton variant="quote" taskId={bound.taskId} workId={bound.workId}
+      quoted={{ start16, end16, dRev: bound.dRev, text: quote(value) }}/>
   }
   function tag(value?: ElementView) {
     if (!value) return <span className="muted">未标注</span>
@@ -179,7 +192,7 @@ function PropositionResult({ report, source }: { report: CompareReport; source?:
   const shown = (diffs.length && onlyDifferences ? diffs : rows).sort((a,b) =>
     Number(!!b.differences?.length) - Number(!!a.differences?.length) ||
     (a.left?.start16 ?? a.right?.start16 ?? 0) - (b.left?.start16 ?? b.right?.start16 ?? 0))
-  return <div className="cmp-reading">
+  const comparison = <>
     <div className="pp-line">
       <strong>{versions.length} 份已提交版本</strong>
       {versions.map(v => <span key={v.draftId} className="cmp-by">{v.userId} · {v.elements?.length} 个要素</span>)}
@@ -200,7 +213,10 @@ function PropositionResult({ report, source }: { report: CompareReport; source?:
         {shown.map(({ left,right,differences,overlap },i) => {
           const both = left && right && (left.start16 !== right.start16 || left.end16 !== right.end16)
           return <div className="cmp-row" key={i} data-diff={!!differences?.length}>
-            <div className="cmp-quote">{both ? <><p>{pair.leftUserId} · {quote(left)}</p><p>{pair.rightUserId} · {quote(right)}</p></> : quote(left ?? right)}</div>
+            <div className="cmp-quote">{both ? <>
+              <p>{pair.leftUserId} · {quote(left)} {reference(left)}</p>
+              <p>{pair.rightUserId} · {quote(right)} {reference(right)}</p>
+            </> : <>{quote(left ?? right)} {!!differences?.length && reference(left ?? right)}</>}</div>
             <div data-owner={pair.leftUserId}>{tag(left)}</div>
             <div data-owner={pair.rightUserId}>{tag(right)}</div>
             <div>{differences?.length ? <strong>{differences.map(c => differencesZh[c] ?? c).join('、')}</strong> : '一致'}
@@ -215,7 +231,16 @@ function PropositionResult({ report, source }: { report: CompareReport; source?:
         {v.elements?.map(el => <div className="cmp-single" key={el.elementId}>{tag(el)}<div className="cmp-quote">{quote(el)}</div></div>)}
       </div>)}
     </> : <p className="hint">暂无可见的已提交版本。</p>}
-    {bound && <details className="json-details"><summary>查看完整裁判理由</summary><div className="cmp-quote">{bound.reasoningText}</div></details>}
+  </>
+  return <div className="cmp-reading">
+    {heat && bound ? <>
+      <DisagreementMap map={heat} source={bound} onSelect={onSelect}
+        discuss={!bound.archived && bound.state === 'PENDING_PROPOSITION_ADJUDICATION' && report.current !== false} />
+      <details className="json-details"><summary>查看两两比对明细</summary>{comparison}</details>
+    </> : <>
+      {comparison}
+      {bound && <details className="json-details"><summary>查看完整裁判理由</summary><div className="cmp-quote">{bound.reasoningText}</div></details>}
+    </>}
   </div>
 }
 
@@ -299,7 +324,9 @@ function RelationResult({ report, evidence }: { report: CompareReport; evidence?
   </div>
 }
 
-function ReportBody({ report, source, evidence }: { report: CompareReport; source?: ReasoningContext; evidence?: RelationEvidence }) {
+function ReportBody({ report, source, evidence, onSelect }: {
+  report: CompareReport; source?: ReasoningContext; evidence?: RelationEvidence; onSelect?: (unit: number) => void
+}) {
   return (
     <>
       {report.warningCode && (
@@ -311,7 +338,7 @@ function ReportBody({ report, source, evidence }: { report: CompareReport; sourc
       {report.round === 'RELATION' ? (
         <RelationResult report={report} evidence={evidence} />
       ) : (
-        <PropositionResult key={report.reportId} source={source} report={report} />
+        <PropositionResult key={source?.cRev} source={source} report={report} onSelect={onSelect} />
       )}
       <details className="json-details"><summary>报告版本与技术详情</summary>
       <dl className="meta-grid">
@@ -411,6 +438,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [result, setResult] = useState<CompareReport | null>(null)
+  const [selectedUnit, selectUnit] = useState<number>()
   const [reports, setReports] = useState<CompareReport[]>([])
   const [reportsTotal, setReportsTotal] = useState(0)
   const [reportsLoading, setReportsLoading] = useState(false)
@@ -421,6 +449,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
     setBusy(null)
     setActionError(null)
     setResult(null)
+    selectUnit(undefined)
     setReports([])
     setReportsTotal(0)
     setReportsLoading(false)
@@ -599,7 +628,8 @@ export function CompareSectionPage({ workId }: { workId: string }) {
             {busy === 'save-report' ? '保存中…' : '保存正式报告'}
           </button>
           {result?.reportId ? <Link className="btn btn-primary" to={base +
-            (round === 'PROPOSITION' ? '/proposition' : '/relation-adjudication')}>进入裁定 →</Link>
+            (round === 'PROPOSITION' ? '/proposition?report=' + encodeURIComponent(result.reportId)
+              + (selectedUnit ? '&unit=' + selectedUnit : '') : '/relation-adjudication')}>进入裁定 →</Link>
             : <ActionHint>请先核对差异，正式报告保存后不可修改。</ActionHint>}
         </div>
         {actionError ? (
@@ -615,7 +645,7 @@ export function CompareSectionPage({ workId }: { workId: string }) {
               {result.current && <span className="badge badge-ok">当前有效</span>}
             </div>
             {!!notSubmitted?.length && <p className="notice notice-warn">本次比对未包含 {notSubmitted.join('、')} 的提交。可先核对已有内容。</p>}
-            <ReportBody source={source} evidence={evidence} report={result} />
+            <ReportBody source={source} evidence={evidence} report={result} onSelect={selectUnit} />
           </div>
         )}
       </section>}

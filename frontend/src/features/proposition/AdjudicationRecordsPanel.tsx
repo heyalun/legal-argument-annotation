@@ -1,25 +1,40 @@
 import { useActionTarget } from '../platform/ActionFeedback'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getActorId, newIdempotencyKey } from '../../api/client'
-import { Link } from '../../router'
+import { Link, useRouter } from '../../router'
 import { ErrorNotice, LoadingLine } from '../platform/ui'
 import { ActionHint } from '../platform/ActionHint'
 import { RecordSaveHint } from '../platform/RecordSaveHint'
 import { candidatesFor, loadAdjudication, matchingCandidate, payloadProblems,
   saveAdjudication, targetOf, toPayload, type Candidate, type Item, type Issue, type RecordView, type Report } from './adjudication'
 import type { ReasoningContext } from './workView'
+import { DisagreementMap } from './DisagreementMap'
+import { buildHeatMap, conflictFor, differenceNames, reviewProgress, type HeatCell } from './disagreement'
 
 const clausesText = (values: string[]) => values.join('\n')
 const clausesArray = (value: string) => value.split('\n')
 
-export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }: {
-  source: ReasoningContext; actorId: string; onReport?: (report?: Report) => void; onDirty?: (dirty: boolean) => void
+// Both annotators can use the same local element ID. Remember the chosen
+// side while editing without persisting a source for a REDRAW decision.
+type EditingItem = Item & { chosenSide?: string }
+type EditingIssue = Issue & { chosenSide?: string }
+
+export function AdjudicationRecordsPanel({ source, actorId, renderEditor, editorBusy, onDirty }: {
+  source: ReasoningContext; actorId: string; editorBusy: boolean; onDirty?: (dirty: boolean) => void
+  renderEditor?: (report?: Report, jump?: { start16: number }, back?: () => void) => ReactNode
 }) {
+  const { location } = useRouter()
+  const preferred = location.query.get('report')
+  const preferredUnit = Number(location.query.get('unit'))
+  const [jump, setJump] = useState<{ start16: number }>()
+  const [targetRow, goToRow] = useState<{ id: string }>()
+  const mapBox = useRef<HTMLDivElement>(null)
+  const review = useRef<HTMLElement>(null)
   const [record, setRecord] = useState<RecordView | null>(null)
   const [reports, setReports] = useState<Report[]>([])
   const [reportId, setReportId] = useState('')
-  const [items, setItems] = useState<Item[]>([])
-  const [issues, setIssues] = useState<Issue[]>([])
+  const [items, setItems] = useState<EditingItem[]>([])
+  const [issues, setIssues] = useState<EditingIssue[]>([])
   const [selected, setSelected] = useState('')
   const actionTarget = useActionTarget()
   const [error, setError] = useState<unknown>(null)
@@ -43,7 +58,9 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
       setItems(data.record.items)
       setIssues(data.record.difficultIssues)
       setReports(data.reports)
-      setReportId(data.record.reportId ?? data.reports.at(-1)?.reportId ?? '')
+      // A deep link can select an authorized report but must never rebind existing decisions.
+      const entry = data.reports.find(r => r.reportId === preferred)
+      setReportId(data.record.reportId ?? entry?.reportId ?? data.reports.at(-1)?.reportId ?? '')
     }).catch((failure: unknown) => {
       if (current()) { setError(failure); setLoadFailed(true) }
     })
@@ -51,9 +68,18 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
   }, [source, actorId])
 
   const report = reports.find(value => value.reportId === reportId)
-  useEffect(() => { onReport?.(report) }, [report, onReport])
   useEffect(() => { onDirty?.(dirty || saving) }, [dirty, saving, onDirty])
-  const candidates = report ? candidatesFor(report, actorId) : []
+  const candidates = useMemo(() => report ? candidatesFor(report, actorId) : [], [report, actorId])
+  const showMap = !readOnly && !!renderEditor
+  const map = useMemo(() => report && showMap ? buildHeatMap(source, report) : null, [report, source, showMap])
+  const progress = useMemo(() => map && report && record ? reviewProgress(map, report, record) : undefined,
+    [map, report, record])
+  useLayoutEffect(() => {
+    if (!targetRow) return
+    const row = review.current?.querySelector<HTMLElement>('[data-entry="' + targetRow.id + '"]')
+    row?.scrollIntoView({ block: 'start' })
+    row?.querySelector<HTMLElement>(targetRow.id.startsWith('issue-') ? 'input' : 'textarea')?.focus({ preventScroll: true })
+  }, [targetRow])
   const body = toPayload(reportId, items, issues)
   const problems = report ? payloadProblems(body, candidates) : []
   const recheckRequired = !!record?.reportId && record.reportId !== reportId && !confirmedRecheck
@@ -62,23 +88,63 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
   const selectedTarget = candidates.find(candidate => candidate.key === selected && !candidate.blocked)
 
   function changed() { setDirty(true); setError(null) }
-  function editItem(index: number, value: Item) {
+  function editItem(index: number, value: EditingItem) {
     setItems(previous => previous.map((item, i) => i === index ? value : item))
     changed()
   }
-  function editIssue(index: number, value: Issue) {
+  function editIssue(index: number, value: EditingIssue) {
     setIssues(previous => previous.map((issue, i) => i === index ? value : issue))
     changed()
   }
   function addItem(candidate: Candidate) {
     setSelected('')
-    setItems(previous => [...previous, { ...targetOf(candidate), method: 'REDRAW', guideClauses: [], reason: '' }])
+    setItems(previous => [...previous, { ...targetOf(candidate), chosenSide: candidate.sideUser, method: 'REDRAW', guideClauses: [], reason: '' }])
     changed()
   }
   function addIssue(candidate: Candidate) {
     setSelected('')
-    setIssues(previous => [...previous, { ...targetOf(candidate), title: '', description: '', status: 'OPEN', guideClauses: [] }])
+    setIssues(previous => [...previous, { ...targetOf(candidate), chosenSide: candidate.sideUser, title: '', description: '', status: 'OPEN', guideClauses: [] }])
     changed()
+  }
+  function backToMap() {
+    mapBox.current?.scrollIntoView({ block: 'start' })
+    mapBox.current?.querySelector<HTMLElement>('.dm-tile[aria-pressed=true]')?.focus({ preventScroll: true })
+  }
+  function showActions(cell: HeatCell) {
+    const options = candidates.filter(c => conflictFor(cell, c))
+    const locate = <button type="button" disabled={editorBusy} onClick={() => setJump({ start16: cell.start16 })}>定位裁定稿</button>
+    if (!options.length) return locate
+    const resolved = (c: Candidate) => progress?.resolved.has(conflictFor(cell, c)!)
+    const recorded = (c: Candidate) => items.some(item => matchingCandidate(item, [c], item.sourceSubmissionId))
+    const active = options.find(c => !c.blocked && c.key === selected)
+      ?? options.find(c => !c.blocked && !resolved(c))
+      ?? options.find(recorded) ?? options.find(c => !c.blocked)
+    if (!active) return <>{locate}<small>本处分歧涉及本人提交，须回避。</small></>
+    const itemIndex = items.findIndex(item => matchingCandidate(item, [active], item.sourceSubmissionId))
+    const issueIndex = issues.findIndex(issue => matchingCandidate(issue, [active]))
+    const done = cell.conflicts.filter(diff => progress?.resolved.has(diff)).length
+    return <>{locate}<div className="dm-targets">
+      {cell.conflicts.length > 1 && <small>本句已认定 {done} / {cell.conflicts.length} 项</small>}
+      <select value={active.key} aria-label="本句差异及来源" disabled={busy}
+        onChange={event => setSelected(event.target.value)}>
+        {options.map(c => {
+          const mark = cell.marks.find(m => m.user === c.sideUser && m.mark.elementId === c.elementId)?.mark
+          return <option key={c.key} value={c.key} disabled={c.blocked}>
+            {differenceNames[c.differenceCode]} · {c.sideUser} {mark && 'P' + mark.displayNo + ' ' + mark.typeCode}
+            {' / 对照 ' + c.versionUserIds.find(id => id !== c.sideUser)}
+            {c.blocked ? '（须回避）' : recorded(c) ? '（已有记录）' : resolved(c) ? '（对方已有认定）' : ''}
+          </option>
+        })}
+      </select>
+      <button type="button" className="dm-primary" disabled={busy} onClick={() => {
+        if (itemIndex < 0) addItem(active)
+        goToRow({ id: 'item-' + (itemIndex < 0 ? items.length : itemIndex) })
+      }}>{itemIndex < 0 ? '填写认定依据' : '查看认定记录'}</button>
+      <button type="button" disabled={busy} onClick={() => {
+        if (issueIndex < 0) addIssue(active)
+        goToRow({ id: 'issue-' + (issueIndex < 0 ? issues.length : issueIndex) })
+      }}>{issueIndex < 0 ? '登记疑难' : '查看疑难'}</button>
+    </div></>
   }
 
   async function save() {
@@ -114,7 +180,14 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
     const el = candidate && report?.versions.find(v => v.userId === candidate.sideUser)?.elements?.find(e => e.elementId === candidate.elementId)
     return el ? source.reasoningText.slice(el.start16, el.end16) : ''
   }
-  return <section className="pp-paper pp-review" data-proposition-adjudication>
+  return <>
+  {map && <div className="pp-paper dm-wrap" ref={mapBox}>
+    <DisagreementMap key={reportId} source={source} map={map} saved={progress?.saved} actions={showActions} discuss
+      initialUnit={reportId === preferred && Number.isInteger(preferredUnit) ? preferredUnit : undefined}/>
+    {preferred && preferred !== reportId && <p className="notice notice-warn">已保留原认定绑定的报告，切换报告须在下方复核。</p>}
+  </div>}
+  {renderEditor?.(report, jump, map ? backToMap : undefined)}
+  <section className="pp-paper pp-review" data-proposition-adjudication ref={review}>
     <h2>差异认定与疑难</h2>
     <ErrorNotice target={actionTarget} error={error} />
     {!record && !loadFailed && <LoadingLine />}
@@ -123,7 +196,7 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
         <p className="next-step-note">认定记录与上方的裁定稿分开保存。</p>}
       <label>当前正式比对报告
         <select value={reportId} disabled={saving || readOnly} onChange={event => {
-          setReportId(event.target.value); setSelected(''); setConfirmedRecheck(false); changed()
+          setReportId(event.target.value); setSelected(''); setConfirmedRecheck(false); setJump(undefined); changed()
         }}>
           <option value="">请选择报告</option>
           {reportId && !report && <option value={reportId}>历史报告 {reportId}（请重新核对）</option>}
@@ -156,15 +229,17 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
       </>}
       {!!items.length && <h3>认定记录（{items.length}）</h3>}
       {items.map((item, index) => {
-        const target = matchingCandidate(item, candidates, item.sourceSubmissionId)
-        return <article key={item.recordId ?? 'item-' + index} className="proposition-element">
+        const target = matchingCandidate(item, item.chosenSide && !item.sourceSubmissionId
+          ? candidates.filter(c => c.sideUser === item.chosenSide) : candidates, item.sourceSubmissionId)
+        return <article key={item.recordId ?? 'item-' + index} className="proposition-element" data-entry={'item-' + index}>
+          {map && <button className="dm-jump" type="button" onClick={backToMap}>↑ 返回分歧</button>}
           <p>{excerpt(target) || target?.label || item.differenceCode + ' · ' + item.elementId + ' · ' + item.versionUserIds.join(' / ')}</p>
           {!readOnly && <TargetSelect label="认定目标" candidates={candidates} chosen={target?.key ?? ''} disabled={busy}
-            onSelect={candidate => editItem(index, { ...item, ...targetOf(candidate),
+            onSelect={candidate => editItem(index, { ...item, ...targetOf(candidate), chosenSide: candidate.sideUser,
               sourceSubmissionId: item.method === 'ADOPT_ANNOTATOR' ? candidate.submissionId : undefined })} />}
           <label>认定方式<select disabled={busy} value={item.method} onChange={event => {
             const method = event.target.value as Item['method']
-            editItem(index, { ...item, method, sourceSubmissionId: method === 'ADOPT_ANNOTATOR' ? target?.submissionId : undefined })
+            editItem(index, { ...item, method, chosenSide: target?.sideUser, sourceSubmissionId: method === 'ADOPT_ANNOTATOR' ? target?.submissionId : undefined })
           }}>
             <option value="REDRAW">自行重标</option>
             <option value="ADOPT_ANNOTATOR" disabled={!target?.submissionId && item.method !== 'ADOPT_ANNOTATOR'}>认可所选版本标注员</option>
@@ -199,11 +274,12 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
         </article>)}
       {!!issues.length && <h3>我的疑难（{issues.length}）</h3>}
       {issues.map((issue, index) => {
-        const target = matchingCandidate(issue, candidates)
-        return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element">
+        const target = matchingCandidate(issue, issue.chosenSide ? candidates.filter(c => c.sideUser === issue.chosenSide) : candidates)
+        return <article key={issue.issueId ?? 'issue-' + index} className="proposition-element" data-entry={'issue-' + index}>
+          {map && <button className="dm-jump" type="button" onClick={backToMap}>↑ 返回分歧</button>}
           <p>{excerpt(target) || target?.label || issue.differenceCode + ' · ' + issue.elementId + ' · ' + issue.versionUserIds.join(' / ')}</p>
           {!readOnly && <TargetSelect label="疑难定位" candidates={candidates} chosen={target?.key ?? ''} disabled={busy}
-            onSelect={candidate => editIssue(index, { ...issue, ...targetOf(candidate) })} />}
+            onSelect={candidate => editIssue(index, { ...issue, ...targetOf(candidate), chosenSide: candidate.sideUser })} />}
           <label>标题<input disabled={busy} value={issue.title}
             onChange={event => editIssue(index, { ...issue, title: event.target.value })} /></label>
           <label>疑难说明<textarea disabled={busy} value={issue.description}
@@ -234,6 +310,7 @@ export function AdjudicationRecordsPanel({ source, actorId, onReport, onDirty }:
       </>}
     </>}
   </section>
+  </>
 }
 
 function TargetSelect({ label, candidates, chosen, disabled, onSelect }: {

@@ -1,4 +1,5 @@
 import { SuccessNotice, useActionTarget } from '../ActionFeedback'
+import { DiscussionButton } from '../discussion/TaskDiscussion'
 import { LocalTime } from '../ui'
 import { useAccount, useOwnedTaskSummary } from '../access'
 import { flagLabel, stages, stateLabel } from '../stages'
@@ -570,6 +571,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         actions={
           task && (
             <>
+              {(owner || task.taskStatus === 'PUBLISHED') && <DiscussionButton taskId={task.taskId}/>}
               {owner && task.taskStatus === 'DRAFT' && !task.archived && (
                 <>
                   <button

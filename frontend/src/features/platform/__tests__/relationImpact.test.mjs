@@ -49,6 +49,39 @@ function makeReport() {
   }
 }
 
+test('关系分歧按冻结命题定位，复用关系编号不混淆版本、方向和未决项', async () => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false } })
+  try {
+    const { locate } = await server.ssrLoadModule('/src/features/relation-render/adjudication/model.ts')
+    const { relationHotspots } = await server.ssrLoadModule('/src/features/platform/relationEvidence.ts')
+    const { relationReview } = await server.ssrLoadModule('/src/features/platform/relationReview.ts')
+    const { candidatesFor, targetOf } = await server.ssrLoadModule('/src/features/platform/relationAdjudication.ts')
+    const report = makeReport()
+    const rows = locate(report, report.reportId)
+    const quotes = [1, 2, 10].map(n => ({ elementId: String(n), displayNo: n, text: '原文' + n }))
+    const nested = { key: 'inner', left: relation('r2', 'A', ['RS2:P13:P10', 'P2']), right: null }
+    const spots = relationHotspots([...rows, nested], quotes)
+    assert.deepEqual(spots.map(s => [s.displayNo, s.rows.size]), [[1, 4], [2, 4], [10, 1]])
+    assert.deepEqual(relationHotspots(rows, null), [])
+    assert.deepEqual(relationHotspots([nested], quotes.slice(0, 2)), [])
+    const candidates = candidatesFor(report, 'judge')
+    const item = { ...targetOf(candidates[1]), method: 'ADOPT_ANNOTATOR', sourceSubmissionId: 's3' }
+    const record = { workId: 'w', round: 'RELATION', reportId: 'rep-1', submissionSetDigest: 'dig',
+      items: [item], difficultIssues: [], handoverOpenIssues: [] }
+    const { optionsFor, isSaved } = relationReview(report, record, candidates)
+    assert.deepEqual(optionsFor(rows[1]).map(c => c.sideUser), ['u1', 'u2'])
+    assert.deepEqual(rows.map(isSaved), [true, false, false])
+    assert.deepEqual(optionsFor({ ...rows[1], right: rows[1].left }), [])
+    const old = { ...record, submissionSetDigest: 'old' }
+    assert.equal(relationReview(report, old, candidates).isSaved(rows[0]), false)
+    const open = { ...record, handoverOpenIssues: [{ ...targetOf(candidates[0]), status: 'OPEN' }] }
+    assert.equal(relationReview(report, open, candidates).isSaved(rows[0]), false)
+    assert.ok(relationReview(report, record, candidatesFor(report, 'u1')).optionsFor(rows[0]).every(c => c.blocked))
+  } finally {
+    await server.close()
+  }
+})
+
 function makeContext(overrides = {}) {
   return {
     workId: 'w',

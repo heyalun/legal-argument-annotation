@@ -18,6 +18,8 @@ import { Link, useRouter } from '../../../router'
 import { ErrorNotice, LoadingLine, PageHeader } from '../../platform/ui'
 import { projectReport, type AuthorizedComparison } from './projectReport'
 import { ComparisonView, ComparisonUnavailable } from './ComparisonView'
+import { FormalGraphLesson } from './FormalGraphLesson'
+import { GraphLine, GraphSymbol } from './GraphMarks'
 import {
   CATEGORY_COLORS,
   GRAPH_VIEW_OPTIONS,
@@ -60,7 +62,6 @@ import {
   type LayoutNode,
   type LocatorOption,
   type NodeOffset,
-  type Point,
   type QuoteCheck,
   type ViewStorage,
   type ViewTransform,
@@ -305,10 +306,6 @@ function errorGuidance(error: unknown): string | null {
 
 function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
-}
-
-function pointsValue(points: Point[]): string {
-  return points.map((point) => `${point[0]},${point[1]}`).join(' ')
 }
 
 function graphNodeAriaLabel(
@@ -1119,6 +1116,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                   <button type="button" className="btn btn-ghost" onClick={resetView}>
                     还原视图
                   </button>
+                  {activeView === 'FULL' && <FormalGraphLesson data={activeGraph} drawing={drawing} quotes={roundQuotes}/>}
                 </div>
                 {activeView === 'FULL' && activeGraph.layout.fold.folded && (
                   <div className="wg-toolbar-group">
@@ -1177,7 +1175,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                   >
                     <g data-layer="edges">
                       {drawing.routes.map((route, routeIndex) => {
-                        const { edge, points, head } = route
+                        const { edge } = route
                         const color = CATEGORY_COLORS[edge.style.category]
                         const isCycleEdge =
                           cycleLinkIds.has(edge.id) ||
@@ -1198,25 +1196,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                             opacity={edge.style.translucent ? 0.55 : 1}
                           >
                             <title>{edge.expression}</title>
-                            {isCycleEdge && points.length > 1 && (
-                              <polyline
-                                fill="none"
-                                points={pointsValue(points)}
-                                stroke={CYCLE_COLOR}
-                                strokeWidth={8}
-                                opacity={0.45}
-                              />
-                            )}
-                            {points.length > 1 && (
-                              <polyline
-                                fill="none"
-                                points={pointsValue(points)}
-                                strokeDasharray={edge.style.dashed ? '6 4' : undefined}
-                              />
-                            )}
-                            {head.length === 3 && (
-                              <polygon stroke="none" points={pointsValue(head)} />
-                            )}
+                            <GraphLine route={route} cycleColor={isCycleEdge ? CYCLE_COLOR : undefined}/>
                           </g>
                         )
                       })}
@@ -1312,56 +1292,7 @@ function ScopedWorkGraphPage({ workId, actorId, authorizedComparison }: GraphPro
                                   pointerEvents="none"
                                 />
                               ))}
-                            {node.style.shape === 'CIRCLE' ? (
-                              <>
-                                <circle
-                                  cx={cx}
-                                  cy={cy}
-                                  r={node.width / 2}
-                                  fill={node.style.category === 'SUPPORT' ? color : '#ffffff'}
-                                  stroke={color}
-                                  strokeWidth={2}
-                                />
-                                {(node.style.category === 'MATCH' ||
-                                  node.style.category === 'COMBINATION') && (
-                                  <path
-                                    stroke={color}
-                                    strokeWidth={3}
-                                    fill="none"
-                                    d={`M${cx - 10} ${cy}h20 M${cx} ${cy - 10}v20`}
-                                  />
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                <rect
-                                  x={node.x}
-                                  y={node.y}
-                                  width={node.width}
-                                  height={node.height}
-                                  fill={
-                                    node.style.category === 'NON_PROPOSITION'
-                                      ? '#f3f4f6'
-                                      : '#ffffff'
-                                  }
-                                  stroke={
-                                    node.style.category === 'NON_PROPOSITION'
-                                      ? '#abb4c0'
-                                      : color
-                                  }
-                                  strokeDasharray={node.style.dashed ? '6 4' : undefined}
-                                />
-                                <text
-                                  x={cx}
-                                  y={cy + 5}
-                                  textAnchor="middle"
-                                  fill={color}
-                                  style={{ userSelect: 'none' }}
-                                >
-                                  {node.label}
-                                </text>
-                              </>
-                            )}
+                            <GraphSymbol node={node}/>
                             {isCollapsed && badge && (
                               <g
                                 data-collapse-badge={node.id}

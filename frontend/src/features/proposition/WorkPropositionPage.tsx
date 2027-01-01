@@ -26,7 +26,6 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
   const [detailError, setDetailError] = useState<unknown>(null)
   const [detailBusy, setDetailBusy] = useState(false)
   const [generation, setGeneration] = useState(0)
-  const [report, setReport] = useState<Report>()
   const [recordDirty, setRecordDirty] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
   useUnsavedChanges(editorDirty || recordDirty, '命题草稿或差异认定有未保存的修改。确定丢弃修改并离开吗？', () => getActorId() === actorId)
@@ -76,7 +75,12 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
   }, [lockedVersion])
 
   function reload() {
-    setView(null); setReport(undefined); setRecordDirty(false); setDetail(null); setGeneration(value => value + 1)
+    setView(null); setRecordDirty(false); setDetail(null); setGeneration(value => value + 1)
+  }
+  function editor(report?: Report, jump?: { start16: number }, onReturn?: () => void) {
+    return view?.source && operation && <PropositionWritePanel existing={existing} key={operation} source={view.source} actorId={actorId}
+      report={report} operation={operation} jump={jump} onReturn={onReturn} onDirtyChange={setEditorDirty} onBusyChange={setEditorBusy}
+      onSubmitted={message => { setWriteNotice(message); reload() }} />
   }
   return <div className="page" data-proposition-page="work" data-work-id={workId}>
     <PageHeader title={operation === 'ADJUDICATE_PROPOSITION' ? '命题裁定' : '命题标注'} subtitle={<><Link className="text-link"
@@ -115,7 +119,7 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
         <CutPreview source={view.source} />
       </div>}
       {operation === 'ADJUDICATE_PROPOSITION' && <div className="pp-line pp-advice">
-        <span>先核对标注差异，再填写统一稿。逐条认定记录见下方。</span>
+        <span>认定记录和裁定稿分别保存，冻结前请核对裁定稿。</span>
         <Link className="btn btn-secondary" to={'/platform/works/' + encodeURIComponent(workId) + '/compare'}>查看命题比对 →</Link>
       </div>}
       {operations.length > 1 && <section className="panel">
@@ -137,11 +141,10 @@ function ScopedWorkPropositionPage({ workId, actorId }: { workId: string; actorI
           <option value="ANNOTATE_PROPOSITION">个人标注 / 补交</option>
         </select></label>
       </section>}
-      {view.source && operation && <PropositionWritePanel existing={existing} key={operation} source={view.source} actorId={actorId}
-        report={operation === 'ADJUDICATE_PROPOSITION' ? report : undefined} operation={operation} onDirtyChange={setEditorDirty} onBusyChange={setEditorBusy}
-        onSubmitted={message => { setWriteNotice(message); reload() }} />}
+      {operation !== 'ADJUDICATE_PROPOSITION' && editor()}
       {view.source?.permissions.adjudicateProposition && (view.frozen || view.work.state === 'PENDING_PROPOSITION_ADJUDICATION') &&
-        <AdjudicationRecordsPanel source={view.source} actorId={actorId} onReport={setReport} onDirty={setRecordDirty} />}
+        <AdjudicationRecordsPanel source={view.source} actorId={actorId} editorBusy={editorBusy}
+          renderEditor={operation === 'ADJUDICATE_PROPOSITION' ? editor : undefined} onDirty={setRecordDirty} />}
       {!view.frozen && view.drafts.some(d => d.submitted || d.operation !== operation) && <section className="pp-paper pp-history">
         <h3>本人草稿与提交记录</h3>
         {view.drafts.filter(d => d.submitted || d.operation !== operation).map(draft =>

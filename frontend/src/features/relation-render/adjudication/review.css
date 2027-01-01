@@ -34,3 +34,37 @@
 .rr45 header{gap:4px}
 .rr45 section,.rr45 aside{padding:11px}
 }
+
+.rr45 .rr45-heat {margin:12px 0 20px}
+.rr45-heat>div,.rr45-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.rr45 .rr45-heat h3 {margin:0;font:700 19px/1.5 var(--song,serif)}
+.rr45 .rr45-heat b[role=status],.rr45 button .rr45-done {color:#246149;font-size:14px;margin-left:auto}
+.rr45 .rr45-spots {padding:6px 5px;margin:6px 0 0 -5px;max-height:150px;overflow:auto;scrollbar-width:thin;gap:7px}
+.rr45 .rr45-spots button,.rr45 .rr45-actions button,.rr45 .rr45-actions select {
+  border:1px solid #dfd8cf;background:#fffefa;color:#222f55;width:auto;
+  min-height:36px;font:600 14px/1.4 var(--sans,system-ui);border-radius:9px;padding:6px 12px
+}
+.rr45 .rr45-spots button[data-weight="1"] {background:#f8d9d3;color:#802f2a;border-color:#eebfb7}
+.rr45 .rr45-spots button[data-weight="2"] {background:#bf493e;color:#fff;border-color:#b9443f}
+.rr45 .rr45-spots button[data-weight="3"] {background:#84203b;color:#fff;border-color:#7d1c33}
+.rr45 .rr45-spots button[aria-pressed=true] {box-shadow:none;outline:2px solid #222f55;outline-offset:2px}
+.rr45 .rr45-spots button:focus-visible,.rr45 .rr45-spots button:hover {outline:2px solid #4365a8;outline-offset:2px}
+.rr45 .rr45-selected-quote {
+  margin:8px 0 0;padding:7px 13px;border-radius:7px;border-left:3px solid #dc8732;
+  background:#fff3db;color:#402f27
+}
+.rr45 .rr45-selected-quote b {font-size:14px;color:#873518}
+.rr45 .rr45-selected-quote p {flex:1 1 160px;min-width:0;margin:0;font:500 17px/1.7 var(--song,serif);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rr45 .rr45-selected-quote button {
+  width:auto;margin-left:auto;background:transparent;color:#843815;padding:6px;font-size:14px;font-weight:650
+}
+.rr45 .rr45-selected-quote button:hover {text-decoration:underline}
+.rr45 .rr45-quotes [data-endpoint=true]:focus {outline:2px solid #364d88;outline-offset:-2px}
+.rr45-actions {margin-top:14px;gap:9px}
+.rr45 .rr45-actions select {position:static;flex:1 1 210px;min-width:0;max-width:100%;text-overflow:ellipsis}
+.rr45 .rr45-actions button {color:white;background:transparent;border-color:#ffffff80}
+.rr45 .rr45-actions button:first-of-type {color:#202b4a;background:#ffcc8e;border-color:#ffcc8e}
+.rr45 .rr45-actions button:hover {border-color:white;box-shadow:0 0 0 1px white}
+.rr45 .rr45-focus,[data-relation-adjudication-record] [data-entry] {scroll-margin-top:116px}
+.rr45-return {justify-self:end;grid-column:1/-1}

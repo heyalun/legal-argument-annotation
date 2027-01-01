@@ -1,4 +1,5 @@
 import { LocalTime } from '../ui'
+import { DiscussionButton, useDiscussionCounts } from '../discussion/TaskDiscussion'
 import { stateLabel } from '../stages'
 import { DocumentFields, parseDocuments } from './DocumentFields'
 import { GuidePicker } from './GuidePicker'
@@ -257,6 +258,7 @@ export function TasksPage() {
   const listError = listView.error
   const listLoaded =
     !!actorId && listView.actorId === actorId && !listLoading && !listError
+  const discussions = useDiscussionCounts(actorId, listLoaded && !!serverTasks.length, listReloadToken)
   const visibleTaskIds = new Set(serverTasks.map((task) => task.taskId))
   const recent = listLoaded ? listRecentTasks(visibleTaskIds) : []
 
@@ -535,7 +537,12 @@ export function TasksPage() {
                 const missing = task.missingForPublish ?? []
                 return <tr key={task.taskId}>
                   <td className="catalog-title">
-                    <Link to={to}>{task.name || task.taskId}</Link>
+                    <div className="td-title-line">
+                      <Link to={to}>{task.name || task.taskId}</Link>
+                      {(task.taskStatus === 'PUBLISHED' || canCreate && task.createdBy === actorId) &&
+                        <DiscussionButton variant="compact" taskId={task.taskId}
+                          count={discussions.counts[task.taskId]} onChange={discussions.refresh}/>}
+                    </div>
                     <small>{task.taskId}{task.course && ' · '+task.course}{task.createdBy && ' · 创建者 '+task.createdBy}</small>
                   </td>
                   <td className="catalog-status">

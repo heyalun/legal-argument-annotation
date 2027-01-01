@@ -29,3 +29,28 @@ export function relationKey(signature?: RawSignature | null) {
   const root = decode(signature)
   return root ? canonicalSignature(root) : null
 }
+
+// Count a report row once per referenced proposition, including nested operands.
+// If a reference cannot be checked, keep the original report navigation intact.
+export function relationHotspots(
+  rows: readonly { key: string; left?: { signature: RawSignature } | null; right?: { signature: RawSignature } | null }[],
+  quotes: readonly { elementId: string; displayNo: number; text: string }[] | null,
+) {
+  if (!quotes?.length || !rows.length) return []
+  const spots = new Map(quotes.map(q => [q.elementId, { ...q, rows: new Set<string>() }]))
+  for (const row of rows) {
+    const refs = new Set<string>()
+    for (const side of [row.left, row.right]) {
+      if (!side) continue
+      const ids = referenceIds(side.signature)
+      if (!ids.size) return []
+      for (const id of ids) refs.add(id)
+    }
+    for (const id of refs) {
+      const spot = spots.get(id)
+      if (!spot) return []
+      spot.rows.add(row.key)
+    }
+  }
+  return [...spots.values()].filter(s => s.rows.size).sort((a, b) => a.displayNo - b.displayNo)
+}

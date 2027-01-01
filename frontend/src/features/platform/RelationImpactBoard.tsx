@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { read, stillCurrent, type Snapshot } from '../relation-render/adjudication/read'
-import { Board } from '../relation-render/adjudication/WorkAdjudicationPage'
+import { Board, type ReviewActions } from '../relation-render/adjudication/WorkAdjudicationPage'
 import type { RelationImpactRanking } from '../proposition/relationImpact'
 import { acceptRelationRanking } from './relationImpact'
 
-export function RelationImpactBoard({ actorId, workId, ranking, reportId }: {
+type Props = {
   actorId: string
   workId: string
   ranking: RelationImpactRanking | null
   reportId?: string
-}) {
+  review?: ReviewActions
+}
+
+export function RelationImpactBoard({ actorId, workId, ranking, reportId, review }: Props) {
   return <Session
     key={JSON.stringify([
       actorId, workId, reportId, ranking?.reportId, ranking?.pRev, ranking?.submissionSetDigest,
@@ -17,15 +20,11 @@ export function RelationImpactBoard({ actorId, workId, ranking, reportId }: {
     actorId={actorId}
     workId={workId}
     ranking={ranking} reportId={reportId}
+    review={review}
   />
 }
 
-function Session({ actorId, workId, ranking, reportId }: {
-  actorId: string
-  workId: string
-  ranking: RelationImpactRanking | null
-  reportId?: string
-}) {
+function Session({ actorId, workId, ranking, reportId, review }: Props) {
   const [data, setData] = useState<Snapshot>()
   const [message, setMessage] = useState('正在核对版本…')
   const [tick, retry] = useState(0)
@@ -79,6 +78,6 @@ function Session({ actorId, workId, ranking, reportId }: {
     {data.rows.length > 1 && data.rows.length <= 50 && <p className="muted">
       {accepted ? '按影响范围排序' : '按报告顺序显示'}
     </p>}
-    <Board data={data} ranking={accepted} />
+    <Board data={data} ranking={accepted} review={reportId && data.reportId === reportId ? review : undefined} />
   </div>
 }

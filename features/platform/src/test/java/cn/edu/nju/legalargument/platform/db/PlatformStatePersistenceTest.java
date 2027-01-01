@@ -417,6 +417,30 @@ class PlatformStatePersistenceTest {
   }
 
   @Test
+  void taskDiscussionSurvivesPostgresRestartAndKeepsTaskRevision() throws Exception {
+    var codec = codec();
+    var original = seededStore();
+    var fixture = codec.encodeNode(original.exportState());
+    var task = (com.fasterxml.jackson.databind.node.ObjectNode) fixture.at("/tasks/t_1");
+    task.putArray("discussions").addObject()
+        .put("id", "topic_1").put("kind", "PROPOSITION").put("workId", "w_1")
+        .put("title", "核对引文").put("roundRef", "c1/0")
+        .putObject("quote").put("start16", 0).put("end16", 2).put("text", "正文").put("dRev", "D-01");
+    var topic = (com.fasterxml.jackson.databind.node.ObjectNode) task.at("/discussions/0");
+    topic.putObject("first").put("id", "msg_1").put("author", "u_adj").put("role", "命题裁定者")
+        .put("text", "请核对这段原文。").put("at", "2026-12-01T00:00:00Z");
+    topic.putArray("replies");
+    original.restoreState(codec.decodeNode(fixture));
+    new PlatformStatePersistence(original, codec, repository()).persist();
+    var restarted = new PlatformStore();
+    new PlatformStatePersistence(restarted, codec, repository());
+    assertEquals(original.task("t_1").revision, restarted.task("t_1").revision);
+    var recovered = codec.encodeNode(restarted.exportState()).at("/tasks/t_1/discussions/0");
+    assertEquals("正文", recovered.at("/quote/text").asText());
+    assertEquals("请核对这段原文。", recovered.at("/first/text").asText());
+  }
+
+  @Test
   void persistenceFilterPersistsSuccessfulMutationsOnly() throws Exception {
     PlatformStore store = new PlatformStore();
     PlatformStateCodec codec = codec();
