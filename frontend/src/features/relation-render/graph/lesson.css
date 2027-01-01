@@ -1,0 +1,110 @@
+/* 讲解窗口和画布分离，打开时保留标注工作台的视图。 */
+button.gl-open, .gl-dialog button, .gl-dialog select {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  flex-shrink:0; padding:8px 16px; min-height:38px; border-radius:22px;
+  border:1px solid #ded8ce; background:#fffefa; color:#212942; cursor:pointer;
+  font:600 14px/1.45 var(--sans,system-ui,sans-serif); white-space:nowrap;
+}
+button.gl-open, .gl-dialog button.gl-next {
+  background:linear-gradient(165deg,#35416a,#1e2747); color:white;
+  border-color:#253151; box-shadow:inset 0 1px #ffffff35,0 2px 5px #202a491a;
+}
+button.gl-open svg {color:#ffbc74}
+.practice-key > .gl-open {margin-bottom:8px}
+button.gl-open:hover, .gl-dialog button.gl-next:hover {background:#354675}
+.gl-dialog button:not(.gl-next):hover:enabled {background:#f5f1ea}
+.gl-dialog button:disabled {color:#837e77; cursor:default; background:#f3f0eb}
+.gl-open:focus-visible, .gl-dialog :focus-visible {outline:3px solid #637ac5;outline-offset:2px}
+body:has(.gl-dialog[open]) {overflow:hidden}
+dialog.gl-dialog {
+  --gl-rule:#e6dfd4; --gl-ink:#19223d; --gl-sub:#635f68;
+  --gl-serif:var(--serif,'Songti SC','SimSun',serif);
+  width:min(1190px,94vw); height:min(766px,91dvh); max-width:none; max-height:none;
+  margin:auto; padding:0; border:1px solid #eae4da; border-radius:22px;
+  background:#fffefa; color:var(--gl-ink); box-shadow:0 24px 80px #0a102937;
+  overflow:hidden; font:16px/1.6 var(--sans,system-ui,sans-serif);
+}
+.gl-dialog[open] {display:grid; grid-template-rows:auto minmax(0,1fr) auto}
+.gl-dialog::backdrop {background:#171e36a1; backdrop-filter:blur(4px)}
+.gl-header,.gl-footer,.gl-figure-bar {display:flex; align-items:center; gap:16px; padding:18px 26px}
+.gl-header {border-bottom:1px solid var(--gl-rule)}
+.gl-header h2 {margin:0; font:700 23px/1.4 var(--gl-serif); white-space:nowrap; display:flex; align-items:center; gap:12px}
+.gl-header h2::before {content:''; width:8px; height:22px; background:#eb9750; transform:skew(-22deg)}
+.gl-header > span {color:var(--gl-sub); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gl-close {margin-left:auto}
+.gl-content {display:grid; grid-template-columns:minmax(0,1.42fr) minmax(340px,1fr); min-height:0; --gl-tone:#674090}
+.gl-content[data-kind="S"] {--gl-tone:#176749}
+.gl-content[data-kind="A"] {--gl-tone:#a42b3e}
+.gl-content[data-kind="M"] {--gl-tone:#2659a0}
+.gl-content[data-kind="I"] {--gl-tone:#8c5210}
+.gl-figure {
+  min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto;
+  border-right:1px solid var(--gl-rule);
+  background:radial-gradient(#2935531b .85px, transparent 1px) center/19px 19px,#faf8f3;
+}
+.gl-figure-bar {justify-content:space-between; padding:16px 22px; font-size:15px; font-weight:700; font-variant-numeric:tabular-nums}
+.gl-figure-bar span span {color:var(--gl-sub); font-weight:500}
+.gl-figure-bar button {font-size:13px; padding:5px 12px; min-height:34px}
+.gl-chart {width:100%; height:100%; min-height:0; font:600 16px 'Segoe UI',sans-serif}
+.gl-figure[data-overview=false] [data-gl=other] {display:none}
+.gl-figure[data-overview=true] [data-gl=other] {opacity:.25}
+.gl-chart :is(g,path)[data-gl=related]:not(:has(rect)) {opacity:.69}
+.gl-chart g[data-gl=current] > :is(circle,rect) {filter:drop-shadow(0 0 5px #b4722f54)}
+.gl-chart path[data-gl=current],.gl-chart [data-gl=current] polyline {stroke-linejoin:round}
+.gl-expression {justify-self:center; max-width:90%; max-height:80px; overflow:auto; margin:14px 0 24px; border-radius:10px; background:#fffefa; border:1px solid var(--gl-rule); padding:7px 14px; color:var(--gl-tone)}
+.gl-dialog code {font:600 15px/1.55 Consolas,monospace; color:inherit; border:0; padding:0; background:none; overflow-wrap:anywhere; white-space:normal}
+.gl-expression span {display:inline-block; margin-right:10px; padding-right:10px; border-right:1px solid var(--gl-rule); font-size:13px; font-weight:600; color:var(--gl-sub)}
+.gl-notes {overflow:auto; overscroll-behavior:contain; padding:clamp(20px,2.5vw,36px); min-height:0; scrollbar-gutter:stable; overflow-wrap:anywhere}
+.gl-notes:focus-visible {outline-offset:-3px}
+.gl-notes h3 {display:flex; align-items:center; gap:12px; margin:0; color:var(--gl-ink); font:700 27px/1.45 var(--gl-serif)}
+.gl-notes h3 span {display:grid; place-items:center; width:36px; height:36px; color:#fff; background:var(--gl-tone); border-radius:10px; font:700 20px 'Segoe UI',sans-serif}
+.gl-notes p {margin:14px 0 24px; font-size:18px; font-weight:600; line-height:1.75}
+.gl-part {padding:19px 0; border-top:1px solid var(--gl-rule)}
+.gl-role {display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-weight:650; font-size:14px; color:var(--gl-sub)}
+.gl-role span {font-size:13px; border-radius:6px; padding:3px 8px; background:#edf1ff; color:#345594}
+.gl-role [data-group=specific] {background:#e2f4eb; color:#295d49}
+.gl-role [data-group=general] {background:#fae5ed; color:#903352}
+.gl-part blockquote {margin:10px 0 0; font:500 18px/1.9 var(--gl-serif); white-space:pre-wrap}
+.gl-part small {color:var(--gl-sub)}
+.gl-part button.gl-reference {margin-top:11px; width:100%; display:grid; grid-template-columns:minmax(0,1fr); text-align:left; white-space:normal; border-radius:12px; padding:14px; background:#f9f7f2}
+.gl-reference span {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.gl-reference b {margin-left:auto; color:#88400e; white-space:nowrap}
+.gl-reference code {font-size:13px; color:var(--gl-sub)}
+.gl-footer {justify-content:space-between; border-top:1px solid var(--gl-rule)}
+.gl-footer > button {min-width:100px; min-height:42px; font-size:15px}
+.gl-footer nav {display:flex; gap:4px}
+.gl-footer nav button {border:0; border-radius:10px; padding:8px 12px; color:#635f68}
+.gl-footer nav span {font:600 13px 'Segoe UI',sans-serif; font-variant-numeric:tabular-nums}
+.gl-footer [aria-current=step],.gl-footer [aria-current=step]:hover:enabled {color:#703409; background:#ffebd3}
+.gl-footer select {display:block; min-width:0; width:min(360px,40vw); padding-inline:12px 24px; text-overflow:ellipsis}
+.gl-footer .gl-compact {display:none}
+@media(max-width:945px) {
+  .gl-footer nav {display:none}
+  .gl-footer .gl-compact {display:block}
+}
+@media(max-width:760px) {
+  dialog.gl-dialog {width:100%; height:100dvh; border-radius:0; border:0}
+  .gl-header,.gl-footer,.gl-figure-bar {padding:10px 14px; gap:8px}
+  .gl-header h2 {font-size:19px; margin-left:4px}
+  .gl-header > span {display:none}
+  .gl-content {grid-template-columns:minmax(0,1fr); grid-template-rows:44% minmax(0,1fr)}
+  .gl-figure {border:0; border-bottom:1px solid var(--gl-rule)}
+  .gl-figure-bar {padding-block:6px; font-size:14px}
+  .gl-expression {margin:4px 0 10px; font-size:12px; max-height:48px; padding:3px 8px}
+  .gl-expression code {font-size:13px}
+  .gl-notes {padding:14px 18px}
+  .gl-notes h3 {font-size:21px; gap:8px}
+  .gl-notes h3 span {width:28px; height:28px; font-size:16px}
+  .gl-notes p {margin:8px 0 12px; font-size:16px}
+  .gl-part {padding:12px 0}
+  .gl-part blockquote {font-size:16px; margin-top:6px}
+  .gl-footer > button {min-width:76px; padding-inline:12px; font-size:14px}
+  .gl-footer {padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  .gl-footer select {flex:1; padding:8px 10px}
+}
+@media(max-height:540px) {
+  dialog.gl-dialog {width:100%; height:100dvh; border-radius:0}
+  .gl-content {grid-template-columns:1fr 1fr; grid-template-rows:minmax(0,1fr)}
+  .gl-header,.gl-footer,.gl-figure-bar {padding-block:5px}
+  .gl-expression {margin-block:3px 6px; max-height:36px}
+}
