@@ -1,6 +1,6 @@
 import { SuccessNotice, useActionTarget } from '../platform/ActionFeedback'
 import { DraftActions } from '../platform/ActionHint'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { getActorId, newIdempotencyKey } from '../../api/client'
 import { ErrorNotice } from '../platform/ui'
 import { Link } from '../../router'
@@ -16,6 +16,8 @@ import type { ReasoningContext } from './workView'
 type Props = {
   existing?: string
   report?: Report
+  jump?: { start16: number }
+  onReturn?: () => void
   source: ReasoningContext
   actorId: string
   operation: PropositionOperation
@@ -24,7 +26,13 @@ type Props = {
   onBusyChange: (busy: boolean) => void
 }
 
-export function PropositionWritePanel({ existing, report, source, actorId, operation, onSubmitted, onDirtyChange, onBusyChange }: Props) {
+export function PropositionWritePanel({ existing, report, jump, onReturn, source, actorId, operation, onSubmitted, onDirtyChange, onBusyChange }: Props) {
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (!jump) return
+    panel.current?.scrollIntoView({ block: 'start' })
+    panel.current?.focus({ preventScroll: true })
+  }, [jump])
   const [draft, setDraft] = useState<DraftDetail | null>(null)
   const [initialStart, setInitialStart] = useState<number>()
   const [editorGeneration, setEditorGeneration] = useState(0)
@@ -130,7 +138,7 @@ export function PropositionWritePanel({ existing, report, source, actorId, opera
         sourceRefs: { fromElementIds: [elementId], fromSubmissionIds: [submissionId] },
       }))
       edit({ ...content, elements })
-      setInitialStart(elements[0].start16)
+      setInitialStart(jump?.start16 ?? elements[0].start16)
       setEditorGeneration(n => n + 1)
       setNotice('已带入 ' + userId + ' 的 ' + elements.length + ' 个要素，请核对并保存。')
     })
@@ -182,7 +190,7 @@ export function PropositionWritePanel({ existing, report, source, actorId, opera
   }
   const hintState = busy ? 'pending' : canConfirm && confirmed && !unmarked && !error ? 'ready' : 'attention'
   const saveLabel = busy === 'save' ? '保存中…' : dirty && error ? '重试保存' : '保存草稿'
-  return <section data-proposition-write className="pp-paper">
+  return <section data-proposition-write className="pp-paper" ref={panel} tabIndex={-1}>
     <div className="pp-bar">
       <div className="pp-line">
         <h2>{title}</h2>
@@ -191,7 +199,8 @@ export function PropositionWritePanel({ existing, report, source, actorId, opera
           : <span className="pp-hint">统一切分 · {source.cutUnits.length} 个分句</span>}
       </div>
       <div className="btn-row">
-        {!draft ? <button type="button" className="btn btn-primary" disabled={!!busy} onClickCapture={actionTarget.capture} onClick={() => void open()}>
+        {onReturn && <button type="button" className="dm-jump" onClick={onReturn}>↑ 返回分歧</button>}
+        {!draft ? <button type="button" className="btn btn-primary" disabled={!!busy} onClickCapture={actionTarget.capture} onClick={() => void open(jump?.start16)}>
           {busy ? '读取中…' : existing ? '重新读取草稿' : adjudicating ? '打开裁定草稿' : '开始标注'}
         </button> : <button type="button" className="btn btn-primary proposition-save" disabled={!!busy || !dirty}
           onClickCapture={actionTarget.capture} onClick={() => void save()}>{saveLabel}</button>}
@@ -202,7 +211,7 @@ export function PropositionWritePanel({ existing, report, source, actorId, opera
     {!draft ? <>
       <p className="pp-instruction">{busy === 'resume' ? '正在读取已保存的草稿…' :
         adjudicating ? '点击分句打开裁定稿，可选用已提交版本或逐句重标。' : '点击分句开始标注。拆分或合并只影响个人草稿。'}</p>
-      <CutPreview source={source} busy={!!busy} onCapture={actionTarget.capture} onOpen={start => void open(start)} />
+      <CutPreview source={source} busy={!!busy} jump={jump} onCapture={actionTarget.capture} onOpen={start => void open(start)} />
     </> : <>
       {adjudicating && report?.current && <div className="pp-copy pp-line">
         <strong>从已提交版本带入</strong>
@@ -213,7 +222,7 @@ export function PropositionWritePanel({ existing, report, source, actorId, opera
           </button>)}
         <span className="pp-hint">也可直接逐句重标。原提交保留。</span>
       </div>}
-      <PropositionEditor key={editorGeneration} source={source} elements={content.elements} initialStart={initialStart} busy={!!busy}
+      <PropositionEditor key={editorGeneration} source={source} elements={content.elements} initialStart={initialStart} jump={jump} busy={!!busy}
         onChange={elements => edit({ ...content, elements })} />
       <div className="pp-bottom">
         {adjudicating ? <>

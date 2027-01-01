@@ -16,6 +16,7 @@ type Props = {
   readOnly?: boolean
   busy?: boolean
   initialStart?: number
+  jump?: { start16: number }
 }
 
 const newElementId = () => 'p_' + newIdempotencyKey()
@@ -67,14 +68,16 @@ function SentenceFinder({ text, rows, at, onLocate, busy }: {
   </div>
 }
 
-export function CutPreview({source, onOpen, busy, onCapture}: {
+export function CutPreview({source, onOpen, busy, onCapture, jump}: {
+  jump?: { start16: number }
   onCapture?: MouseEventHandler<HTMLButtonElement>
   source: AnnotationSource; onOpen?: (start: number) => void; busy?: boolean
 }) {
   const rows = useMemo(() => sentenceRows(source, []), [source])
   const [hit, setHit] = useState<number>()
+  useLayoutEffect(() => { if (jump) setHit(jump.start16) }, [jump])
   const list = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => revealSentence(list.current, '[aria-current="location"]'), [hit])
+  useLayoutEffect(() => revealSentence(list.current, '[aria-current="location"]'), [hit, jump])
   return <>
     <SentenceFinder text={source.reasoningText} rows={rows} at={hit} onLocate={setHit} busy={busy} />
     <div ref={list} className="pp-sentences pp-preview" aria-label="已切分的裁判理由">
@@ -90,7 +93,7 @@ export function CutPreview({source, onOpen, busy, onCapture}: {
   </>
 }
 
-export function PropositionEditor({ source, elements, onChange, readOnly = false, busy = false, initialStart }: Props) {
+export function PropositionEditor({ source, elements, onChange, readOnly = false, busy = false, initialStart, jump }: Props) {
   const ordered = useMemo(() => renumber(elements), [elements])
   const rows = useMemo(() => sentenceRows(source, ordered), [source, ordered])
   const labels = useMemo(() => availableLabels(source), [source])
@@ -153,11 +156,17 @@ export function PropositionEditor({ source, elements, onChange, readOnly = false
   // Keep the active sentence in its own scroller, without moving the page.
   useLayoutEffect(() => {
     revealSentence(list.current, '[aria-pressed="true"]')
-  }, [position, mode, ordered.length])
+  }, [position, mode, ordered.length, jump])
 
   function locate(at: number) {
     setPosition(at); setMode('label'); setRange(null); setError('')
   }
+  // Jump in place. The editor, unsaved changes and undo history must survive.
+  const lastJump = useRef(jump)
+  useLayoutEffect(() => {
+    if (jump && jump !== lastJump.current) locate(jump.start16)
+    lastJump.current = jump
+  }, [jump])
   function apply(change: () => Element[], at = row.start16) {
     if (readOnly || busy) return
     try {
